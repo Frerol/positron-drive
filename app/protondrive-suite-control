@@ -28,7 +28,6 @@ case "${1:-}" in
         ;;
     serve)
         command -v fusermount3 >/dev/null
-        mkdir -p -- "$mount"
         source=$(findmnt -nr -o SOURCE --mountpoint "$mount" || :)
         if [[ "$source" == "$remote:" ]] &&
            [[ $(LC_ALL=C stat -- "$mount" 2>&1 || :) == *'Transport endpoint is not connected'* ]]; then
@@ -37,17 +36,17 @@ case "${1:-}" in
             printf '%s\n' 'The mount folder is already in use.' >&2
             exit 1
         fi
-        exec "$bin/protondrive" --rclone-bin "$bin/rclone-protondrive" \
-            --proton-drive-bin "$bin/proton-drive" --remote "$remote" mount --foreground \
-            --rclone-flag=--rc --rclone-flag=--rc-no-auth \
-            "--rclone-flag=--rc-addr=unix://$socket" "$mount"
+        mkdir -p -- "$mount"
+        exec "$bin/rclone-protondrive" mount "$remote:" "$mount" \
+            --vfs-cache-mode full --rc --rc-no-auth --rc-addr "unix://$socket"
         ;;
     mount)
         "$bin/rclone-protondrive" listremotes | grep -Fxq "$remote:" ||
             { printf '%s\n' 'Sign in and configure Proton Drive first.' >&2; exit 1; }
         systemctl --user start "$unit"
         for attempt in {1..20}; do
-            if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == "$remote:" ]] && test -S "$socket"; then
+            if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == "$remote:" ]] &&
+               test -S "$socket" && timeout 2 stat -- "$mount" >/dev/null 2>&1; then
                 exit 0
             fi
             sleep 1

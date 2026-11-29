@@ -32,9 +32,9 @@ The mount lists remote entries and downloads file content when applications read
 | Component | Role |
 | --- | --- |
 | Official `proton-drive` 0.9.0 | Browser login and the official CLI session in the host keyring |
-| Community `protondrive` wrapper | Imports the authenticated session into rclone and starts the mount |
+| Community `protondrive` wrapper | Imports the authenticated session into rclone |
 | Patched rclone v1.76.0 | Provides FUSE, the VFS disk cache, uploads, and targeted cache eviction |
-| AppRun and systemd user service | Install user-level support files, provide setup actions, and manage mount lifetime |
+| AppRun and systemd user service | Install user-level support files, provide setup actions, and run rclone under the user service |
 | Qt 6 tray helper | Shows whether the drive is mounted and provides setup and folder shortcuts |
 
 - Mount point: `~/ProtonDrive`.
@@ -50,7 +50,7 @@ The app checks for a mount already using `~/ProtonDrive`. Stop another mount the
 To update, finish pending transfers, unmount using the app, and launch the new AppImage. The package refreshes its supporting executables on launch. Mount again to start the new version. Keep an earlier AppImage if you need to revert, and only switch versions after unmounting.
 
 - **Browser login fails:** Check that your browser opens links from desktop applications, `secret-tool` is installed, and your desktop keyring is unlocked.
-- **Mounting fails:** Check FUSE 3, your network, and `journalctl --user -u protondrive-suite.service`. If another mount is using the folder, unmount it through its own client.
+- **Mounting fails:** Check FUSE 3, your network, and `journalctl --user -u protondrive-suite.service`. The service recovers a disconnected mount belonging to this app. If another mount is using the folder, unmount it through its own client.
 - **A file's cached content stays in use:** Close the file and wait for any upload or the rclone handle grace period before retrying.
 - **No tray icon:** Check Qt 6 Widgets and whether your desktop session supports system tray icons. The settings window still works with KDialog or Zenity.
 - **Stop automatic mounting or uninstall:** Finish transfers, then run `systemctl --user disable --now protondrive-suite.service`. Remove the AppImage and the user service file, then run `systemctl --user daemon-reload`. Remove the app's user-data directory only if you also want to discard its local credentials and cached file data. Remove any launcher you created separately.

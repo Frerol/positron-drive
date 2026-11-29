@@ -26,6 +26,7 @@ The builder stages the AppDir in a temporary directory and outputs the AppImage 
 
 ## Verify a release
 
+- Run `./tests/mount-recovery.sh` to verify that stale mounts are detached before recreating the mount folder and that active or foreign mounts are preserved.
 - Inspect the component versions with `--versions` and verify the checksum.
 - Extract the AppImage in a temporary directory and run `./tests/mount-cache.sh /path/to/squashfs-root/usr/bin/rclone-protondrive`. This test uses a local FUSE mount and needs no Proton account.
 - In an isolated desktop test profile, open the setup window, close it, reopen it from the tray, and toggle **Enable mount at login** and **Disable mount at login**. Verify the user unit's enabled state after each change.
