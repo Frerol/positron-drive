@@ -3,6 +3,7 @@
 #undef main
 
 #include <QFile>
+#include <QMessageBox>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
 
@@ -33,10 +34,15 @@ case "$1" in
     status)
         [[ -f "$HOME/mounted" ]] && drive=mounted || drive=unmounted
         [[ -f "$HOME/automatic" ]] && auto=enabled || auto=disabled
-        printf '%s %s\n' "$drive" "$auto"
+        uploads=0
+        if [[ -f "$HOME/uploads" ]]; then uploads=$(cat "$HOME/uploads"); fi
+        printf '%s %s %s\n' "$drive" "$auto" "$uploads"
         ;;
     mount) touch "$HOME/mounted" ;;
-    unmount) rm -f "$HOME/mounted" ;;
+    unmount)
+        if [[ -f "$HOME/uploads" && "${2:-}" != --force ]]; then cat "$HOME/uploads"; exit 5; fi
+        rm -f "$HOME/mounted"
+        ;;
     auto-on) touch "$HOME/automatic" ;;
     auto-off)
         if [[ -f "$HOME/fail" ]]; then exit 1; fi
@@ -101,6 +107,56 @@ esac
     if (!waitState(false, false)) {
         return 13;
     }
+
+    // With uploads pending the window shows them, and unmounting asks first:
+    // "Keep mounted" leaves the drive mounted, "Unmount anyway" forces it.
+    QFile pending(home.path() + "/uploads");
+    if (!pending.open(QIODevice::WriteOnly) || pending.write("2\n") != 2) {
+        return 17;
+    }
+    pending.close();
+    const auto showsUploads = [&] {
+        for (auto *label : window.findChildren<QLabel *>()) {
+            if (label->isVisible() && label->text() == "Uploading 2 files…") {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto answer = [&](const QString &choice) {
+        auto clicked = std::make_shared<bool>(false);
+        auto poll = std::make_shared<std::function<void()>>();
+        *poll = [choice, clicked, poll] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                box && box->objectName() == "uploadsQuestion") {
+                for (auto *button : box->buttons()) {
+                    if (button->text() == choice) {
+                        *clicked = true;
+                        button->click();
+                        return;
+                    }
+                }
+            }
+            QTimer::singleShot(20, *poll);
+        };
+        QTimer::singleShot(20, *poll);
+        return clicked;
+    };
+    QTest::mouseClick(mount, Qt::LeftButton);
+    if (!waitState(true, false) || !showsUploads()) {
+        return 18;
+    }
+    auto kept = answer("Keep mounted");
+    QTest::mouseClick(mount, Qt::LeftButton);
+    if (!waitState(true, false) || !*kept) {
+        return 19;
+    }
+    auto forced = answer("Unmount anyway");
+    QTest::mouseClick(mount, Qt::LeftButton);
+    if (!waitState(false, false) || !*forced || showsUploads()) {
+        return 20;
+    }
+    pending.remove();
 
     // Choosing a language translates the window at once and saves the choice for
     // the other components; "System default" removes it again.

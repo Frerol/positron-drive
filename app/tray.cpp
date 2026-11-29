@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QLockFile>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QProcess>
 #include <QPushButton>
@@ -141,6 +142,10 @@ bool save(const QString &choice)
 QString current = "en";
 }
 
+// Returns the text for the current language, choosing the singular or plural
+// English key by count and filling in %1.
+QString ui(const char *one, const char *many, int count);
+
 // Returns the text for the current language. English text is the key; a missing
 // translation falls back to English.
 QString ui(const char *english)
@@ -174,12 +179,29 @@ QString ui(const char *english)
         {"Drive status: mounted", "Status do drive: montado"},
         {"Drive status: unmounted", "Status do drive: desmontado"},
         {"Settings", "Configurações"},
+        {"Uploading 1 file…", "Enviando 1 arquivo…"},
+        {"Uploading %1 files…", "Enviando %1 arquivos…"},
+        {"Drive status: mounted, uploading 1 file", "Status do drive: montado, enviando 1 arquivo"},
+        {"Drive status: mounted, uploading %1 files", "Status do drive: montado, enviando %1 arquivos"},
+        {"Proton Drive Suite — uploading 1 file", "Proton Drive Suite — enviando 1 arquivo"},
+        {"Proton Drive Suite — uploading %1 files", "Proton Drive Suite — enviando %1 arquivos"},
+        {"1 file is still waiting to be uploaded. If you unmount now, it will be uploaded the next time you mount the drive.",
+         "1 arquivo ainda aguarda envio. Se desmontar agora, ele será enviado na próxima vez que você montar o drive."},
+        {"%1 files are still waiting to be uploaded. If you unmount now, they will be uploaded the next time you mount the drive.",
+         "%1 arquivos ainda aguardam envio. Se desmontar agora, eles serão enviados na próxima vez que você montar o drive."},
+        {"Unmount anyway", "Desmontar mesmo assim"},
+        {"Keep mounted", "Manter montado"},
         {"Quit tray", "Sair da bandeja"},
         {"Proton Drive Suite — mounted", "Proton Drive Suite — montado"},
         {"Proton Drive Suite — unmounted", "Proton Drive Suite — desmontado"},
     };
     const QString key = QString::fromUtf8(english);
     return language::current == "pt_BR" ? portuguese.value(key, key) : key;
+}
+
+QString ui(const char *one, const char *many, int count)
+{
+    return count == 1 ? ui(one) : ui(many).arg(count);
 }
 
 class Settings final : public QDialog
@@ -200,6 +222,8 @@ public:
         layout->setSpacing(10);
         layout->addWidget(&mounted);
         layout->addWidget(&automatic);
+        uploadStatus.setVisible(false);
+        layout->addWidget(&uploadStatus);
         layout->addSpacing(4);
         layout->addWidget(&login);
         layout->addWidget(&open);
@@ -252,6 +276,16 @@ public:
         });
         connect(&task, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             const QString output = QString::fromUtf8(task.readAllStandardOutput()).trimmed();
+            if (action == "unmount" && code == 5 && status == QProcess::NormalExit) {
+                action.clear();
+                showFeedback({});
+                if (confirmUnmount(output.toInt())) {
+                    run("unmount", {"--force"});
+                } else {
+                    refresh();
+                }
+                return;
+            }
             if (code == 0 && status == QProcess::NormalExit) {
                 if (action == "release") {
                     showFeedback(output); // already in the interface language
@@ -285,14 +319,16 @@ public:
             if (!action.isEmpty()) {
                 return;
             }
-            known = code == 0 && state.size() == 2;
+            known = code == 0 && (state.size() == 2 || state.size() == 3);
             if (known) {
                 const QSignalBlocker first(&mounted);
                 const QSignalBlocker second(&automatic);
                 mounted.setChecked(state.at(0) == "mounted");
                 automatic.setChecked(state.at(1) == "enabled");
-                if (onMountStatus) {
-                    onMountStatus(mounted.isChecked());
+                uploads = state.size() == 3 ? std::max(0, state.at(2).toInt()) : 0;
+                showUploads();
+                if (onStatus) {
+                    onStatus(mounted.isChecked(), uploads);
                 }
             }
             updateControls();
@@ -312,12 +348,36 @@ public:
 
     void openFolder() const { QDesktopServices::openUrl(QUrl::fromLocalFile(mountPath)); }
 
-    std::function<void(bool)> onMountStatus;
+    std::function<void(bool mounted, int uploads)> onStatus;
     std::function<void()> onLanguageChanged;
 
 private:
+    // Asks whether to unmount while files still wait to be uploaded.
+    bool confirmUnmount(int count)
+    {
+        QMessageBox question(QMessageBox::Warning, "Proton Drive Suite",
+                             ui("1 file is still waiting to be uploaded. If you unmount now, it will be uploaded "
+                                "the next time you mount the drive.",
+                                "%1 files are still waiting to be uploaded. If you unmount now, they will be "
+                                "uploaded the next time you mount the drive.",
+                                count),
+                             QMessageBox::NoButton, this);
+        question.setObjectName("uploadsQuestion");
+        QPushButton *unmount = question.addButton(ui("Unmount anyway"), QMessageBox::DestructiveRole);
+        question.setDefaultButton(question.addButton(ui("Keep mounted"), QMessageBox::RejectRole));
+        question.exec();
+        return question.clickedButton() == unmount;
+    }
+
+    void showUploads()
+    {
+        uploadStatus.setText(ui("Uploading 1 file…", "Uploading %1 files…", uploads));
+        uploadStatus.setVisible(mounted.isChecked() && uploads > 0);
+    }
+
     void retranslate()
     {
+        showUploads();
         mounted.setText(ui("Mount Proton Drive"));
         automatic.setText(ui("Mount at login"));
         login.setText(ui("Sign in and configure"));
@@ -372,12 +432,14 @@ private:
     QPushButton release;
     QLabel languageLabel;
     QComboBox languageChoice;
+    QLabel uploadStatus;
     QLabel feedback;
     QProcess task;
     QProcess probe;
     QTimer timer;
     QString action;
     bool known = false;
+    int uploads = 0;
 };
 
 int main(int argc, char **argv)
@@ -417,13 +479,21 @@ int main(int argc, char **argv)
     tray.setContextMenu(&menu);
 
     int mountState = -1; // -1 unknown, 0 unmounted, 1 mounted
+    int uploads = 0;
     const auto retranslate = [&] {
-        status->setText(mountState < 0 ? ui("Drive status: checking")
-                        : mountState ? ui("Drive status: mounted")
-                                     : ui("Drive status: unmounted"));
-        tray.setToolTip(mountState < 0 ? QString("Proton Drive Suite")
-                        : mountState ? ui("Proton Drive Suite — mounted")
-                                     : ui("Proton Drive Suite — unmounted"));
+        if (mountState == 1 && uploads > 0) {
+            status->setText(ui("Drive status: mounted, uploading 1 file",
+                               "Drive status: mounted, uploading %1 files", uploads));
+            tray.setToolTip(ui("Proton Drive Suite — uploading 1 file",
+                               "Proton Drive Suite — uploading %1 files", uploads));
+        } else {
+            status->setText(mountState < 0 ? ui("Drive status: checking")
+                            : mountState ? ui("Drive status: mounted")
+                                         : ui("Drive status: unmounted"));
+            tray.setToolTip(mountState < 0 ? QString("Proton Drive Suite")
+                            : mountState ? ui("Proton Drive Suite — mounted")
+                                         : ui("Proton Drive Suite — unmounted"));
+        }
         settings->setText(ui("Settings"));
         open->setText(ui("Open mounted folder"));
         quit->setText(ui("Quit tray"));
@@ -444,8 +514,9 @@ int main(int argc, char **argv)
     });
     QObject::connect(open, &QAction::triggered, &window, &Settings::openFolder);
     QObject::connect(quit, &QAction::triggered, &app, &QApplication::quit);
-    window.onMountStatus = [&](bool mounted) {
+    window.onStatus = [&](bool mounted, int pending) {
         mountState = mounted ? 1 : 0;
+        uploads = pending;
         open->setEnabled(mounted);
         retranslate();
     };

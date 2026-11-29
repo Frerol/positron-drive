@@ -72,11 +72,11 @@ Design principles:
 
 | Command | Does | Output and exit status |
 | --- | --- | --- |
-| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `protondrive-suite:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled`. Always 0 |
+| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `protondrive-suite:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled UPLOADS`, where `UPLOADS` is the number of files uploading or waiting to be uploaded (from rclone's `vfs/stats`: `uploadsInProgress + uploadsQueued`; 0 when unmounted or unknown). Always 0 |
 | `login` | Refuses if the unit is active or `secret-tool` is missing. Runs `proton-drive auth login`, then `protondrive --backend rclone configure --from-proton-cli-session` | 0 on success, non-zero otherwise |
 | `serve` | Used by the unit. Requires `fusermount3`. Detaches a stale mount of this app (source `protondrive-suite:` and `stat` says *Transport endpoint is not connected*), refuses any other existing mount, creates `~/ProtonDrive`, then `exec`s `rclone-protondrive mount protondrive-suite: ~/ProtonDrive --vfs-cache-mode full --rc --rc-no-auth --rc-addr unix://…/rc.sock` | Runs until stopped. 1 if the folder is used by another mount |
 | `mount` | Requires the remote. `systemctl --user start` the unit, then polls once a second, up to 20 times, until the mount, the socket and `stat` are all ready | 0 when ready, 1 otherwise |
-| `unmount` | `systemctl --user stop` the unit (rclone gets up to 75 s to finish) | systemctl's status |
+| `unmount [--force]` | Without `--force`, refuses while files wait to be uploaded. Otherwise `systemctl --user stop` the unit (rclone gets up to 75 s to finish) | **5** with the pending count on stdout and a message on stderr when refused; otherwise systemctl's status |
 | `auto-on` | Requires the remote. `systemctl --user enable` the unit | systemctl's status |
 | `auto-off` | `systemctl --user disable` the unit | systemctl's status |
 | `release FILE` | `FILE` must be a regular file under `~/ProtonDrive/`. Calls `vfs/evict-file` with its relative path | 0 and *Cached content removed.* or *The file already has no cached content.*; **3** if busy; **4** if pinned; 1 for other errors |
@@ -84,7 +84,7 @@ Design principles:
 | `set-language system\|en\|pt_BR` | Saves the choice atomically; `system` deletes the file | 0, or **2** for another value |
 | anything else | Prints usage | **2** |
 
-The Qt window and the fallback menu map these exit codes to the messages in the [user guide](user-guide.md#8-managing-the-cache). Keep them in sync when you add a code. Messages the controller prints itself (on stderr, and the `release` result on stdout) are in the interface language, so the UIs show `release`'s stdout as is.
+The Qt window and the fallback menu map these exit codes to the messages in the [user guide](user-guide.md#8-managing-the-cache). Keep them in sync when you add a code. On exit 5 from `unmount`, both UIs ask *Unmount anyway* / *Keep mounted* and rerun `unmount --force` on the first answer. Messages the controller prints itself (on stderr, and the `release` result on stdout) are in the interface language, so the UIs show `release`'s stdout as is.
 
 ## 5. Runtime flows
 

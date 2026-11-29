@@ -66,6 +66,15 @@ message() {
     fi
 }
 
+# confirm TEXT YES NO: asks a question; succeeds when the first answer is chosen.
+confirm() {
+    if [[ "$dialog" == kdialog ]]; then
+        kdialog --title 'Proton Drive Suite' --warningyesno "$1" --yes-label "$2" --no-label "$3"
+    else
+        zenity --question --no-markup --title='Proton Drive Suite' --text="$1" --ok-label="$2" --cancel-label="$3"
+    fi
+}
+
 # menu QUESTION ACTION LABEL [ACTION LABEL…]: prints the chosen action.
 menu() {
     local question=$1
@@ -117,7 +126,7 @@ pick_file() {
 }
 
 run_task() {
-    local task=$1 result code
+    local task=$1 result code question
     shift
     if result=$("$control" "$task" "$@" 2>/dev/null); then
         case "$task" in
@@ -132,7 +141,18 @@ run_task() {
         esac
     else
         code=$?
-        if [[ "$task" == login ]]; then
+        if [[ "$task" == unmount && "$code" == 5 ]]; then
+            if [[ "$result" == 1 ]]; then
+                question=$(t '1 file is still waiting to be uploaded. If you unmount now, it will be uploaded the next time you mount the drive.' \
+                    '1 arquivo ainda aguarda envio. Se desmontar agora, ele será enviado na próxima vez que você montar o drive.')
+            else
+                question=$(t "$result files are still waiting to be uploaded. If you unmount now, they will be uploaded the next time you mount the drive." \
+                    "$result arquivos ainda aguardam envio. Se desmontar agora, eles serão enviados na próxima vez que você montar o drive.")
+            fi
+            if confirm "$question" "$(t 'Unmount anyway' 'Desmontar mesmo assim')" "$(t 'Keep mounted' 'Manter montado')"; then
+                run_task unmount --force
+            fi
+        elif [[ "$task" == login ]]; then
             message "$(t 'Sign-in or setup failed. Check your browser, desktop keyring and secret-tool. Unmount before signing in again.' \
                 'Falha no login ou na configuração. Verifique o navegador, o chaveiro e o secret-tool. Desmonte o drive antes de entrar novamente.')"
         elif [[ "$task" == release && "$code" == 3 ]]; then
@@ -149,11 +169,14 @@ run_task() {
 }
 
 while :; do
-    read -r mounted automatic < <("$control" status)
+    read -r mounted automatic uploads < <("$control" status)
     drive_state=$(t unmounted desmontado)
     if [[ "$mounted" == mounted ]]; then drive_state=$(t mounted montado); fi
     auto_state=$(t off desligado)
     if [[ "$automatic" == enabled ]]; then auto_state=$(t on ligado); fi
+    if [[ "$mounted" == mounted && "${uploads:-0}" -gt 0 ]]; then
+        drive_state+=", $(t "uploading $uploads" "enviando $uploads")"
+    fi
     question="Drive: $drive_state   |   $(t 'Mount at login' 'Montar ao iniciar a sessão'): $auto_state"
     action=$(choose "$question" "$mounted" "$automatic") || exit 0
     case "$action" in

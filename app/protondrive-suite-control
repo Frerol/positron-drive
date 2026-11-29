@@ -37,6 +37,16 @@ say() {
     if [[ $(ui_language) == pt_BR ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi
 }
 
+# Prints how many files are waiting to be uploaded or uploading (0 if unknown).
+pending_uploads() {
+    local stats progress=0 queued=0
+    stats=$(timeout 3 "$bin/rclone-protondrive" rc --unix-socket "$socket" vfs/stats "fs=$remote:" 2>/dev/null) ||
+        { printf '0\n'; return; }
+    if [[ "$stats" =~ \"uploadsInProgress\"[[:space:]]*:[[:space:]]*([0-9]+) ]]; then progress=${BASH_REMATCH[1]}; fi
+    if [[ "$stats" =~ \"uploadsQueued\"[[:space:]]*:[[:space:]]*([0-9]+) ]]; then queued=${BASH_REMATCH[1]}; fi
+    printf '%s\n' $((progress + queued))
+}
+
 wrapper() {
     "$bin/protondrive" --rclone-bin "$bin/rclone-protondrive" \
         --proton-drive-bin "$bin/proton-drive" --remote "$remote" "$@"
@@ -46,14 +56,16 @@ case "${1:-}" in
     status)
         mounted=unmounted
         automatic=disabled
+        uploads=0
         if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == "$remote:" ]] &&
            timeout 2 stat -- "$mount" >/dev/null 2>&1; then
             mounted=mounted
+            uploads=$(pending_uploads)
         fi
         if systemctl --user is-enabled --quiet "$unit"; then
             automatic=enabled
         fi
-        printf '%s %s\n' "$mounted" "$automatic"
+        printf '%s %s %s\n' "$mounted" "$automatic" "$uploads"
         ;;
     login)
         if systemctl --user is-active --quiet "$unit"; then
@@ -98,6 +110,20 @@ case "${1:-}" in
         exit 1
         ;;
     unmount)
+        if [[ ${2:-} != --force ]] && test -S "$socket"; then
+            uploads=$(pending_uploads)
+            if ((uploads > 0)); then
+                if ((uploads == 1)); then
+                    say '1 file is still waiting to be uploaded. Use --force to unmount anyway; it will be uploaded the next time the drive is mounted.' \
+                        '1 arquivo ainda aguarda envio. Use --force para desmontar mesmo assim; ele será enviado na próxima vez que o drive for montado.' >&2
+                else
+                    say "$uploads files are still waiting to be uploaded. Use --force to unmount anyway; they will be uploaded the next time the drive is mounted." \
+                        "$uploads arquivos ainda aguardam envio. Use --force para desmontar mesmo assim; eles serão enviados na próxima vez que o drive for montado." >&2
+                fi
+                printf '%s\n' "$uploads"
+                exit 5
+            fi
+        fi
         systemctl --user stop "$unit"
         ;;
     auto-on)
@@ -148,7 +174,7 @@ case "${1:-}" in
         esac
         ;;
     *)
-        printf 'Usage: %s {status|login|mount|unmount|auto-on|auto-off|release FILE|language|set-language system|en|pt_BR}\n' "$0" >&2
+        printf 'Usage: %s {status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|language|set-language system|en|pt_BR}\n' "$0" >&2
         exit 2
         ;;
 esac

@@ -51,7 +51,7 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 
 | Control | What it does |
 | --- | --- |
-| **Mount Proton Drive** (switch) | On: starts the user service and waits up to 20 seconds for `~/ProtonDrive` to be ready. Off: stops the service, which unmounts after pending work. |
+| **Mount Proton Drive** (switch) | On: starts the user service and waits up to 20 seconds for `~/ProtonDrive` to be ready. Off: unmounts. If files are still waiting to be uploaded, you are asked first (see [Uploads](#uploads)). |
 | **Mount at login** (switch) | On: enables the user service so the drive mounts when your desktop session starts. Off: disables it. It does **not** mount or unmount right now; the two switches are independent. Off by default. |
 | **Sign in and configure** | Runs the sign-in flow. Only available while unmounted. |
 | **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
@@ -65,7 +65,7 @@ The window re-reads the real state every 3 seconds, so it also reflects changes 
 When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Proton Drive Suite icon in the tray.
 
 - **Left-click** the icon to open the settings window.
-- **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*), **Settings**, **Open mounted folder** and **Quit tray**.
+- **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder** and **Quit tray**.
 - Hover to see the status in the tooltip.
 - Closing the settings window keeps the tray running.
 - **Quit tray** only closes the tray. The mount keeps running under systemd.
@@ -93,7 +93,7 @@ The window and tray menu change immediately. Dolphin uses the new language the n
 
 - **Listing** folders asks Proton Drive for the directory entries. It needs a connection the first time.
 - **Reading** a file downloads the parts that are read into the VFS cache. Thumbnail and preview generators in file managers read files too, so browsing a folder of photos can download them.
-- **Writing** (copy in, edit, save) goes to the local cache first and is uploaded in the background. Closing the file does not mean the upload has finished.
+- **Writing** (copy in, edit, save) goes to the local cache first and is uploaded in the background. Closing the file does not mean the upload has finished; see [Uploads](#uploads).
 - **Before unmounting, shutting down or switching versions**, give uploads time to finish and check important files on the web or another device.
 
 The cache can hold readable copies of your files. It lives in your home directory with private permissions; protect your account and disk accordingly.
@@ -122,13 +122,24 @@ With the optional [Dolphin integration](dolphin-integration.md) installed, right
 
 Dolphin also shows a badge on each file: a green check when the whole file is in the cache, and an outline when only part or none of it is. Renaming or moving a kept file inside the mount keeps it pinned; deleting it drops the pin. Kept files use disk space until you turn the switch off.
 
+### Uploads
+
+While files are being uploaded or wait to be uploaded, the settings window shows *Uploading N files…* under the switches, and the tray menu and tooltip show the count. rclone waits a few seconds after a file is closed before uploading it.
+
+If you turn **Mount Proton Drive** off while uploads are pending, the app asks first:
+
+- **Keep mounted** (default) leaves the drive mounted so uploads can finish.
+- **Unmount anyway** unmounts now. Nothing is lost: pending changes stay in the cache and are uploaded the next time the drive is mounted. Until then they exist only on this computer.
+
+Logging out or shutting down also stops the mount; pending uploads resume at the next mount in the same way.
+
 ### Offline use
 
 While the drive is mounted, losing the connection does not hide what you already have:
 
 - Folders you opened since the drive was mounted keep their last known contents.
 - Files fully in the cache, including every kept file, open and read normally.
-- Changes you save are kept in the cache and uploaded when the connection returns. Do not unmount until they are uploaded.
+- Changes you save are kept in the cache and uploaded when the connection returns.
 
 What needs a connection: mounting the drive (sign-in happens when it starts, so the drive cannot be mounted offline, for example right after a reboot), folders not opened since the mount started, and files that are not cached.
 
