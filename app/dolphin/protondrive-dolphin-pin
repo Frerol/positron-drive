@@ -1,0 +1,48 @@
+#!/usr/bin/python3
+"""Send a pin or unpin request for one file in the Proton Drive mount."""
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+
+
+def notify(message):
+    subprocess.run(["notify-send", "Proton Drive", message], check=False)
+
+
+def change_pin(action, filename):
+    home = Path.home()
+    mount = home / "ProtonDrive"
+    path = Path(os.path.abspath(filename))
+    if not path.is_relative_to(mount) or not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError("Selecione um arquivo dentro de ~/ProtonDrive.")
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    suite = home / ".local/share/protondrive-suite"
+    pin = action == "pin"
+    if pin:
+        notify("Preparando o arquivo para mantê-lo no cache…")
+    answer = subprocess.run(
+        [str(suite / "bin/rclone-protondrive"), "rc", "--unix-socket",
+         str(runtime / "protondrive-suite/rc.sock"), "--timeout", "1h",
+         "vfs/pin-file", "fs=protondrive-suite:", f"file={path.relative_to(mount)}",
+         f"pinned={str(pin).lower()}"],
+        capture_output=True, text=True, timeout=3600, check=False,
+    )
+    if answer.returncode or json.loads(answer.stdout).get("pinned") is not pin:
+        raise ValueError("Não foi possível atualizar o cache. Confira a conexão e o espaço em disco.")
+    if pin:
+        notify("Arquivo completo e protegido da limpeza do cache.")
+    else:
+        notify("O arquivo voltou à política normal de limpeza do cache.")
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) != 3 or sys.argv[1] not in {"pin", "unpin"}:
+            raise ValueError("Ação de cache inválida.")
+        change_pin(*sys.argv[1:])
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        notify(str(error))
+        raise SystemExit(1)

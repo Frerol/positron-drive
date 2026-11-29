@@ -83,8 +83,13 @@ case "${1:-}" in
             printf '%s\n' 'Select a file inside your Proton Drive mount.' >&2
             exit 1
         fi
-        result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" \
-            vfs/evict-file "fs=$remote:" "file=${file#"$mount/"}")
+        if ! result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" \
+            vfs/evict-file "fs=$remote:" "file=${file#"$mount/"}"); then
+            if [[ "$result" == *'unpin the file before freeing its cache'* ]]; then
+                exit 4
+            fi
+            exit 1
+        fi
         if [[ "$result" =~ \"busy\"[[:space:]]*:[[:space:]]*true ]]; then
             printf '%s\n' 'The file is open or pending upload. Close it or wait, then try again.' >&2
             exit 3

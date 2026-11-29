@@ -41,9 +41,12 @@ git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" \
     cd "$work/rclone"
     git apply --check "$repo/patches/vfs-evict-file.patch"
     git apply "$repo/patches/vfs-evict-file.patch"
+    git apply --check "$repo/patches/vfs-pin-file.patch"
+    git apply "$repo/patches/vfs-pin-file.patch"
     "$go_cmd" build -trimpath -o "$work/rclone-protondrive" .
 )
 "$repo/tests/mount-cache.sh" "$work/rclone-protondrive"
+"$repo/tests/pin-cache.sh" "$work/rclone-protondrive"
 if [[ "$mode" == --test-only ]]; then
     printf '%s built and passed the mount test. No binary installed.\n' "$tag"
     exit 0

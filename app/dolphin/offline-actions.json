@@ -1,0 +1,7 @@
+{
+  "KPlugin": {
+    "Id": "protondrive-offline-actions",
+    "Name": "Proton Drive cache actions",
+    "MimeTypes": ["application/octet-stream"]
+  }
+}

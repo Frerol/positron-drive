@@ -1,0 +1,266 @@
+diff --git a/vfs/rc_evict_file.go b/vfs/rc_evict_file.go
+index 8fb8bd3..ec171ca 100644
+--- a/vfs/rc_evict_file.go
++++ b/vfs/rc_evict_file.go
+@@ -17,20 +17,28 @@ func init() {
+ 	})
+ }
+ 
+-func rcEvictFile(_ context.Context, in rc.Params) (rc.Params, error) {
++func cacheFile(in rc.Params) (*VFS, string, error) {
+ 	v, err := getVFS(in)
+ 	if err != nil {
+-		return nil, err
++		return nil, "", err
+ 	}
+ 	name, err := in.GetString("file")
+ 	if err != nil {
+-		return nil, err
++		return nil, "", err
+ 	}
+ 	if name == "." || !fs.ValidPath(name) {
+-		return nil, errors.New("expected a file path relative to the mount root")
++		return nil, "", errors.New("expected a file path relative to the mount root")
+ 	}
+ 	if v.cache == nil {
+-		return nil, errors.New("disk cache is disabled")
++		return nil, "", errors.New("disk cache is disabled")
++	}
++	return v, name, nil
++}
++
++func rcEvictFile(_ context.Context, in rc.Params) (rc.Params, error) {
++	v, name, err := cacheFile(in)
++	if err != nil {
++		return nil, err
+ 	}
+ 	removed, busy, err := v.cache.Evict(name)
+ 	if err != nil {
+diff --git a/vfs/rc_pin_file.go b/vfs/rc_pin_file.go
+new file mode 100644
+index 0000000..f158306
+--- /dev/null
++++ b/vfs/rc_pin_file.go
+@@ -0,0 +1,56 @@
++package vfs
++
++import (
++	"context"
++	"errors"
++	"io"
++
++	"github.com/rclone/rclone/fs/rc"
++	"github.com/rclone/rclone/vfs/vfscommon"
++)
++
++func init() {
++	rc.Add(rc.Call{
++		Path:  "vfs/pin-file",
++		Fn:    rcPinFile,
++		Title: "Download and protect one file from automatic disk-cache cleanup.",
++		Help:  "Pass file as a path relative to the mount root and pinned as a boolean." + getVFSHelp,
++	})
++}
++
++func rcPinFile(_ context.Context, in rc.Params) (rc.Params, error) {
++	v, name, err := cacheFile(in)
++	if err != nil {
++		return nil, err
++	}
++	pinned, err := in.GetBool("pinned")
++	if err != nil {
++		return nil, err
++	}
++	if pinned {
++		if v.Opt.CacheMode != vfscommon.CacheModeFull {
++			return nil, errors.New("pinning requires full disk caching")
++		}
++		node, err := v.Stat(name)
++		if err != nil {
++			return nil, err
++		}
++		if node.IsDir() {
++			return nil, errors.New("only regular files can be pinned")
++		}
++		handle, err := v.Open(name)
++		if err != nil {
++			return nil, err
++		}
++		_, err = io.Copy(io.Discard, handle)
++		if err == nil {
++			err = v.cache.SetPinned(name, true)
++		}
++		if err := errors.Join(err, handle.Close()); err != nil {
++			return nil, err
++		}
++	} else if err := v.cache.SetPinned(name, false); err != nil {
++		return nil, err
++	}
++	return rc.Params{"pinned": pinned}, nil
++}
+diff --git a/vfs/vfscache/cache.go b/vfs/vfscache/cache.go
+index ca79f22..a520483 100644
+--- a/vfs/vfscache/cache.go
++++ b/vfs/vfscache/cache.go
+@@ -51,11 +51,13 @@ type Cache struct {
+ 	hashType   hash.Type            // hash to use locally and remotely
+ 	hashOption *fs.HashesOption     // corresponding OpenOption
+ 	writeback  *writeback.WriteBack // holds Items for writeback
+-	avFn       AddVirtualFn         // if set, can be called to add dir entries
++	pinFile    string
++	avFn       AddVirtualFn // if set, can be called to add dir entries
+ 
+ 	mu            sync.Mutex       // protects the following variables
+ 	cond          sync.Cond        // cond lock for synchronous cache cleaning
+ 	item          map[string]*Item // files/directories in the cache
++	pins          map[string]bool  // cache paths protected from cleanup
+ 	errItems      map[string]error // items in error state
+ 	used          int64            // total size of files in the cache
+ 	outOfSpace    bool             // out of space
+@@ -132,6 +134,10 @@ func New(ctx context.Context, fremote fs.Fs, opt *vfscommon.Options, avFn AddVir
+ 		avFn:       avFn,
+ 	}
+ 
++	if err := c.loadPins(parentOSPath); err != nil {
++		return nil, fmt.Errorf("failed to load pinned cache paths: %w", err)
++	}
++
+ 	// load in the cache and metadata off disk
+ 	err = c.reload(ctx)
+ 	if err != nil {
+@@ -600,6 +606,9 @@ func (c *Cache) KickCleaner() {
+ // removeNotInUse removes items not in use with a possible maxAge cutoff
+ // called with cache mutex locked and up-to-date c.used (as we update it directly here)
+ func (c *Cache) removeNotInUse(item *Item, maxAge time.Duration, emptyOnly bool) {
++	if c.pins[item.name] {
++		return
++	}
+ 	removed, spaceFreed := item.RemoveNotInUse(maxAge, emptyOnly)
+ 	// The item space might be freed even if we get an error after the cache file is removed
+ 	// The item will not be removed or reset the cache data is dirty (DataDirty)
+@@ -621,6 +630,9 @@ func (c *Cache) retryFailedResets() {
+ 	if len(c.errItems) != 0 {
+ 		fs.Debugf(c.fremote, "vfs cache reset: before redoing reset errItems = %v", c.errItems)
+ 		for itemName := range c.errItems {
++			if c.pins[itemName] {
++				continue
++			}
+ 			if retryItem, ok := c.item[itemName]; ok {
+ 				_, _, err := retryItem.Reset()
+ 				if err == nil || !fserrors.IsErrNoSpace(err) {
+@@ -650,7 +662,7 @@ func (c *Cache) purgeClean() {
+ 
+ 	// Make a slice of clean cache files
+ 	for _, item := range c.item {
+-		if !item.IsDirty() {
++		if !c.pins[item.name] && !item.IsDirty() {
+ 			items = append(items, item)
+ 		}
+ 	}
+diff --git a/vfs/vfscache/evict_file.go b/vfs/vfscache/evict_file.go
+index b0d70a2..12853d4 100644
+--- a/vfs/vfscache/evict_file.go
++++ b/vfs/vfscache/evict_file.go
+@@ -12,6 +12,10 @@ func (c *Cache) Evict(name string) (removed, busy bool, err error) {
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+ 
++	if c.pins[name] {
++		return false, false, errors.New("unpin the file before freeing its cache")
++	}
++
+ 	item := c.item[name]
+ 	if item == nil {
+ 		return false, false, nil
+diff --git a/vfs/vfscache/pin_file.go b/vfs/vfscache/pin_file.go
+new file mode 100644
+index 0000000..f5a2bda
+--- /dev/null
++++ b/vfs/vfscache/pin_file.go
+@@ -0,0 +1,86 @@
++package vfscache
++
++import (
++	"crypto/sha256"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++)
++
++func (c *Cache) loadPins(cacheDir string) error {
++	key := sha256.Sum256([]byte(c.metaRoot))
++	c.pinFile = filepath.Join(cacheDir, "vfsPins", fmt.Sprintf("%x.json", key))
++	c.pins = make(map[string]bool)
++	data, err := os.ReadFile(c.pinFile)
++	if errors.Is(err, os.ErrNotExist) {
++		return nil
++	}
++	if err != nil {
++		return err
++	}
++	return json.Unmarshal(data, &c.pins)
++}
++
++func (c *Cache) savePins() error {
++	data, err := json.Marshal(c.pins)
++	if err != nil {
++		return err
++	}
++	dir := filepath.Dir(c.pinFile)
++	if err := os.MkdirAll(dir, 0700); err != nil {
++		return err
++	}
++	file, err := os.CreateTemp(dir, ".pins-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(file.Name())
++	_, writeErr := file.Write(data)
++	if writeErr == nil {
++		writeErr = file.Sync()
++	}
++	if err := errors.Join(writeErr, file.Close()); err != nil {
++		return err
++	}
++	return os.Rename(file.Name(), c.pinFile)
++}
++
++// SetPinned changes whether automatic cleanup protects a cached file.
++// Pinning requires the complete data to be present.
++func (c *Cache) SetPinned(name string, pinned bool) error {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++
++	if pinned {
++		item := c.item[name]
++		if item == nil {
++			return errors.New("the file is not in the disk cache")
++		}
++		item.mu.Lock()
++		complete := !item.beingReset && item._exists() && item._present()
++		item.mu.Unlock()
++		if !complete {
++			return errors.New("the file is not fully cached")
++		}
++	}
++	previous := c.pins[name]
++	if previous == pinned {
++		return nil
++	}
++	if pinned {
++		c.pins[name] = true
++	} else {
++		delete(c.pins, name)
++	}
++	if err := c.savePins(); err != nil {
++		if previous {
++			c.pins[name] = true
++		} else {
++			delete(c.pins, name)
++		}
++		return err
++	}
++	return nil
++}

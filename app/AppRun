@@ -106,6 +106,8 @@ run_task() {
             message 'Sign-in or setup failed. Check your browser, desktop keyring and secret-tool. Unmount before signing in again.'
         elif [[ "$task" == release && "$code" == 3 ]]; then
             message 'The file is open or pending upload. Close it or wait, then try again.'
+        elif [[ "$task" == release && "$code" == 4 ]]; then
+            message 'Unpin this file in Dolphin before freeing its cache.'
         else
             message "The action failed. Confirm setup, FUSE and network access. For mount details, run: journalctl --user -u $unit"
         fi

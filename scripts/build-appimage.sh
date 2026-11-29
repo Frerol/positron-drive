@@ -31,6 +31,8 @@ git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$rclone_versi
 test "$(git -C "$work/rclone" rev-parse HEAD)" = "$rclone_commit"
 git -C "$work/rclone" apply --check "$project/patches/vfs-evict-file.patch"
 git -C "$work/rclone" apply "$project/patches/vfs-evict-file.patch"
+git -C "$work/rclone" apply --check "$project/patches/vfs-pin-file.patch"
+git -C "$work/rclone" apply "$project/patches/vfs-pin-file.patch"
 (
     cd "$work/rclone"
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 "$go_cmd" build -trimpath \
@@ -63,7 +65,7 @@ install -m 0644 "$project/app/protondrive-suite.desktop" "$project/app/protondri
     "$project/docs/appimage-guide.md" "$app/"
 install -m 0644 "$project/LICENSE" "$app/usr/share/licenses/rclone.txt"
 install -m 0644 "$work/wrapper/LICENSE" "$app/usr/share/licenses/protondrive.txt"
-install -m 0644 "$project/app/tray.cpp" "$project/patches/vfs-evict-file.patch" "$app/usr/share/source/"
+install -m 0644 "$project/app/tray.cpp" "$project/patches/"vfs-{evict,pin}-file.patch "$app/usr/share/source/"
 git -C "$work/wrapper" archive --format=tar.gz --prefix=protondrive-source/ HEAD \
     > "$app/usr/share/source/protondrive-source.tar.gz"
 c++ -std=c++20 -Wall -Wextra -O2 -fPIC -o "$app/usr/bin/protondrive-suite-tray" \

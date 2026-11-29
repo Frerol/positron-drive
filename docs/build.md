@@ -35,6 +35,14 @@ The builder stages the AppDir in a temporary directory and outputs the AppImage 
 
 The FUSE test verifies selective removal, continued mount identity, subsequent reads, rejection of invalid paths, and protection for open and pending-upload files. The standalone updater in `scripts/update-rclone.sh` is retained for users of the separate patched rclone binary. Updating the AppImage requires rebuilding it because it bundles its own executables.
 
+## Dolphin integration
+
+On KDE Plasma 6, run `./scripts/install-dolphin.sh` with the Qt 6 and KDE Frameworks 6 KIO and KCoreAddons development files installed. Set `KF6_INCLUDE_DIR` if your distribution puts the headers somewhere other than `/usr/include/KF6`. The action helper also needs Python 3 and `notify-send`. Reopen Dolphin from the application menu.
+
+The integration installs into the current account. It builds an icon overlay and a context-menu plugin that exposes the pin and unpin actions on individual files under `~/ProtonDrive`. The actions run in a separate process after you select them. Pin state is stored alongside the VFS cache. Pins are path-based, so pin a file again after moving or renaming it. Keeping pins uses disk space until unpinned.
+
+Run `./tests/pin-cache.sh /path/to/rclone-protondrive` to check that a pinned file survives cleanup and remount, and that unpinning restores normal expiration.
+
 ## Release procedure
 
 1. Update dependency pins with upstream sources and checksums.

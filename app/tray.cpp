@@ -116,6 +116,8 @@ public:
                 showFeedback("Sign-in or setup failed. Check your browser, keyring and secret-tool.");
             } else if (action == "release" && code == 3) {
                 showFeedback("The file is open or pending upload. Close it or wait, then try again.");
+            } else if (action == "release" && code == 4) {
+                showFeedback("Unpin this file in Dolphin before freeing its cache.");
             } else {
                 showFeedback("The action failed. Check setup, FUSE and network access. "
                              "For mount details, run journalctl --user -u protondrive-suite.service.");
