@@ -10,6 +10,7 @@ Proton Drive Suite is a community Linux AppImage that signs in to Proton Drive, 
 | [Dolphin integration](dolphin-integration.md) | Install, use or change the cache badges and the **Keep in cache** switch in KDE Dolphin |
 | [Building and releasing](build.md) | Build the AppImage, update pinned inputs and publish a release |
 | [Testing](testing.md) | Run the automated tests and the manual release checklist |
+| [Roadmap](roadmap.md) | See what was improved, what is planned next and the known limitations |
 | [AppImage guide](appimage-guide.md) | The short guide shipped inside the AppImage |
 
 Contributors and coding agents should also read [`AGENTS.md`](../AGENTS.md), which holds the project rules.
