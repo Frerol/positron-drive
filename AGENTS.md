@@ -47,7 +47,7 @@ integration** shows cache badges and pin actions. The project is independent and
 | `app/protondrive-suite.svg` | **Only source of the icon.** PNGs are rendered at build time, never committed | visual check |
 | `app/protondrive-suite.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
 | `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, Python pin helper, badge SVGs | `tests/pin-cache.sh` (rclone side), manual |
-| `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch` (depends on the first), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh` |
+| `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/...` |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/install-dolphin.sh` | Builds and installs the Dolphin integration for the current user | — |
 | `scripts/update-rclone.sh` | Standalone patched rclone build/test/install/rollback | runs both FUSE tests |
@@ -72,6 +72,7 @@ c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/protondrive-settings-test tests/setti
     $(pkg-config --cflags --libs Qt6Widgets Qt6Test) && QT_QPA_PLATFORM=offscreen /tmp/protondrive-settings-test   # Qt window
 ./tests/mount-cache.sh PATH/TO/rclone-protondrive           # eviction on a temporary local FUSE mount
 ./tests/pin-cache.sh PATH/TO/rclone-protondrive             # pinning on a temporary local FUSE mount
+./tests/offline-cache.sh PATH/TO/rclone-protondrive         # offline use: localhost SFTP server that the test stops
 for f in app/AppRun app/protondrive-suite-control scripts/*.sh tests/*.sh; do bash -n "$f"; done   # syntax
 desktop-file-validate app/protondrive-suite.desktop
 ./scripts/update-rclone.sh v1.76.0 --test-only              # patched rclone build + both FUSE tests (needs Go)
@@ -123,11 +124,13 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - The icon sizes rendered in `scripts/build-appimage.sh` and loaded by `appIcon()` MUST stay the same list.
 
 **rclone patches**
-- Apply order is fixed: `vfs-evict-file.patch`, then `vfs-pin-file.patch`. Regenerate them with `git diff` from a clean checkout of the pinned tag; never hand-edit hunks.
+- Apply order is fixed: `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch`. Regenerate them with `git diff` from a clean checkout of the pinned tag; never hand-edit hunks.
 - `Cache.Evict` MUST refuse every "in use" state (`opens`, dirty, `graceTimer`, `closing`, `fd`, `pendingAccesses`, `beingReset`). Losing un-uploaded data is the worst possible bug here.
   When porting, re-check rclone's `Item` for new in-use states.
 - Take `c.mu` before `item.mu`, as rclone does. Pinned items MUST be skipped by every cleanup path (`removeNotInUse`, `retryFailedResets`, `purgeClean`) and refused by `Evict`.
 - Pin writes are atomic (temp file, `Sync`, rename) and roll back the in-memory map on failure. Keep it that way.
+- Nothing may delete a complete cached copy, or drop a pin, because of a network or remote error. A failed refresh keeps the last listing; a fingerprint missing the hash counts as unchanged; the pin refresher never unpins.
+- The `local` backend turns listing errors into empty listings, so offline behaviour MUST be tested against a backend that reports errors (`tests/offline-cache.sh` uses `rclone serve sftp`).
 
 **Dolphin integration**
 - It is not part of the AppImage and is built on the user's machine against KF6. It must keep working when the mount is absent (no badges, no actions on errors) and must never block

@@ -32,7 +32,7 @@ Design principles:
 - **The mount outlives the UI.** systemd owns the rclone process. The executables it needs are copied out of the AppImage so the unit keeps working after the AppImage exits or is replaced.
 - **State is read, not remembered.** The UI never stores whether the drive is mounted. It asks `control status` every 3 seconds, so external changes are reflected.
 - **Never take over a foreign mount.** The suite only touches a mount whose source is `protondrive-suite:`.
-- **Small, inspectable patches.** The rclone changes are two focused patches applied to a pinned upstream release.
+- **Small, inspectable patches.** The rclone changes are three focused patches applied to a pinned upstream release.
 
 ## 2. Components
 
@@ -42,7 +42,7 @@ Design principles:
 | Controller | `app/protondrive-suite-control` | `~/.local/share/protondrive-suite/bin/protondrive-suite-control` | All actions and the language setting; also the service's `ExecStart` |
 | Tray and settings | `app/tray.cpp` | `usr/bin/protondrive-suite-tray` inside the AppImage | Qt 6 settings window and `QSystemTrayIcon` |
 | User unit | `app/protondrive-suite.service` | `$XDG_CONFIG_HOME/systemd/user/protondrive-suite.service` | Runs and restarts the mount |
-| Patched rclone | rclone v1.76.0 + `patches/*.patch` | `bin/rclone-protondrive` | FUSE mount, VFS cache, uploads, `vfs/evict-file`, `vfs/pin-file` |
+| Patched rclone | rclone v1.76.0 + `patches/*.patch` | `bin/rclone-protondrive` | FUSE mount, VFS cache, uploads, `vfs/evict-file`, `vfs/pin-file`, offline use and pin refresh |
 | Official Proton Drive CLI | Proton, 0.9.0 binary | `bin/proton-drive` | Browser sign-in, session stored in the Secret Service keyring |
 | Community wrapper | `danslabs/protondrive-for-linux`, pinned commit | `bin/protondrive` | Turns the Proton CLI session into an rclone remote |
 | Icon | `app/protondrive-suite.svg` | `usr/share/icons/hicolor/*/apps/` and `protondrive-suite.png` in the AppImage | App, window and tray icon |
@@ -159,6 +159,7 @@ Each component reads the file whenever it needs the language, so a change applie
 
 - Linux x86-64 only. No Flatpak or Snap packaging.
 - One account and one mount point (`~/ProtonDrive`), both fixed.
+- Offline, only folders opened since the mount started and files already cached are available, and the mount cannot start without a connection. See [rclone patches § Offline behaviour](rclone-patches.md#offline-behaviour-vfs-offlinepatch).
 - The Dolphin integration is not inside the AppImage and is built on the user's machine.
 - The tray reads the state by polling every 3 s, so changes from elsewhere appear with a short delay.
 - Only English and Brazilian Portuguese. Adding a language means adding a text to every pair listed in §6, so a translation framework would be worth it first.

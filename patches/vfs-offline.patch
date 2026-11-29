@@ -1,0 +1,232 @@
+diff --git a/vfs/dir.go b/vfs/dir.go
+index 111c099..6d10c33 100644
+--- a/vfs/dir.go
++++ b/vfs/dir.go
+@@ -81,15 +81,9 @@ func (d *Dir) cacheCleanup() {
+ 		_ = recover()
+ 	}()
+ 
+-	when := time.Now()
+-
+-	d.mu.Lock()
+-	_, stale := d._age(when)
+-	d.mu.Unlock()
+-
+-	if stale {
+-		d.ForgetAll()
+-	}
++	// Stale listings are kept rather than forgotten: they are refreshed on
++	// the next access, and while the remote is unreachable they are the only
++	// way to reach cached files.
+ }
+ 
+ // String converts it to printable
+@@ -538,7 +532,16 @@ func (d *Dir) _readDir() error {
+ 		// We treat directory not found as empty because we
+ 		// create directories on the fly
+ 	} else if err != nil {
+-		return err
++		if d.read.IsZero() {
++			return err
++		}
++		// Keep serving the last listing while the remote is unreachable
++		// so cached files stay usable offline, and retry after a pause.
++		dirCacheTime := time.Duration(d.vfs.Opt.DirCacheTime)
++		retry := min(staleListingRetry, dirCacheTime)
++		fs.Errorf(d.path, "Using the last directory listing (%v old) as refreshing it failed: %v", when.Sub(d.read).Round(time.Second), err)
++		d.read = when.Add(retry - dirCacheTime)
++		return nil
+ 	}
+ 
+ 	if d.vfs.Opt.BlockNormDupes { // do this only if requested, as it will have a performance hit
+@@ -581,6 +584,10 @@ func (d *Dir) _readDir() error {
+ 	return nil
+ }
+ 
++// staleListingRetry is how long a directory serves its last listing after a
++// failed refresh before trying the remote again.
++const staleListingRetry = 30 * time.Second
++
+ // update d.items for each dir in the DirTree below this one and
+ // set the last read time - must be called with the lock held
+ func (d *Dir) _readDirFromDirTree(dirTree dirtree.DirTree, when time.Time) error {
+diff --git a/vfs/pin_refresh.go b/vfs/pin_refresh.go
+new file mode 100644
+index 0000000..ea1e578
+--- /dev/null
++++ b/vfs/pin_refresh.go
+@@ -0,0 +1,61 @@
++package vfs
++
++import (
++	"context"
++	"io"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/vfs/vfscache"
++	"github.com/rclone/rclone/vfs/vfscommon"
++)
++
++// refreshPins keeps pinned files usable offline. Each round it opens every
++// pinned file, which makes the cache compare it with the current directory
++// listing and drop a copy that changed on the remote, and downloads again
++// whatever is no longer complete. Pins are never dropped here: a listing that
++// looks empty because of a remote error must not unpin files. Rounds run once
++// per directory cache period, when listings can have changed.
++func (vfs *VFS) refreshPins(ctx context.Context, cache *vfscache.Cache) {
++	defer vfscommon.RecoverPanic(vfs.f, nil)
++	ticker := time.NewTicker(max(time.Duration(vfs.Opt.DirCacheTime), time.Second))
++	defer ticker.Stop()
++	for {
++		select {
++		case <-ctx.Done():
++			return
++		case <-ticker.C:
++		}
++		for _, name := range cache.PinnedFiles() {
++			if ctx.Err() != nil {
++				return
++			}
++			vfs.refreshPin(cache, name)
++		}
++	}
++}
++
++func (vfs *VFS) refreshPin(cache *vfscache.Cache, name string) {
++	node, err := vfs.Stat(name)
++	if err != nil || node.IsDir() {
++		return
++	}
++	handle, err := vfs.Open(name)
++	if err != nil {
++		fs.Debugf(name, "vfs cache: pin refresh could not open the file: %v", err)
++		return
++	}
++	defer func() { _ = handle.Close() }()
++	// The first read opens the cache item, which checks it against the remote.
++	if _, err := handle.ReadAt(make([]byte, 1), 0); err != nil && err != io.EOF {
++		fs.Debugf(name, "vfs cache: pin refresh could not read the file: %v", err)
++		return
++	}
++	if cache.Complete(name) {
++		return
++	}
++	fs.Infof(name, "vfs cache: downloading pinned file again")
++	if _, err := io.Copy(io.Discard, handle); err != nil {
++		fs.Errorf(name, "vfs cache: failed to download pinned file again: %v", err)
++	}
++}
+diff --git a/vfs/vfs.go b/vfs/vfs.go
+index 6c0cb7d..6a4b7c2 100644
+--- a/vfs/vfs.go
++++ b/vfs/vfs.go
+@@ -385,6 +385,9 @@ func (vfs *VFS) SetCacheMode(cacheMode vfscommon.CacheMode) {
+ 		vfs.Opt.CacheMode = cacheMode
+ 		vfs.cancelCache = cancel
+ 		vfs.cache = cache
++		if cacheMode == vfscommon.CacheModeFull {
++			go vfs.refreshPins(ctx, cache)
++		}
+ 	}
+ }
+ 
+diff --git a/vfs/vfscache/item.go b/vfs/vfscache/item.go
+index 66b0756..1f66344 100644
+--- a/vfs/vfscache/item.go
++++ b/vfs/vfscache/item.go
+@@ -916,7 +916,11 @@ func (item *Item) _checkObject(o fs.Object) error {
+ 		fs.Debugf(item.name, "vfs cache: checking remote fingerprint %q against cached fingerprint %q", remoteFingerprint, item.info.Fingerprint)
+ 		if item.info.Fingerprint != "" {
+ 			// remote object && local object
+-			if remoteFingerprint != item.info.Fingerprint {
++			if sameFingerprint(item.info.Fingerprint, remoteFingerprint) {
++				if len(remoteFingerprint) > len(item.info.Fingerprint) {
++					item.info.Fingerprint = remoteFingerprint
++				}
++			} else {
+ 				if !item.info.Dirty {
+ 					fs.Debugf(item.name, "vfs cache: removing cached entry as stale (remote fingerprint %q != cached fingerprint %q)", remoteFingerprint, item.info.Fingerprint)
+ 					item._remove("stale (remote is different)")
+diff --git a/vfs/vfscache/offline.go b/vfs/vfscache/offline.go
+new file mode 100644
+index 0000000..6492092
+--- /dev/null
++++ b/vfs/vfscache/offline.go
+@@ -0,0 +1,46 @@
++package vfscache
++
++import (
++	"sort"
++	"strings"
++)
++
++// sameFingerprint reports whether a remote fingerprint describes the same
++// content as the cached one. Fingerprints are "size,modtime,hash"; a
++// fingerprint that only lacks trailing parts matches, because some backends
++// fetch the hash over the network and leave it out when that fails. Without
++// this, a network error would make the cache discard a complete local copy.
++func sameFingerprint(cached, remote string) bool {
++	if cached == remote {
++		return true
++	}
++	if cached == "" || remote == "" {
++		return false
++	}
++	return strings.HasPrefix(cached, remote+",") || strings.HasPrefix(remote, cached+",")
++}
++
++// PinnedFiles returns the pinned paths, sorted.
++func (c *Cache) PinnedFiles() []string {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	names := make([]string, 0, len(c.pins))
++	for name := range c.pins {
++		names = append(names, name)
++	}
++	sort.Strings(names)
++	return names
++}
++
++// Complete reports whether the whole content of name is in the cache.
++func (c *Cache) Complete(name string) bool {
++	c.mu.Lock()
++	item := c.item[name]
++	c.mu.Unlock()
++	if item == nil {
++		return false
++	}
++	item.mu.Lock()
++	defer item.mu.Unlock()
++	return !item.beingReset && item._exists() && item._present()
++}
+diff --git a/vfs/vfscache/offline_test.go b/vfs/vfscache/offline_test.go
+new file mode 100644
+index 0000000..51512ec
+--- /dev/null
++++ b/vfs/vfscache/offline_test.go
+@@ -0,0 +1,24 @@
++package vfscache
++
++import "testing"
++
++func TestSameFingerprint(t *testing.T) {
++	for _, test := range []struct {
++		cached, remote string
++		want           bool
++	}{
++		{"5,2026-01-01 00:00:00 +0000 UTC,abc", "5,2026-01-01 00:00:00 +0000 UTC,abc", true},
++		{"5,2026-01-01 00:00:00 +0000 UTC,abc", "5,2026-01-01 00:00:00 +0000 UTC", true}, // hash unavailable
++		{"5,2026-01-01 00:00:00 +0000 UTC", "5,2026-01-01 00:00:00 +0000 UTC,abc", true}, // hash available again
++		{"5,2026-01-01 00:00:00 +0000 UTC,abc", "5,2026-01-01 00:00:00 +0000 UTC,abd", false},
++		{"5,2026-01-01 00:00:00 +0000 UTC,abc", "6,2026-01-01 00:00:00 +0000 UTC", false},
++		{"5,2026-01-01 00:00:00 +0000 UTC,abc", "5,2026-01-02 00:00:00 +0000 UTC", false},
++		{"5,2026-01-01 00:00:00 +0000 UTC,abc", "5", true},
++		{"15,x", "1", false},
++		{"", "5", false},
++	} {
++		if got := sameFingerprint(test.cached, test.remote); got != test.want {
++			t.Errorf("sameFingerprint(%q, %q) = %v, want %v", test.cached, test.remote, got, test.want)
++		}
++	}
++}

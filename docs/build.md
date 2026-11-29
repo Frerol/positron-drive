@@ -26,7 +26,7 @@ The builder stages the AppDir in a temporary directory and writes the AppImage a
 
 What the script does, in order:
 
-1. Clones rclone at the pinned tag, checks the commit, applies both patches (`git apply --check` first) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.0-protondrive`).
+1. Clones rclone at the pinned tag, checks the commit, applies the three patches in order (`git apply --check` first) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.0-protondrive`).
 2. Fetches the wrapper at the pinned commit and builds `protondrive`.
 3. Downloads the official Proton CLI and its license and verifies their digests.
 4. Copies `AppRun`, the controller, the unit, the desktop file and the short guide.

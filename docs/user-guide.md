@@ -122,7 +122,17 @@ With the optional [Dolphin integration](dolphin-integration.md) installed, right
 
 Dolphin also shows a badge on each file: a green check when the whole file is in the cache, and an outline when only part or none of it is. Renaming or moving a kept file inside the mount keeps it pinned; deleting it drops the pin. Kept files use disk space until you turn the switch off.
 
-Pinning keeps the file content available, but listing folders after a fresh mount can still need a connection.
+### Offline use
+
+While the drive is mounted, losing the connection does not hide what you already have:
+
+- Folders you opened since the drive was mounted keep their last known contents.
+- Files fully in the cache, including every kept file, open and read normally.
+- Changes you save are kept in the cache and uploaded when the connection returns. Do not unmount until they are uploaded.
+
+What needs a connection: mounting the drive (sign-in happens when it starts, so the drive cannot be mounted offline, for example right after a reboot), folders not opened since the mount started, and files that are not cached.
+
+When a kept file changes on another device, the app downloads the new version by itself within about five minutes of the change becoming visible.
 
 ## 9. Updating
 

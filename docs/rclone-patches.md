@@ -1,11 +1,12 @@
 # rclone patches
 
-The suite builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with two patches, applied in this order:
+The suite builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with three patches, applied in this order:
 
 | Patch | Adds |
 | --- | --- |
 | [`patches/vfs-evict-file.patch`](../patches/vfs-evict-file.patch) | rc call `vfs/evict-file` and `Cache.Evict` |
 | [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, and pin checks in cleanup and eviction. Depends on the first patch |
+| [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: last known listings, fingerprint tolerance and the pin refresher. Depends on the second patch |
 
 The resulting binary reports its version as `v1.76.0-protondrive`.
 
@@ -48,13 +49,25 @@ Implementation (`vfs/vfscache/pin_file.go` and changes to `cache.go`):
 
 - Pins are a `map[string]bool` keyed by cache path and protected by the cache mutex.
 - They are stored in `<cache dir>/vfsPins/<remote name>/<remote root>.json` (for the suite: `vfsPins/protondrive-suite.json`), mirroring the `vfs/` and `vfsMeta/` trees, so each remote has its own set and other tools such as the Dolphin plugin can find it. Writes go to a temporary file, are synced, then renamed. If saving fails, the in-memory state is rolled back.
-- Pins are loaded when the cache is created, before it reloads its items, so a remount keeps them. A pin file saved by earlier builds under `vfsPins/<sha256 of the metadata root>.json` is migrated. An unreadable pin file is renamed to `….json.corrupt-<unix time>` and logged, and the mount starts with no pins instead of failing.
+- Pins are loaded when the cache is created, before it reloads its items, so a remount keeps them. A pin file saved by earlier builds under `vfsPins/<sha256 of the metadata root>.json` is migrated. An unreadable pin file is renamed to `….json.corrupt-<unix time>` and logged, and the cache starts with no pins. (Without this, rclone disables the whole disk cache when the cache fails to load.)
 - `Cache.Rename` and `Cache.DirRename` move pins with renamed files and folders; `Cache.Remove` (a delete through the mount) drops the pin.
 - `removeNotInUse` (age and size cleanup), `retryFailedResets` (out-of-space recovery) and `purgeClean` skip pinned items. `Evict` refuses them.
+
+## Offline behaviour (`vfs-offline.patch`)
+
+Upstream rclone is built for a connected remote. Three changes make cached and pinned files usable without a connection:
+
+| Change | Upstream behaviour | Patched behaviour |
+| --- | --- | --- |
+| **Last known listing** (`vfs/dir.go`) | When a directory listing is older than `--dir-cache-time` (5 min by default), the next access re-lists it; if that fails, the access fails (`EIO`), even for fully cached files. Listings unused for twice that time are forgotten. | If a refresh fails and the directory was listed before, the last listing is kept, the error is logged (*Using the last directory listing … as refreshing it failed*), and the remote is retried after `min(30 s, --dir-cache-time)`. Listings are no longer forgotten by the cleanup timer. A directory never listed in this mount still needs the remote. |
+| **Fingerprint tolerance** (`vfs/vfscache/item.go`, `offline.go`) | Opening a cached file compares the cache's fingerprint (`size,modtime,hash`) with the remote's. The Proton Drive backend fetches the hash over the network when the listing lacks it, and leaves it out when that fails, so the fingerprints differ and **the complete cached copy is deleted**. | A fingerprint that only lacks trailing parts counts as the same (`sameFingerprint`); the cached fingerprint is upgraded when the full one is available again. Unit-tested in `offline_test.go`. |
+| **Pin refresher** (`vfs/pin_refresh.go`) | A pinned file that changed on the remote loses its cached copy the next time it is opened, and stays incomplete. | With `--vfs-cache-mode full`, every `--dir-cache-time` a background task opens each pinned file (which compares it with the current listing and drops a stale copy) and downloads it again if it is no longer complete. It never unpins: a listing that looks empty because of a remote error must not drop pins. |
+
+What still needs a connection: starting the mount (the Proton Drive backend signs in when it starts), folders never opened since the mount started, files never cached, and uploads (they wait in the cache).
 
 ## Porting to a new rclone release
 
 1. Read the rclone changelog for VFS cache changes: locking in `vfs/vfscache/cache.go` and `item.go`, writeback, handle lifetime, and the fields `Evict` reads (`opens`, `info.Dirty`, `graceTimer`, `closing`, `fd`, `pendingAccesses`, `beingReset`). A renamed or new "in use" state must be added to the busy check.
-2. Check that both patches still apply: `./scripts/update-rclone.sh vX.Y.Z --test-only`. It clones the tag, applies the patches, builds, and runs `tests/mount-cache.sh` and `tests/pin-cache.sh` without installing anything.
-3. If a patch no longer applies, port it on a clean checkout of the tag, keeping the same behaviour, and regenerate it with `git diff` (first patch from the tag, second from the tag plus the first).
+2. Check that the patches still apply: `./scripts/update-rclone.sh vX.Y.Z --test-only`. It clones the tag, applies the patches, builds, and runs `tests/mount-cache.sh`, `tests/pin-cache.sh` and `tests/offline-cache.sh` without installing anything. Also run `go test ./vfs/...` in the patched tree.
+3. If a patch no longer applies, port it on a clean checkout of the tag, keeping the same behaviour, and regenerate it with `git diff` (each patch from the tag plus the patches before it). For `vfs-offline.patch`, re-check `Dir._readDir`, `Dir.cacheCleanup`, `Item._checkObject` and `fs.Fingerprint`.
 4. Update `rclone_version` and `rclone_commit` in `scripts/build-appimage.sh` and the pin in [build.md](build.md), rebuild and run the [release checks](testing.md).

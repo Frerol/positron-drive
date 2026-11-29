@@ -10,6 +10,7 @@ None of the automated tests need a Proton account or network access to Proton. T
 | `tests/settings-toggle.cpp` | Qt settings window against a fake controller: both switches, their independence, that a failed action puts the switch back to the real state, and the language list (instant translation, saved file, system default, Portuguese locale fallback) | Qt 6 Widgets and Qt 6 Test | see below |
 | `tests/language.sh` | Controller language rules: saved choice over locale, locale precedence, `set-language` and its validation, translated messages | Bash only | `./tests/language.sh` |
 | `tests/mount-cache.sh` | `vfs/evict-file` on a real FUSE mount of a local folder: selective eviction, mount stays the same, data is read again correctly, invalid paths rejected, open files and pending uploads reported busy and upload still completes | A patched `rclone-protondrive`, FUSE 3, Python 3 | `./tests/mount-cache.sh PATH/TO/rclone-protondrive` |
+| `tests/offline-cache.sh` | `vfs-offline.patch` on a mount of an SFTP remote served by rclone on localhost, stopped to cut the connection: pinned files stay listed and readable, the cached copy survives a missing hash, and changed small and large files are downloaded again once back online | Same as above | `./tests/offline-cache.sh PATH/TO/rclone-protondrive` |
 | `tests/pin-cache.sh` | `vfs/pin-file`: pinned file survives age-based cleanup and a remount, eviction refuses it, unpinning restores cleanup, remote file untouched, pins follow file and folder renames and are dropped on delete, the pin file path, and a corrupt pin file does not stop the mount | Same as above | `./tests/pin-cache.sh PATH/TO/rclone-protondrive` |
 
 Settings test:
@@ -29,9 +30,10 @@ cd "$(mktemp -d)"
 /path/to/ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract >/dev/null
 /path/to/repo/tests/mount-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
 /path/to/repo/tests/pin-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
+/path/to/repo/tests/offline-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
 ```
 
-`scripts/update-rclone.sh vX.Y.Z --test-only` builds a patched rclone from a tag and runs both FUSE tests.
+`scripts/update-rclone.sh vX.Y.Z --test-only` builds a patched rclone from a tag and runs the three FUSE tests. In a patched rclone tree, `go test ./vfs/...` runs rclone's own VFS tests plus `TestSameFingerprint`.
 
 Shell scripts should also pass `bash -n`. The build script runs it on `AppRun` and the controller, and validates the desktop file with `desktop-file-validate`.
 

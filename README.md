@@ -28,7 +28,7 @@ The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `
 
 Close the setup window to keep the app available in a supported system tray. The tray shows mount status and can reopen the settings or the mounted folder. Quitting the tray leaves the systemd mount service running. The tray starts when you launch the AppImage. Automatic mounting at login works independently of the tray.
 
-The mount lists remote entries and downloads file content when applications read it. Copies and edits written into the mounted folder are saved to the local VFS cache and uploaded in the background. Verify important uploads on the web or on another device before unmounting. Preview generators can download content by reading the file. The current package exposes cache eviction through its own setup window. The optional Dolphin integration adds badges and a **Keep in cache** switch to the file context menu. Turning it on downloads the full file into the VFS cache and protects it from automatic cleanup across remounts; turning it off returns the file to normal cleanup. Turn it off before using **Free cached space**. This retains cached bytes while using the mount. Browsing or mounting from a cold start may still require a connection. See [Dolphin integration](docs/dolphin-integration.md).
+The mount lists remote entries and downloads file content when applications read it. Copies and edits written into the mounted folder are saved to the local VFS cache and uploaded in the background. Verify important uploads on the web or on another device before unmounting. Preview generators can download content by reading the file. The current package exposes cache eviction through its own setup window. The optional Dolphin integration adds badges and a **Keep in cache** switch to the file context menu. Turning it on downloads the full file into the VFS cache and protects it from automatic cleanup across remounts; turning it off returns the file to normal cleanup. Turn it off before using **Free cached space**. This retains cached bytes while using the mount. Folders opened since mounting and cached files stay usable offline; mounting and unopened folders need a connection (see [Offline use](docs/user-guide.md#offline-use)). See [Dolphin integration](docs/dolphin-integration.md).
 
 ## Components and local state
 
@@ -36,7 +36,7 @@ The mount lists remote entries and downloads file content when applications read
 | --- | --- |
 | Official `proton-drive` 0.9.0 | Browser login and the official CLI session in the host keyring |
 | Community `protondrive` wrapper | Imports the authenticated session into rclone |
-| Patched rclone v1.76.0 | Provides FUSE, the VFS disk cache, uploads, and targeted cache eviction |
+| Patched rclone v1.76.0 | Provides FUSE, the VFS disk cache, uploads, targeted cache eviction, pinning and offline use of cached files |
 | AppRun and systemd user service | Install user-level support files, provide setup actions, and run rclone under the user service |
 | Qt 6 tray helper | Shows whether the drive is mounted and provides setup and folder shortcuts |
 
@@ -60,7 +60,7 @@ To update, finish pending transfers, unmount using the app, and launch the new A
 
 ## Build, test, and maintain
 
-See [Building and releasing](docs/build.md) for pinned dependencies, the build command and how to update a dependency, and [Testing](docs/testing.md) for the automated tests and the release checklist. Contributors and coding agents follow [AGENTS.md](AGENTS.md). The [rclone patch](patches/vfs-evict-file.patch) adds `vfs/evict-file`. It checks rclone's in-memory cache state under lock and refuses open, dirty or otherwise busy entries. Successful eviction removes local VFS data and metadata while preserving the remote file and directory listing.
+See [Building and releasing](docs/build.md) for pinned dependencies, the build command and how to update a dependency, and [Testing](docs/testing.md) for the automated tests and the release checklist. Contributors and coding agents follow [AGENTS.md](AGENTS.md). The [rclone patches](docs/rclone-patches.md) add `vfs/evict-file` (frees one closed, uploaded file and refuses busy ones), `vfs/pin-file` (keeps a file in the cache) and offline use of cached files (last known listings, no cache loss on a missing hash, and automatic download of kept files that changed elsewhere).
 
 ## Licensing and publication
 
