@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Proton Drive Suite
+Comment=Configure and mount Proton Drive
+Exec=protondrive-suite
+Icon=protondrive-suite
+Categories=Utility;
+Terminal=false

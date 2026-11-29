@@ -1,90 +1,64 @@
-# Per-file cache eviction for Proton Drive
+# Proton Drive Suite
 
-This project adds an rclone operation that frees the disk cache for one file **while Proton Drive stays mounted**. The file remains visible in the mounted folder and stored in Proton Drive. Opening it again fetches its content on demand. The operation preserves files that are in use or pending upload.
+A community Linux AppImage for signing in to Proton Drive, mounting it as a folder, and freeing cached space for individual files. The project is independent and is not affiliated with or supported by Proton AG.
 
-**AI disclosure.** This project was developed with generative AI assistance. Codex helped write the code, scripts, tests, and documentation. The mount test runs the compiled binary against temporary files in a real FUSE mount.
+**AI disclosure.** This project was developed with generative AI assistance. Codex helped write the interface, packaging scripts, rclone patch, tests, and documentation.
 
-This is an independent project. The `vfs/evict-file` operation is available in the modified binary, installed locally as `rclone-protondrive`. The tested upstream version is **rclone v1.76.0**. See [patches/vfs-evict-file.patch](patches/vfs-evict-file.patch).
+## Download and run
 
-## Requirements
-
-- Linux with access to `/dev/fuse` and `fusermount3`.
-- Git, Bash, Python 3, and standard Linux utilities such as `findmnt` and `mountpoint`.
-- A Go toolchain compatible with the selected rclone release's `go.mod`. For v1.76.0, use Go 1.26 or later.
-- For an existing `protondrive` setup, the `protondrive` command and a configured `protondrive:` remote. The tests run without a Proton account.
-- Dolphin and `kdialog` if you use the optional context-menu integration already installed on the original CachyOS setup.
-
-## Build and install
-
-From the repository root, use test-only mode to build the patched binary and check it in a temporary mount:
+Get the AppImage and its checksum from [Releases](../../releases). In the download directory, run:
 
 ```bash
-./scripts/update-rclone.sh v1.76.0 --test-only
+sha256sum -c ProtonDriveSuite-linux-x86_64.AppImage.sha256
+chmod +x ProtonDriveSuite-linux-x86_64.AppImage
+./ProtonDriveSuite-linux-x86_64.AppImage
 ```
 
-To build, test, and install the binary at `~/.local/bin/rclone-protondrive`, run:
+The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `fusermount3`. The setup window uses KDialog or Zenity. Browser login uses the host browser, a Secret Service provider such as a compatible desktop keyring, and `secret-tool`. The optional tray needs Qt 6 Widgets and a desktop that supports tray icons. If the AppImage runtime cannot mount its own image, try `./ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract-and-run`. Drive mounting itself still requires FUSE 3.
 
-```bash
-./scripts/update-rclone.sh v1.76.0
-```
+## Using the drive
 
-Installation runs under your user account. Set `GO=/path/to/go` to select a toolchain outside your PATH. Set `RCLONE_PROTONDRIVE_BIN_DIR` to use a different installation directory.
+1. Choose **Sign in and configure**. The official Proton CLI opens Proton's sign-in page. After signing in, the app configures its dedicated rclone remote.
+2. Choose **Mount drive**. Open `~/ProtonDrive` from the app, tray menu, or file manager.
+3. Optionally choose **Enable mount at login** to have the drive mount when your desktop session starts. This is off by default. **Disable mount at login** keeps the current mount open and disables future automatic mounts.
+4. Choose **Free cached space** and select a file to remove the cached content. The file remains visible in the mounted folder and available to download again.
 
-## Mount and free space
+Close the setup window to keep the app available in a supported system tray. The tray shows mount status and can reopen the settings or the mounted folder. Quitting the tray leaves the systemd mount service running. The tray starts when you launch the AppImage. Automatic mounting at login works independently of the tray.
 
-On the original CachyOS setup, mount with `protondrive-mount` and choose **Proton Drive — Liberar espaço** (Free up space) from the file's context menu in Dolphin. If the original rclone binary is running the mount, unmount once before starting the modified version.
+The mount lists remote entries and downloads file content when applications read it. Copies and edits written into the mounted folder are saved to the local VFS cache and uploaded in the background. Verify important uploads on the web or on another device before unmounting. Preview generators can download content by reading the file. The current package exposes cache eviction through its own setup window. File-manager icon overlays are a separate KDE integration.
 
-On a new setup, you can use the modified binary directly. Configure the `protondrive:` remote first. This example exposes rclone's remote control through a Unix socket in a private directory. Keep that directory at mode `700`. The socket provides access to other rclone remote-control operations as well.
+## Components and local state
 
-```bash
-mkdir -p "$HOME/ProtonDrive"
-install -d -m 700 "$XDG_RUNTIME_DIR/protondrive"
-socket="$XDG_RUNTIME_DIR/protondrive/rc.sock"
-~/.local/bin/rclone-protondrive mount protondrive: "$HOME/ProtonDrive" \
-  --vfs-cache-mode full --daemon --rc --rc-no-auth --rc-addr "unix://$socket"
-
-~/.local/bin/rclone-protondrive rc --unix-socket "$socket" \
-  vfs/evict-file fs=protondrive: "file=Documents/Example.pdf"
-```
-
-Pass the path relative to the mount root in `file`. Keep the quotes around paths with spaces.
-
-| Response | Meaning |
+| Component | Role |
 | --- | --- |
-| `removed: true` | The cached content was removed. |
-| `busy: true` | The file is open, closing, or pending upload. Close it or wait a few seconds, then try again. |
-| Both values are `false` | There is no cached content to remove. |
+| Official `proton-drive` 0.9.0 | Browser login and the official CLI session in the host keyring |
+| Community `protondrive` wrapper | Imports the authenticated session into rclone and starts the mount |
+| Patched rclone v1.76.0 | Provides FUSE, the VFS disk cache, uploads, and targeted cache eviction |
+| AppRun and systemd user service | Install user-level support files, provide setup actions, and manage mount lifetime |
+| Qt 6 tray helper | Shows whether the drive is mounted and provides setup and folder shortcuts |
 
-The checkmark overlay on the original CachyOS setup is a separate Dolphin plugin. It updates the badge when the cache metadata changes. Opening the file again, including through a preview, can repopulate the cache.
+- Mount point: `~/ProtonDrive`.
+- Supporting files, dedicated rclone configuration, and disk cache: `~/.local/share/protondrive-suite`.
+- User service: `~/.config/systemd/user/protondrive-suite.service`, or the corresponding path under `XDG_CONFIG_HOME`.
+- Control socket: `${XDG_RUNTIME_DIR}/protondrive-suite/rc.sock`, inside a user-private runtime directory. The socket provides rclone's remote API, so keep the directory private.
+- Account configuration and cached content are local to the machine. The disk cache can contain readable file data. Keep the rclone config private, as it can contain session credentials.
 
-## Update or roll back
+The app checks for a mount already using `~/ProtonDrive`. Stop another mount there before switching to this app. The service can run after the AppImage window exits because its supporting executables live in the user data directory.
 
-1. Pick a stable upstream tag from the [rclone releases](https://github.com/rclone/rclone/releases).
-2. Run `./scripts/update-rclone.sh vX.Y.Z --test-only` to check compatibility.
-3. Run `./scripts/update-rclone.sh vX.Y.Z` to install the update.
-4. Once any transfers finish, remount to load the new binary.
+## Updating, troubleshooting, and removal
 
-The updater downloads the selected tag, checks and applies the patch, builds the binary, and runs the FUSE test. It installs the new binary only after all checks pass. Replacement is atomic. The previous binary is saved at `~/.local/bin/rclone-protondrive.previous` by default. An existing mount continues running its current process until the next mount. The original `rclone` can be updated separately.
+To update, finish pending transfers, unmount using the app, and launch the new AppImage. The package refreshes its supporting executables on launch. Mount again to start the new version. Keep an earlier AppImage if you need to revert, and only switch versions after unmounting.
 
-To restore the previous binary, run `./scripts/update-rclone.sh --rollback` and remount when convenient. The updater retains one previous version. If the patch, build, or test fails on a new upstream release, the installed binary remains available while you adapt the patch.
+- **Browser login fails:** Check that your browser opens links from desktop applications, `secret-tool` is installed, and your desktop keyring is unlocked.
+- **Mounting fails:** Check FUSE 3, your network, and `journalctl --user -u protondrive-suite.service`. If another mount is using the folder, unmount it through its own client.
+- **A file's cached content stays in use:** Close the file and wait for any upload or the rclone handle grace period before retrying.
+- **No tray icon:** Check Qt 6 Widgets and whether your desktop session supports system tray icons. The settings window still works with KDialog or Zenity.
+- **Stop automatic mounting or uninstall:** Finish transfers, then run `systemctl --user disable --now protondrive-suite.service`. Remove the AppImage and the user service file, then run `systemctl --user daemon-reload`. Remove the app's user-data directory only if you also want to discard its local credentials and cached file data. Remove any launcher you created separately.
 
-## How it works
+## Build, test, and maintain
 
-The operation receives a relative path and uses the VFS instance that owns the mount. It protects the entry with the VFS cache's mutexes, rejects open or dirty entries, and removes the local data and metadata. It retains the in-memory entry so a concurrent open can reuse it and fetch the data again. The cloud file and its directory entry remain in place.
+See [Building and testing](docs/build.md) for pinned dependencies, the build command, verification steps, and how to update a dependency. The [rclone patch](patches/vfs-evict-file.patch) adds `vfs/evict-file`. It checks rclone's in-memory cache state under lock and refuses open, dirty or otherwise busy entries. Successful eviction removes local VFS data and metadata while preserving the remote file and directory listing.
 
-The action applies to both partially and fully cached files. It frees rclone's VFS disk cache. Manual copies, thumbnails created by other applications, and pages held in operating-system memory may still exist. The action does not securely erase data.
+## Licensing and publication
 
-## Tests
-
-The [FUSE test](tests/mount-cache.sh) mounts a temporary local directory with full caching and checks that:
-
-- Open files and files pending upload are preserved.
-- Eviction affects only the selected file and keeps the same mount ID.
-- A subsequent read returns the original data, and eviction succeeds when there is no cached content left.
-- Paths outside the mount root are rejected.
-
-To test an existing binary, run `./tests/mount-cache.sh /path/to/rclone-protondrive`.
-
-## License and upstream source
-
-The base code comes from [rclone](https://github.com/rclone/rclone). The patch is distributed under the same [MIT license](LICENSE). This repository contains source patches, scripts, and documentation. The binaries and Proton account configuration stay on your machine.
+Each bundled component retains its upstream license. The AppImage includes the rclone and official CLI license notices, the community wrapper's GPLv3 license and corresponding source, and the rclone patch and tray source. See [Building and testing](docs/build.md) for upstream references. Access to Proton's hosted service is governed by Proton's terms and integration guidelines. The current name uses Proton's mark for this private build. Review public naming, service integration requirements, and all component notices before public redistribution. [Proton Drive SDK guidelines](https://github.com/ProtonDriveApps/sdk#usage-guidelines-for-personal-projects) · [Proton terms](https://proton.me/legal/terms)

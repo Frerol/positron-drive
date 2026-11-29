@@ -35,7 +35,7 @@ printf 'aguarda envio\n' > "$mount/novo"
 evict novo | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"busy":True,"removed":False}'
 for attempt in $(seq 1 30); do
     if test -f "$root/remote/novo" && cmp -s "$root/remote/novo" "$mount/novo"; then
-        printf 'Validados em FUSE: remoção seletiva, montagem contínua, nova leitura, proteção de arquivo aberto e envio pendente.\n'
+        printf 'FUSE checks passed: selective eviction, continuous mount, subsequent read, and protection for open or pending uploads.\n'
         exit 0
     fi
     sleep 1

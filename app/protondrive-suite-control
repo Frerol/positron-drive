@@ -1,0 +1,91 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+root="$HOME/.local/share/protondrive-suite"
+bin="$root/bin"
+mount="$HOME/ProtonDrive"
+remote=protondrive-suite
+runtime="${XDG_RUNTIME_DIR:-/run/user/$UID}"
+socket="$runtime/protondrive-suite/rc.sock"
+export RCLONE_CONFIG="$root/rclone.conf"
+export RCLONE_CACHE_DIR="$root/cache"
+unit=protondrive-suite.service
+
+wrapper() {
+    "$bin/protondrive" --rclone-bin "$bin/rclone-protondrive" \
+        --proton-drive-bin "$bin/proton-drive" --remote "$remote" "$@"
+}
+
+case "${1:-}" in
+    login)
+        if systemctl --user is-active --quiet "$unit"; then
+            printf '%s\n' 'Unmount the drive before signing in again.' >&2
+            exit 1
+        fi
+        command -v secret-tool >/dev/null || { printf '%s\n' 'Install secret-tool and unlock your desktop keyring.' >&2; exit 1; }
+        "$bin/proton-drive" auth login
+        wrapper --backend rclone configure --from-proton-cli-session
+        ;;
+    serve)
+        command -v fusermount3 >/dev/null
+        mkdir -p -- "$mount"
+        source=$(findmnt -nr -o SOURCE --mountpoint "$mount" || :)
+        if [[ "$source" == "$remote:" ]] &&
+           [[ $(LC_ALL=C stat -- "$mount" 2>&1 || :) == *'Transport endpoint is not connected'* ]]; then
+            fusermount3 -u "$mount"
+        elif [[ -n "$source" ]]; then
+            printf '%s\n' 'The mount folder is already in use.' >&2
+            exit 1
+        fi
+        exec "$bin/protondrive" --rclone-bin "$bin/rclone-protondrive" \
+            --proton-drive-bin "$bin/proton-drive" --remote "$remote" mount --foreground \
+            --rclone-flag=--rc --rclone-flag=--rc-no-auth \
+            "--rclone-flag=--rc-addr=unix://$socket" "$mount"
+        ;;
+    mount)
+        "$bin/rclone-protondrive" listremotes | grep -Fxq "$remote:" ||
+            { printf '%s\n' 'Sign in and configure Proton Drive first.' >&2; exit 1; }
+        systemctl --user start "$unit"
+        for attempt in {1..20}; do
+            if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == "$remote:" ]] && test -S "$socket"; then
+                exit 0
+            fi
+            sleep 1
+        done
+        printf '%s\n' 'Mount is not ready. Check the network and the service log.' >&2
+        exit 1
+        ;;
+    unmount)
+        systemctl --user stop "$unit"
+        ;;
+    auto-on)
+        "$bin/rclone-protondrive" listremotes | grep -Fxq "$remote:" ||
+            { printf '%s\n' 'Sign in and configure Proton Drive first.' >&2; exit 1; }
+        systemctl --user enable "$unit"
+        ;;
+    auto-off)
+        systemctl --user disable "$unit"
+        ;;
+    release)
+        file=${2:-}
+        if [[ "$file" != "$mount/"* || ! -f "$file" ]]; then
+            printf '%s\n' 'Select a file inside your Proton Drive mount.' >&2
+            exit 1
+        fi
+        result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" \
+            vfs/evict-file "fs=$remote:" "file=${file#"$mount/"}")
+        if [[ "$result" =~ \"busy\"[[:space:]]*:[[:space:]]*true ]]; then
+            printf '%s\n' 'The file is open or pending upload. Close it or wait, then try again.' >&2
+            exit 3
+        fi
+        if [[ "$result" =~ \"removed\"[[:space:]]*:[[:space:]]*true ]]; then
+            printf '%s\n' 'Cached content removed.'
+        else
+            printf '%s\n' 'The file already has no cached content.'
+        fi
+        ;;
+    *)
+        printf 'Usage: %s {login|mount|unmount|auto-on|auto-off|release FILE}\n' "$0" >&2
+        exit 2
+        ;;
+esac

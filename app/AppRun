@@ -1,0 +1,126 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+appdir=$(cd -- "$(dirname -- "$0")" && pwd)
+root="$HOME/.local/share/protondrive-suite"
+unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+unit=protondrive-suite.service
+control="$root/bin/protondrive-suite-control"
+mount="$HOME/ProtonDrive"
+
+if [[ ${1:-} == --versions ]]; then
+    "$appdir/usr/bin/rclone-protondrive" version
+    "$appdir/usr/bin/proton-drive" --version
+    "$appdir/usr/bin/protondrive" --help
+    exit
+fi
+
+install_components() {
+    mkdir -p -- "$root/bin" "$unit_dir"
+    for name in protondrive-suite-control rclone-protondrive proton-drive protondrive; do
+        if ! cmp -s "$appdir/usr/bin/$name" "$root/bin/$name"; then
+            install -m 0755 "$appdir/usr/bin/$name" "$root/bin/.$name.new"
+            mv -fT -- "$root/bin/.$name.new" "$root/bin/$name"
+        fi
+    done
+    if ! cmp -s "$appdir/usr/share/$unit" "$unit_dir/$unit"; then
+        install -m 0644 "$appdir/usr/share/$unit" "$unit_dir/$unit"
+    fi
+}
+if [[ ${1:-} == --install-components ]]; then
+    install_components
+    exit
+fi
+
+if command -v kdialog >/dev/null; then
+    dialog=kdialog
+elif command -v zenity >/dev/null; then
+    dialog=zenity
+else
+    printf '%s\n' 'Install KDialog or Zenity to use the graphical setup.' >&2
+    exit 1
+fi
+
+message() {
+    if [[ "$dialog" == kdialog ]]; then
+        kdialog --title 'Proton Drive Suite' --msgbox "$1"
+    else
+        zenity --info --no-markup --title='Proton Drive Suite' --text="$1"
+    fi
+}
+
+choose() {
+    if [[ "$dialog" == kdialog ]]; then
+        kdialog --title 'Proton Drive Suite' --menu "$1" \
+            login 'Sign in and configure' mount 'Mount drive' unmount 'Unmount drive' \
+            open 'Open mounted folder' auto-on 'Enable mount at login' \
+            auto-off 'Disable mount at login' release 'Free cached space'
+    else
+        zenity --list --title='Proton Drive Suite' --text="$1" --hide-column=1 \
+            --print-column=1 --column=Action --column=Task \
+            login 'Sign in and configure' mount 'Mount drive' unmount 'Unmount drive' \
+            open 'Open mounted folder' auto-on 'Enable mount at login' \
+            auto-off 'Disable mount at login' release 'Free cached space'
+    fi
+}
+
+pick_file() {
+    if [[ "$dialog" == kdialog ]]; then
+        kdialog --getopenfilename "$mount/"
+    else
+        zenity --file-selection --filename="$mount/"
+    fi
+}
+
+run_task() {
+    local task=$1 result code
+    shift
+    if result=$("$control" "$task" "$@" 2>/dev/null); then
+        case "$task" in
+            login) message 'Sign-in and drive configuration completed.' ;;
+            mount) message 'The drive is mounted at ~/ProtonDrive.' ;;
+            unmount) message 'The drive was unmounted.' ;;
+            auto-on) message 'The drive will mount when you next sign in to your desktop.' ;;
+            auto-off) message 'Automatic mounting at login is disabled.' ;;
+            release) message "$result" ;;
+        esac
+    else
+        code=$?
+        if [[ "$task" == login ]]; then
+            message 'Sign-in or setup failed. Check your browser, desktop keyring and secret-tool. Unmount before signing in again.'
+        elif [[ "$task" == release && "$code" == 3 ]]; then
+            message 'The file is open or pending upload. Close it or wait, then try again.'
+        else
+            message "The action failed. Confirm setup, FUSE and network access. For mount details, run: journalctl --user -u $unit"
+        fi
+    fi
+}
+
+install_components
+if ! systemctl --user daemon-reload; then
+    message 'A systemd user session is required for mounting and automatic startup.'
+    exit 1
+fi
+if [[ ${1:-} != --settings ]] && timeout 5 "$appdir/usr/bin/protondrive-suite-tray" --available >/dev/null 2>&1; then
+    exec "$appdir/usr/bin/protondrive-suite-tray" "$appdir"
+fi
+while :; do
+    mounted='Unmounted'
+    if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == protondrive-suite: ]]; then
+        mounted='Mounted'
+    fi
+    automatic='Off'
+    if systemctl --user is-enabled --quiet "$unit"; then automatic='On'; fi
+    action=$(choose "Drive: $mounted   |   Mount at login: $automatic") || exit 0
+    case "$action" in
+        open)
+            if [[ "$mounted" == Mounted ]]; then xdg-open "$mount" >/dev/null 2>&1 &
+            else message 'Mount the drive first.'; fi
+            ;;
+        release)
+            file=$(pick_file) || continue
+            run_task release "$file"
+            ;;
+        *) run_task "$action" ;;
+    esac
+done
