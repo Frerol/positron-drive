@@ -1,0 +1,93 @@
+diff --git a/vfs/rc_evict_file.go b/vfs/rc_evict_file.go
+new file mode 100644
+--- /dev/null
++++ b/vfs/rc_evict_file.go
+@@ -0,0 +1,40 @@
++package vfs
++
++import (
++	"context"
++	"errors"
++	"io/fs"
++
++	"github.com/rclone/rclone/fs/rc"
++)
++
++func init() {
++	rc.Add(rc.Call{
++		Path:  "vfs/evict-file",
++		Fn:    rcEvictFile,
++		Title: "Discard the cached content of one closed, clean file.",
++		Help:  "Pass file as the path relative to the root of the mount." + getVFSHelp,
++	})
++}
++
++func rcEvictFile(_ context.Context, in rc.Params) (rc.Params, error) {
++	v, err := getVFS(in)
++	if err != nil {
++		return nil, err
++	}
++	name, err := in.GetString("file")
++	if err != nil {
++		return nil, err
++	}
++	if name == "." || !fs.ValidPath(name) {
++		return nil, errors.New("expected a file path relative to the mount root")
++	}
++	if v.cache == nil {
++		return nil, errors.New("disk cache is disabled")
++	}
++	removed, busy, err := v.cache.Evict(name)
++	if err != nil {
++		return nil, err
++	}
++	return rc.Params{"removed": removed, "busy": busy}, nil
++}
+diff --git a/vfs/vfscache/evict_file.go b/vfs/vfscache/evict_file.go
+new file mode 100644
+--- /dev/null
++++ b/vfs/vfscache/evict_file.go
+@@ -0,0 +1,43 @@
++package vfscache
++
++import (
++	"errors"
++	"io/fs"
++	"os"
++)
++
++// Evict discards the clean cached content for one path. The remote object
++// and the VFS directory entry are unaffected.
++func (c *Cache) Evict(name string) (removed, busy bool, err error) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++
++	item := c.item[name]
++	if item == nil {
++		return false, false, nil
++	}
++	item.mu.Lock()
++	defer item.mu.Unlock()
++
++	if item.opens != 0 || item.info.Dirty || item.graceTimer != nil ||
++		item.closing != nil || item.fd != nil || item.pendingAccesses != 0 || item.beingReset {
++		return false, true, nil
++	}
++
++	// Remove data first. If that fails, leave its metadata and ranges intact.
++	dataErr := os.Remove(c.toOSPath(name))
++	if dataErr != nil && !errors.Is(dataErr, fs.ErrNotExist) {
++		return false, false, dataErr
++	}
++	freed := item.info.Rs.Size()
++	item.info.clean()
++	c.used = max(0, c.used-freed)
++
++	// Keep the in-memory Item so a caller already holding its pointer
++	// still reopens the same object and repopulates the same cache entry.
++	metaErr := os.Remove(c.toOSPathMeta(name))
++	if metaErr != nil && !errors.Is(metaErr, fs.ErrNotExist) {
++		return dataErr == nil, false, metaErr
++	}
++	return dataErr == nil, false, nil
++}
