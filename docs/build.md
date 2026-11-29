@@ -1,59 +1,73 @@
-# Building and testing
+# Building and releasing
 
 ## Build dependencies and inputs
 
-Build on Linux x86-64 with Git, Bash, curl, Go 1.26 or later, a C++20 compiler, Qt 6 Widgets development files, pkg-config, desktop-file-utils, and standard Linux utilities. Network access is required for the source archives, AppImage tooling and Go modules. Set `GO=/path/to/go` to use a Go toolchain outside PATH.
+Build on Linux x86-64 with Git, Bash, curl, Go 1.26 or later, a C++20 compiler, Qt 6 Widgets development files, pkg-config, desktop-file-utils, `rsvg-convert` (librsvg) and standard Linux utilities. Network access is required for the source archives, AppImage tooling and Go modules. Set `GO=/path/to/go` to use a Go toolchain outside PATH.
 
 | Input | Pin |
 | --- | --- |
-| [rclone](https://github.com/rclone/rclone/tree/v1.76.0) | v1.76.0, commit `e982ff36668f5130d94b4f70409babb3d964df42` |
+| [rclone](https://github.com/rclone/rclone/tree/v1.76.0) | v1.76.0, commit `e982ff36668f5130d94b4f70409babb3d964df42`, plus the [patches](rclone-patches.md) |
 | [Community wrapper](https://github.com/danslabs/protondrive-for-linux/tree/9f74ae53f47bd7a99304c2353f9d756e9cb91e78) | Commit `9f74ae53f47bd7a99304c2353f9d756e9cb91e78` |
 | [Official Proton Drive CLI](https://proton.me/download/drive/cli/index.html) | 0.9.0 Linux x86-64, checked against the upstream SHA-512 |
 | [appimagetool](https://github.com/AppImage/appimagetool/releases/tag/continuous) and [type2 runtime](https://github.com/AppImage/type2-runtime/releases/tag/continuous) | The SHA-256 values in the build script |
 
-The upstream continuous download URLs can change. If a digest differs, review the new upstream version before updating the expected hash. The current build is source-and-input pinned. Compiler, Qt, filesystem compression and metadata can still vary across build hosts, so matching checksums across independent builds are outside the scope of this script.
+The upstream continuous download URLs can change. If a digest differs, review the new upstream version before updating the expected hash. The build is source-and-input pinned. Compiler, Qt, filesystem compression and metadata can still vary across build hosts, so matching checksums across independent builds are outside the scope of this script.
 
 ## Produce an AppImage
 
 ```bash
-./scripts/build-appimage.sh
+./scripts/build-appimage.sh            # or: ./scripts/build-appimage.sh /some/empty/dir
 cd dist
 sha256sum -c ProtonDriveSuite-linux-x86_64.AppImage.sha256
 ./ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract-and-run --versions
 ```
 
-The builder stages the AppDir in a temporary directory and outputs the AppImage and checksum in `dist/`. Pass a directory as the first argument to override the output location. It refuses to replace an existing artifact. It does not install the app or connect to a Proton account.
+The builder stages the AppDir in a temporary directory and writes the AppImage and checksum to `dist/` (or the directory given as the first argument). It refuses to replace an existing artifact, so move previous builds away first (the maintainer keeps them under `dist/vX.Y.Z/`). It does not install the app or connect to a Proton account.
 
-## Verify a release
+What the script does, in order:
 
-- Run `./tests/mount-recovery.sh` to verify that stale mounts are detached before recreating the mount folder and that active or foreign mounts are preserved.
-- Compile and run the offscreen settings test with Qt 6 Test. It uses a simulated controller to verify both switches, their independence, and the failure rollback.
-- Inspect the component versions with `--versions` and verify the checksum.
-- Extract the AppImage in a temporary directory and run `./tests/mount-cache.sh /path/to/squashfs-root/usr/bin/rclone-protondrive`. This test uses a local FUSE mount and needs no Proton account.
-- In an isolated desktop test profile, open the setup window, close it, reopen it from the tray, and toggle **Mount at login** on and off. Verify the user unit's enabled state after each change.
-- Test browser sign-in and account setup with an account you control. Mount, upload a temporary file, and confirm it arrives remotely before testing eviction. Validate automatic mounting by signing out and back in after the test.
+1. Clones rclone at the pinned tag, checks the commit, applies both patches (`git apply --check` first) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.0-protondrive`).
+2. Fetches the wrapper at the pinned commit and builds `protondrive`.
+3. Downloads the official Proton CLI and its license and verifies their digests.
+4. Copies `AppRun`, the controller, the unit, the desktop file and the short guide.
+5. Renders `app/protondrive-suite.svg` into `usr/share/icons/hicolor/{16,22,24,32,48,64,128,256}x…/apps/protondrive-suite.png`, installs the SVG as `scalable`, and copies the 256 px PNG to the AppDir root, where appimagetool expects the icon named in the desktop file.
+6. Copies licenses and corresponding sources (`usr/share/licenses`, `usr/share/source`: tray source, patches, wrapper source archive).
+7. Compiles the tray against the host's Qt 6, validates the desktop file and syntax-checks the shell scripts.
+8. Downloads appimagetool and the runtime, verifies them, builds the AppImage and writes its SHA-256.
 
-The FUSE test verifies selective removal, continued mount identity, subsequent reads, rejection of invalid paths, and protection for open and pending-upload files. The standalone updater in `scripts/update-rclone.sh` is retained for users of the separate patched rclone binary. Updating the AppImage requires rebuilding it because it bundles its own executables.
+The tray binary is dynamically linked to the build host's Qt 6. On hosts without a compatible Qt, `AppRun` falls back to KDialog or Zenity.
 
-## Dolphin integration
+## The app icon
 
-On KDE Plasma 6, run `./scripts/install-dolphin.sh` with the Qt 6 and KDE Frameworks 6 KIO and KCoreAddons development files installed. Set `KF6_INCLUDE_DIR` if your distribution puts the headers somewhere other than `/usr/include/KF6`. The action helper also needs Python 3 and `notify-send`. Reopen Dolphin from the application menu.
+`app/protondrive-suite.svg` is the only source of the icon: the rclone logo mark turned upside down and recoloured in Proton purples (`#7B5CFF`→`#4A2DD1` background, `#FFFFFF`, `#D9CEFF` and `#B7A6FF` links). PNGs are generated at build time and are not committed. To change the icon, edit the SVG, preview it with `rsvg-convert -w 22 app/protondrive-suite.svg -o /tmp/icon.png` at tray size and at 256 px, and rebuild. The tray loads every size from the AppDir (see `appIcon()` in `app/tray.cpp`), so keep the size list in the build script and in `appIcon()` the same.
 
-The integration installs into the current account. It builds an icon overlay and a context-menu plugin that exposes the pin and unpin actions on individual files under `~/ProtonDrive`. The actions run in a separate process after you select them. Pin state is stored alongside the VFS cache. Pins are path-based, so pin a file again after moving or renaming it. Keeping pins uses disk space until unpinned.
+## Updating a pinned input
 
-Run `./tests/pin-cache.sh /path/to/rclone-protondrive` to check that a pinned file survives cleanup and remount, and that unpinning restores normal expiration.
+- **rclone:** follow [rclone patches § Porting](rclone-patches.md#porting-to-a-new-rclone-release).
+- **Wrapper:** review the upstream diff (especially `configure --from-proton-cli-session` and its flags used by the controller), update `wrapper_commit` and the table above.
+- **Proton CLI:** download the new version, verify it against Proton's published SHA-512, update the URL and digest in the script, and check `auth login` still works. Update the license digest if it changed.
+- **AppImage tooling:** update the SHA-256 values after reviewing the new upstream build.
 
 ## Release procedure
 
 1. Update dependency pins with upstream sources and checksums.
-2. Check that the rclone patch applies to the selected release. Review changes in VFS cache locking, writeback and handle lifetime before adapting it.
-3. Rebuild, verify the checksum, and run the FUSE test and desktop checks.
-4. Document the pinned versions and test coverage in the release notes. Attach both the AppImage and its checksum. Keep user configuration, logs, cache data and credentials out of the repository and release assets.
+2. Check that the rclone patches apply to the selected release. Review changes in VFS cache locking, writeback and handle lifetime before adapting them.
+3. Rebuild, verify the checksum, and run the [automated tests and the manual checklist](testing.md).
+4. Ask the maintainer before tagging or publishing. Releases are published on GitHub as `vX.Y.Z` with the AppImage and its `.sha256` attached (`gh release create vX.Y.Z dist/ProtonDriveSuite-linux-x86_64.AppImage dist/ProtonDriveSuite-linux-x86_64.AppImage.sha256`).
+5. Document the pinned versions and which tests ran in the release notes. Keep user configuration, logs, cache data and credentials out of the repository and release assets.
 
-## Run the settings test
+## Standalone patched rclone
+
+`scripts/update-rclone.sh` is kept for people who use the patched rclone outside the AppImage:
 
 ```bash
-c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/protondrive-settings-test \
-    tests/settings-toggle.cpp $(pkg-config --cflags --libs Qt6Widgets Qt6Test)
-QT_QPA_PLATFORM=offscreen /tmp/protondrive-settings-test
+./scripts/update-rclone.sh v1.76.0 --test-only   # build and test only
+./scripts/update-rclone.sh v1.76.0               # also install to ~/.local/bin/rclone-protondrive
+./scripts/update-rclone.sh --rollback            # restore the previous binary
 ```
+
+Set `RCLONE_PROTONDRIVE_BIN_DIR` to install elsewhere. The new binary takes effect on the next mount. The AppImage does not use this binary; updating the AppImage requires rebuilding it.
+
+## Dolphin integration
+
+Built separately with `./scripts/install-dolphin.sh`. See [Dolphin integration](dolphin-integration.md).

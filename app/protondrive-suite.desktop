@@ -2,6 +2,7 @@
 Type=Application
 Name=Proton Drive Suite
 Comment=Configure and mount Proton Drive
+Comment[pt_BR]=Configure e monte o Proton Drive
 Exec=protondrive-suite
 Icon=protondrive-suite
 Categories=Utility;

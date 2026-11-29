@@ -10,6 +10,32 @@ socket="$runtime/protondrive-suite/rc.sock"
 export RCLONE_CONFIG="$root/rclone.conf"
 export RCLONE_CACHE_DIR="$root/cache"
 unit=protondrive-suite.service
+language_file="${XDG_CONFIG_HOME:-$HOME/.config}/protondrive-suite/language"
+[[ "$language_file" == /* ]] || language_file="$HOME/.config/protondrive-suite/language"
+
+# Prints the interface language: the saved choice, else the system locale.
+ui_language() {
+    local choice= name value
+    if [[ -r "$language_file" ]]; then read -r choice < "$language_file" || :; fi
+    if [[ "$choice" == en || "$choice" == pt_BR ]]; then
+        printf '%s\n' "$choice"
+        return
+    fi
+    for name in LANGUAGE LC_ALL LC_MESSAGES LANG; do
+        value=${!name:-}
+        value=${value%%:*}
+        if [[ -n "$value" ]]; then
+            [[ "$value" == pt* ]] && printf '%s\n' pt_BR || printf '%s\n' en
+            return
+        fi
+    done
+    printf '%s\n' en
+}
+
+# say ENGLISH PORTUGUESE: prints the message in the interface language.
+say() {
+    if [[ $(ui_language) == pt_BR ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi
+}
 
 wrapper() {
     "$bin/protondrive" --rclone-bin "$bin/rclone-protondrive" \
@@ -31,10 +57,14 @@ case "${1:-}" in
         ;;
     login)
         if systemctl --user is-active --quiet "$unit"; then
-            printf '%s\n' 'Unmount the drive before signing in again.' >&2
+            say 'Unmount the drive before signing in again.' 'Desmonte o drive antes de entrar novamente.' >&2
             exit 1
         fi
-        command -v secret-tool >/dev/null || { printf '%s\n' 'Install secret-tool and unlock your desktop keyring.' >&2; exit 1; }
+        command -v secret-tool >/dev/null || {
+            say 'Install secret-tool and unlock your desktop keyring.' \
+                'Instale o secret-tool e desbloqueie o chaveiro da sessão.' >&2
+            exit 1
+        }
         "$bin/proton-drive" auth login
         wrapper --backend rclone configure --from-proton-cli-session
         ;;
@@ -45,7 +75,7 @@ case "${1:-}" in
            [[ $(LC_ALL=C stat -- "$mount" 2>&1 || :) == *'Transport endpoint is not connected'* ]]; then
             fusermount3 -u "$mount"
         elif [[ -n "$source" ]]; then
-            printf '%s\n' 'The mount folder is already in use.' >&2
+            say 'The mount folder is already in use.' 'A pasta de montagem já está em uso.' >&2
             exit 1
         fi
         mkdir -p -- "$mount"
@@ -54,7 +84,7 @@ case "${1:-}" in
         ;;
     mount)
         "$bin/rclone-protondrive" listremotes | grep -Fxq "$remote:" ||
-            { printf '%s\n' 'Sign in and configure Proton Drive first.' >&2; exit 1; }
+            { say 'Sign in and configure Proton Drive first.' 'Entre e configure o Proton Drive primeiro.' >&2; exit 1; }
         systemctl --user start "$unit"
         for attempt in {1..20}; do
             if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == "$remote:" ]] &&
@@ -63,7 +93,8 @@ case "${1:-}" in
             fi
             sleep 1
         done
-        printf '%s\n' 'Mount is not ready. Check the network and the service log.' >&2
+        say 'Mount is not ready. Check the network and the service log.' \
+            'A montagem não ficou pronta. Verifique a rede e o log do serviço.' >&2
         exit 1
         ;;
     unmount)
@@ -71,7 +102,7 @@ case "${1:-}" in
         ;;
     auto-on)
         "$bin/rclone-protondrive" listremotes | grep -Fxq "$remote:" ||
-            { printf '%s\n' 'Sign in and configure Proton Drive first.' >&2; exit 1; }
+            { say 'Sign in and configure Proton Drive first.' 'Entre e configure o Proton Drive primeiro.' >&2; exit 1; }
         systemctl --user enable "$unit"
         ;;
     auto-off)
@@ -80,7 +111,8 @@ case "${1:-}" in
     release)
         file=${2:-}
         if [[ "$file" != "$mount/"* || ! -f "$file" ]]; then
-            printf '%s\n' 'Select a file inside your Proton Drive mount.' >&2
+            say 'Select a file inside your Proton Drive mount.' \
+                'Selecione um arquivo dentro da montagem do Proton Drive.' >&2
             exit 1
         fi
         if ! result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" \
@@ -91,17 +123,32 @@ case "${1:-}" in
             exit 1
         fi
         if [[ "$result" =~ \"busy\"[[:space:]]*:[[:space:]]*true ]]; then
-            printf '%s\n' 'The file is open or pending upload. Close it or wait, then try again.' >&2
+            say 'The file is open or pending upload. Close it or wait, then try again.' \
+                'O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente.' >&2
             exit 3
         fi
         if [[ "$result" =~ \"removed\"[[:space:]]*:[[:space:]]*true ]]; then
-            printf '%s\n' 'Cached content removed.'
+            say 'Cached content removed.' 'Conteúdo do cache removido.'
         else
-            printf '%s\n' 'The file already has no cached content.'
+            say 'The file already has no cached content.' 'O arquivo já não tem conteúdo no cache.'
         fi
         ;;
+    language)
+        ui_language
+        ;;
+    set-language)
+        case "${2:-}" in
+            system) rm -f -- "$language_file" ;;
+            en|pt_BR)
+                mkdir -p -- "${language_file%/*}"
+                printf '%s\n' "$2" > "$language_file.new"
+                mv -fT -- "$language_file.new" "$language_file"
+                ;;
+            *) printf 'Usage: %s set-language {system|en|pt_BR}\n' "$0" >&2; exit 2 ;;
+        esac
+        ;;
     *)
-        printf 'Usage: %s {status|login|mount|unmount|auto-on|auto-off|release FILE}\n' "$0" >&2
+        printf 'Usage: %s {status|login|mount|unmount|auto-on|auto-off|release FILE|language|set-language system|en|pt_BR}\n' "$0" >&2
         exit 2
         ;;
 esac

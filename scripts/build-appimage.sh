@@ -18,6 +18,8 @@ go_cmd=${GO:-go}
 wrapper_commit=9f74ae53f47bd7a99304c2353f9d756e9cb91e78
 rclone_version=v1.76.0
 rclone_commit=e982ff36668f5130d94b4f70409babb3d964df42
+command -v rsvg-convert >/dev/null ||
+    { printf '%s\n' 'Install rsvg-convert (librsvg) to render the app icon.' >&2; exit 1; }
 mkdir -p "$app/usr/bin" "$app/usr/share/licenses" "$app/usr/share/source"
 
 download() {
@@ -61,8 +63,15 @@ download https://raw.githubusercontent.com/ProtonDriveApps/sdk/cli/v0.9.0/LICENS
 install -m 0755 "$project/app/AppRun" "$app/AppRun"
 install -m 0755 "$project/app/protondrive-suite-control" "$app/usr/bin/"
 install -m 0644 "$project/app/protondrive-suite.service" "$app/usr/share/"
-install -m 0644 "$project/app/protondrive-suite.desktop" "$project/app/protondrive-suite.png" \
-    "$project/docs/appimage-guide.md" "$app/"
+install -m 0644 "$project/app/protondrive-suite.desktop" "$project/docs/appimage-guide.md" "$app/"
+icons="$app/usr/share/icons/hicolor"
+install -D -m 0644 "$project/app/protondrive-suite.svg" "$icons/scalable/apps/protondrive-suite.svg"
+for size in 16 22 24 32 48 64 128 256; do
+    mkdir -p "$icons/${size}x${size}/apps"
+    rsvg-convert -w "$size" -h "$size" -o "$icons/${size}x${size}/apps/protondrive-suite.png" \
+        "$project/app/protondrive-suite.svg"
+done
+install -m 0644 "$icons/256x256/apps/protondrive-suite.png" "$app/protondrive-suite.png"
 install -m 0644 "$project/LICENSE" "$app/usr/share/licenses/rclone.txt"
 install -m 0644 "$work/wrapper/LICENSE" "$app/usr/share/licenses/protondrive.txt"
 install -m 0644 "$project/app/tray.cpp" "$project/patches/"vfs-{evict,pin}-file.patch "$app/usr/share/source/"

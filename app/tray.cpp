@@ -1,10 +1,15 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDir>
 #include <QFileDialog>
+#include <QFile>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QHash>
 #include <QIcon>
 #include <QLabel>
 #include <QLockFile>
@@ -12,6 +17,7 @@
 #include <QPainter>
 #include <QProcess>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QStyle>
@@ -23,6 +29,24 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <functional>
+
+// Loads every rendered size of the app icon so the tray and window decorations
+// get a sharp pixmap instead of a scaled-down 256 px image.
+QIcon appIcon(const QString &appdir)
+{
+    QIcon icon;
+    const QString themeDir = appdir + "/usr/share/icons/hicolor";
+    for (const int size : {16, 22, 24, 32, 48, 64, 128, 256}) {
+        const QString file = QString("%1/%2x%2/apps/protondrive-suite.png").arg(themeDir).arg(size);
+        if (QFileInfo::exists(file)) {
+            icon.addFile(file, QSize(size, size));
+        }
+    }
+    if (icon.isNull()) {
+        icon.addFile(appdir + "/protondrive-suite.png");
+    }
+    return icon;
+}
 
 class Toggle final : public QCheckBox
 {
@@ -65,14 +89,111 @@ protected:
     }
 };
 
+// Interface language. The choice is shared with the controller, the fallback menu and
+// the Dolphin integration through one file; see docs/architecture.md, "Interface language".
+namespace language {
+QString settingPath()
+{
+    QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
+    if (!QDir::isAbsolutePath(config)) {
+        config = QDir::homePath() + "/.config";
+    }
+    return config + "/protondrive-suite/language";
+}
+
+// The saved choice: "en", "pt_BR", or "system" to follow the system locale.
+QString saved()
+{
+    QFile file(settingPath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return "system";
+    }
+    const QString choice = QString::fromUtf8(file.readLine()).trimmed();
+    return choice == "en" || choice == "pt_BR" ? choice : QString("system");
+}
+
+QString fromEnvironment()
+{
+    for (const char *name : {"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"}) {
+        const QString value = qEnvironmentVariable(name).section(':', 0, 0);
+        if (!value.isEmpty()) {
+            return value.startsWith("pt") ? "pt_BR" : "en";
+        }
+    }
+    return "en";
+}
+
+QString effective(const QString &choice) { return choice == "system" ? fromEnvironment() : choice; }
+
+bool save(const QString &choice)
+{
+    const QString path = settingPath();
+    if (choice == "system") {
+        return !QFileInfo::exists(path) || QFile::remove(path);
+    }
+    if (!QDir().mkpath(QFileInfo(path).path())) {
+        return false;
+    }
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(choice.toUtf8() + '\n') > 0 && file.commit();
+}
+
+QString current = "en";
+}
+
+// Returns the text for the current language. English text is the key; a missing
+// translation falls back to English.
+QString ui(const char *english)
+{
+    static const QHash<QString, QString> portuguese{
+        {"Mount Proton Drive", "Montar o Proton Drive"},
+        {"Mount at login", "Montar ao iniciar a sessão"},
+        {"Sign in and configure", "Entrar e configurar"},
+        {"Open mounted folder", "Abrir pasta montada"},
+        {"Free cached space", "Liberar espaço do cache"},
+        {"Language", "Idioma"},
+        {"System default", "Padrão do sistema"},
+        {"Choose a file to free from the cache", "Escolha um arquivo para liberar do cache"},
+        {"Sign-in and drive configuration completed.", "Login e configuração do drive concluídos."},
+        {"Sign-in or setup failed. Check your browser, keyring and secret-tool.",
+         "Falha no login ou na configuração. Verifique o navegador, o chaveiro e o secret-tool."},
+        {"The file is open or pending upload. Close it or wait, then try again.",
+         "O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente."},
+        {"Unpin this file in Dolphin before freeing its cache.",
+         "Use \"Deixar de manter no cache\" no Dolphin antes de liberar o espaço deste arquivo."},
+        {"The action failed. Check setup, FUSE and network access. "
+         "For mount details, run journalctl --user -u protondrive-suite.service.",
+         "A ação falhou. Verifique a configuração, o FUSE e a conexão. "
+         "Para detalhes da montagem, execute journalctl --user -u protondrive-suite.service."},
+        {"Could not start the Proton Drive controller.", "Não foi possível iniciar o controlador do Proton Drive."},
+        {"Could not check the Proton Drive settings.", "Não foi possível verificar as configurações do Proton Drive."},
+        {"Could not save the language setting.", "Não foi possível salvar a preferência de idioma."},
+        {"Complete sign-in in your browser.", "Conclua o login no navegador."},
+        {"Updating…", "Atualizando…"},
+        {"Drive status: checking", "Status do drive: verificando"},
+        {"Drive status: mounted", "Status do drive: montado"},
+        {"Drive status: unmounted", "Status do drive: desmontado"},
+        {"Settings", "Configurações"},
+        {"Quit tray", "Sair da bandeja"},
+        {"Proton Drive Suite — mounted", "Proton Drive Suite — montado"},
+        {"Proton Drive Suite — unmounted", "Proton Drive Suite — desmontado"},
+    };
+    const QString key = QString::fromUtf8(english);
+    return language::current == "pt_BR" ? portuguese.value(key, key) : key;
+}
+
 class Settings final : public QDialog
 {
 public:
     explicit Settings(const QIcon &icon)
     {
+        language::current = language::effective(language::saved());
         setWindowTitle("Proton Drive Suite");
         setWindowIcon(icon);
         setMinimumWidth(380);
+        mounted.setObjectName("mount");
+        automatic.setObjectName("automatic");
+        languageChoice.setObjectName("language");
 
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(20, 18, 20, 18);
@@ -83,10 +204,37 @@ public:
         layout->addWidget(&login);
         layout->addWidget(&open);
         layout->addWidget(&release);
+        layout->addSpacing(4);
+        auto *languageRow = new QHBoxLayout;
+        languageRow->addWidget(&languageLabel);
+        languageRow->addWidget(&languageChoice, 1);
+        layout->addLayout(languageRow);
         feedback.setWordWrap(true);
         feedback.setVisible(false);
         layout->addWidget(&feedback);
 
+        languageChoice.addItem(QString{}, "system");
+        languageChoice.addItem("English", "en");
+        languageChoice.addItem("Português (Brasil)", "pt_BR");
+        languageChoice.setCurrentIndex(languageChoice.findData(language::saved()));
+        languageLabel.setBuddy(&languageChoice);
+        retranslate();
+
+        connect(&languageChoice, &QComboBox::currentIndexChanged, this, [this] {
+            const QString choice = languageChoice.currentData().toString();
+            if (!language::save(choice)) {
+                const QSignalBlocker blocker(&languageChoice);
+                languageChoice.setCurrentIndex(languageChoice.findData(language::saved()));
+                showFeedback(ui("Could not save the language setting."));
+                return;
+            }
+            language::current = language::effective(choice);
+            showFeedback({});
+            retranslate();
+            if (onLanguageChanged) {
+                onLanguageChanged();
+            }
+        });
         connect(&mounted, &QCheckBox::toggled, this, [this](bool on) {
             run(on ? "mount" : "unmount");
         });
@@ -96,7 +244,7 @@ public:
         connect(&login, &QPushButton::clicked, this, [this] { run("login"); });
         connect(&open, &QPushButton::clicked, this, [this] { openFolder(); });
         connect(&release, &QPushButton::clicked, this, [this] {
-            const QString file = QFileDialog::getOpenFileName(this, "Choose a file to free from the cache",
+            const QString file = QFileDialog::getOpenFileName(this, ui("Choose a file to free from the cache"),
                                                              mountPath);
             if (!file.isEmpty()) {
                 run("release", {file});
@@ -106,21 +254,21 @@ public:
             const QString output = QString::fromUtf8(task.readAllStandardOutput()).trimmed();
             if (code == 0 && status == QProcess::NormalExit) {
                 if (action == "release") {
-                    showFeedback(output);
+                    showFeedback(output); // already in the interface language
                 } else if (action == "login") {
-                    showFeedback("Sign-in and drive configuration completed.");
+                    showFeedback(ui("Sign-in and drive configuration completed."));
                 } else {
                     showFeedback({});
                 }
             } else if (action == "login") {
-                showFeedback("Sign-in or setup failed. Check your browser, keyring and secret-tool.");
+                showFeedback(ui("Sign-in or setup failed. Check your browser, keyring and secret-tool."));
             } else if (action == "release" && code == 3) {
-                showFeedback("The file is open or pending upload. Close it or wait, then try again.");
+                showFeedback(ui("The file is open or pending upload. Close it or wait, then try again."));
             } else if (action == "release" && code == 4) {
-                showFeedback("Unpin this file in Dolphin before freeing its cache.");
+                showFeedback(ui("Unpin this file in Dolphin before freeing its cache."));
             } else {
-                showFeedback("The action failed. Check setup, FUSE and network access. "
-                             "For mount details, run journalctl --user -u protondrive-suite.service.");
+                showFeedback(ui("The action failed. Check setup, FUSE and network access. "
+                                "For mount details, run journalctl --user -u protondrive-suite.service."));
             }
             action.clear();
             refresh();
@@ -128,7 +276,7 @@ public:
         connect(&task, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
                 action.clear();
-                showFeedback("Could not start the Proton Drive controller.");
+                showFeedback(ui("Could not start the Proton Drive controller."));
                 refresh();
             }
         });
@@ -152,7 +300,7 @@ public:
         connect(&probe, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
                 known = false;
-                showFeedback("Could not check the Proton Drive settings.");
+                showFeedback(ui("Could not check the Proton Drive settings."));
                 updateControls();
             }
         });
@@ -165,8 +313,20 @@ public:
     void openFolder() const { QDesktopServices::openUrl(QUrl::fromLocalFile(mountPath)); }
 
     std::function<void(bool)> onMountStatus;
+    std::function<void()> onLanguageChanged;
 
 private:
+    void retranslate()
+    {
+        mounted.setText(ui("Mount Proton Drive"));
+        automatic.setText(ui("Mount at login"));
+        login.setText(ui("Sign in and configure"));
+        open.setText(ui("Open mounted folder"));
+        release.setText(ui("Free cached space"));
+        languageLabel.setText(ui("Language"));
+        languageChoice.setItemText(0, ui("System default"));
+    }
+
     void refresh()
     {
         if (action.isEmpty() && probe.state() == QProcess::NotRunning) {
@@ -182,7 +342,7 @@ private:
             probe.kill();
         }
         updateControls();
-        showFeedback(name == "login" ? "Complete sign-in in your browser." : "Updating…");
+        showFeedback(name == "login" ? ui("Complete sign-in in your browser.") : ui("Updating…"));
         task.start(controller, QStringList{name} + arguments);
     }
 
@@ -205,11 +365,13 @@ private:
     const QString mountPath = QDir::homePath() + "/ProtonDrive";
     const QString controller = QDir::homePath()
         + "/.local/share/protondrive-suite/bin/protondrive-suite-control";
-    Toggle mounted{"Mount Proton Drive"};
-    Toggle automatic{"Mount at login"};
-    QPushButton login{"Sign in and configure"};
-    QPushButton open{"Open mounted folder"};
-    QPushButton release{"Free cached space"};
+    Toggle mounted{QString{}};
+    Toggle automatic{QString{}};
+    QPushButton login;
+    QPushButton open;
+    QPushButton release;
+    QLabel languageLabel;
+    QComboBox languageChoice;
     QLabel feedback;
     QProcess task;
     QProcess probe;
@@ -222,13 +384,14 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     app.setApplicationName("Proton Drive Suite");
+    app.setDesktopFileName("protondrive-suite");
     const QStringList arguments = app.arguments();
     if (arguments.size() != 2) {
         return 1;
     }
 
-    const QString appdir = arguments.at(1);
-    const QIcon icon(appdir + "/protondrive-suite.png");
+    const QIcon icon = appIcon(arguments.at(1));
+    app.setWindowIcon(icon);
     Settings window(icon);
     if (!QSystemTrayIcon::isSystemTrayAvailable()) {
         window.show();
@@ -244,16 +407,29 @@ int main(int argc, char **argv)
     app.setQuitOnLastWindowClosed(false);
     QMenu menu;
     QSystemTrayIcon tray(icon);
-    QAction *status = menu.addAction("Drive status: checking");
+    QAction *status = menu.addAction(QString{});
     status->setEnabled(false);
     menu.addSeparator();
-    QAction *settings = menu.addAction("Settings");
-    QAction *open = menu.addAction("Open mounted folder");
+    QAction *settings = menu.addAction(QString{});
+    QAction *open = menu.addAction(QString{});
     open->setEnabled(false);
     menu.addSeparator();
-    QAction *quit = menu.addAction("Quit tray");
+    QAction *quit = menu.addAction(QString{});
     tray.setContextMenu(&menu);
-    tray.setToolTip("Proton Drive Suite");
+
+    int mountState = -1; // -1 unknown, 0 unmounted, 1 mounted
+    const auto retranslate = [&] {
+        status->setText(mountState < 0 ? ui("Drive status: checking")
+                        : mountState ? ui("Drive status: mounted")
+                                     : ui("Drive status: unmounted"));
+        tray.setToolTip(mountState < 0 ? QString("Proton Drive Suite")
+                        : mountState ? ui("Proton Drive Suite — mounted")
+                                     : ui("Proton Drive Suite — unmounted"));
+        settings->setText(ui("Settings"));
+        open->setText(ui("Open mounted folder"));
+        quit->setText(ui("Quit tray"));
+    };
+    retranslate();
     tray.show();
 
     const auto showSettings = [&] {
@@ -270,10 +446,11 @@ int main(int argc, char **argv)
     QObject::connect(open, &QAction::triggered, &window, &Settings::openFolder);
     QObject::connect(quit, &QAction::triggered, &app, &QApplication::quit);
     window.onMountStatus = [&](bool mounted) {
-        status->setText(mounted ? "Drive status: mounted" : "Drive status: unmounted");
-        tray.setToolTip(mounted ? "Proton Drive Suite — mounted" : "Proton Drive Suite — unmounted");
+        mountState = mounted ? 1 : 0;
         open->setEnabled(mounted);
+        retranslate();
     };
+    window.onLanguageChanged = retranslate;
     showSettings();
     return app.exec();
 }

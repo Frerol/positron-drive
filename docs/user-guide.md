@@ -1,0 +1,165 @@
+# User guide
+
+This guide covers everything a user of the AppImage needs. For how it works inside, see [Architecture](architecture.md).
+
+## 1. Requirements
+
+| Need | Why | How to check |
+| --- | --- | --- |
+| Linux **x86-64** desktop session | The bundled binaries are x86-64 only | `uname -m` prints `x86_64` |
+| **systemd user session** | The mount runs as the user service `protondrive-suite.service` | `systemctl --user status` works |
+| **FUSE 3** with `fusermount3` | rclone mounts the drive through FUSE | `command -v fusermount3` |
+| **Secret Service** keyring (KWallet, GNOME Keyring, KeePassXC…) and `secret-tool` | The official Proton CLI stores its session there during sign-in | `command -v secret-tool`, keyring unlocked |
+| A **web browser** that opens links from desktop apps | Sign-in happens on Proton's website | `xdg-open https://proton.me` |
+| **Qt 6 Widgets** (recommended) | The settings window and the system tray icon | Most KDE and many GNOME systems have it |
+| **KDialog** or **Zenity** (fallback) | A simple menu when the Qt window cannot start | `command -v kdialog zenity` |
+| A desktop with a **system tray** (optional) | The tray icon | KDE Plasma has one. GNOME needs an AppIndicator extension |
+
+The official Proton CLI is linked against the host glibc, so very old distributions may not run it.
+
+## 2. Download and start
+
+Download `ProtonDriveSuite-linux-x86_64.AppImage` and its `.sha256` file from the project's Releases page, then in the download folder:
+
+```bash
+sha256sum -c ProtonDriveSuite-linux-x86_64.AppImage.sha256
+chmod +x ProtonDriveSuite-linux-x86_64.AppImage
+./ProtonDriveSuite-linux-x86_64.AppImage
+```
+
+If the AppImage runtime cannot mount itself (common in containers or when `libfuse2` is missing), run it with `--appimage-extract-and-run`. Mounting the drive still needs FUSE 3.
+
+On every start the AppImage copies its helper programs to `~/.local/share/protondrive-suite/bin` and the user service to `~/.config/systemd/user/` (only files that changed are replaced), then reloads systemd. This is what lets the mount keep running after you close the app.
+
+Other command-line options:
+
+| Option | Effect |
+| --- | --- |
+| `--versions` | Prints the versions of the bundled rclone, Proton CLI and wrapper, then exits |
+| `--install-components` | Only installs or refreshes the helper programs and the user service, then exits |
+
+## 3. First sign-in
+
+1. Make sure the drive is **not** mounted (sign-in is disabled while it is).
+2. Choose **Sign in and configure**. Your browser opens Proton's sign-in page through the official Proton Drive CLI.
+3. Finish signing in, including two-factor authentication if you use it.
+4. The app imports the session into its own rclone configuration as the remote `protondrive-suite:`. The window shows *Sign-in and drive configuration completed.*
+
+Run sign-in again whenever the session expires or you want to switch accounts. Unmount first.
+
+## 4. The settings window
+
+| Control | What it does |
+| --- | --- |
+| **Mount Proton Drive** (switch) | On: starts the user service and waits up to 20 seconds for `~/ProtonDrive` to be ready. Off: stops the service, which unmounts after pending work. |
+| **Mount at login** (switch) | On: enables the user service so the drive mounts when your desktop session starts. Off: disables it. It does **not** mount or unmount right now; the two switches are independent. Off by default. |
+| **Sign in and configure** | Runs the sign-in flow. Only available while unmounted. |
+| **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
+| **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |
+| **Language** | **System default**, **English** or **Português (Brasil)**. See [Language](#6-language). |
+
+The window re-reads the real state every 3 seconds, so it also reflects changes made from the tray, the command line or another session. While an action runs, all controls are disabled and a message such as *Updating…* is shown. If an action fails, the switch returns to the real state and an explanation appears under the buttons.
+
+## 5. System tray
+
+When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Proton Drive Suite icon in the tray.
+
+- **Left-click** the icon to open the settings window.
+- **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*), **Settings**, **Open mounted folder** and **Quit tray**.
+- Hover to see the status in the tooltip.
+- Closing the settings window keeps the tray running.
+- **Quit tray** only closes the tray. The mount keeps running under systemd.
+- Launching the AppImage again while the tray is running does nothing; only one tray runs per session.
+
+If your desktop has no tray, the settings window opens alone and the app exits when you close it. If Qt cannot start at all, a KDialog or Zenity menu with the same actions appears instead.
+
+## 6. Language
+
+The whole app is available in **English** and **Brazilian Portuguese**: the settings window, the tray menu, the KDialog/Zenity menu, the controller's messages and the Dolphin actions and notifications.
+
+Choose the language in the **Language** (*Idioma*) list of the settings window, or the **Language** item of the KDialog/Zenity menu:
+
+| Choice | Effect |
+| --- | --- |
+| **System default** | Portuguese when your desktop language is any Portuguese locale (`pt_BR`, `pt_PT`…), English otherwise. This is the default. |
+| **English** | Always English. |
+| **Português (Brasil)** | Always Brazilian Portuguese. |
+
+The window and tray menu change immediately. Dolphin uses the new language the next time you open a context menu. The choice is saved in `~/.config/protondrive-suite/language` (or under `$XDG_CONFIG_HOME`), and choosing **System default** deletes that file.
+
+## 7. Working with the mounted drive
+
+`~/ProtonDrive` behaves like a normal folder, but content is fetched on demand:
+
+- **Listing** folders asks Proton Drive for the directory entries. It needs a connection the first time.
+- **Reading** a file downloads the parts that are read into the VFS cache. Thumbnail and preview generators in file managers read files too, so browsing a folder of photos can download them.
+- **Writing** (copy in, edit, save) goes to the local cache first and is uploaded in the background. Closing the file does not mean the upload has finished.
+- **Before unmounting, shutting down or switching versions**, give uploads time to finish and check important files on the web or another device.
+
+The cache can hold readable copies of your files. It lives in your home directory with private permissions; protect your account and disk accordingly.
+
+## 8. Managing the cache
+
+### Free cached space for one file
+
+Choose **Free cached space** (window or fallback menu) and pick a file under `~/ProtonDrive`. The local copy is deleted, the file stays visible, and it is downloaded again the next time something reads it. Possible results:
+
+| Message | Meaning |
+| --- | --- |
+| *Cached content removed.* | Done. |
+| *The file already has no cached content.* | Nothing was stored locally. |
+| *The file is open or pending upload…* | An app still has it open, it has unsaved or un-uploaded changes, or rclone is still holding it for a few seconds after it was closed. Close it, wait, retry. |
+| *Unpin this file in Dolphin before freeing its cache.* | The file is pinned (see below). |
+
+Only single files can be freed, not folders.
+
+### Keep a file in the cache (KDE Dolphin)
+
+With the optional [Dolphin integration](dolphin-integration.md) installed, right-click a file in `~/ProtonDrive`:
+
+- **Keep in cache** (*Manter no cache*) downloads the whole file and protects it from rclone's automatic cleanup, including after a remount or reboot.
+- **Stop keeping in cache** (*Deixar de manter no cache*) returns it to normal cleanup.
+
+Dolphin also shows a badge on each file: a green check when the whole file is in the cache, and an outline when only part or none of it is. Pins follow the path: after you rename or move a pinned file, pin it again. Pinned files use disk space until unpinned.
+
+Pinning keeps the file content available, but listing folders after a fresh mount can still need a connection.
+
+## 9. Updating
+
+1. Let uploads finish, then turn **Mount Proton Drive** off.
+2. Launch the new AppImage. It refreshes the helper programs in `~/.local/share/protondrive-suite/bin`.
+3. Turn **Mount Proton Drive** on to run the new version.
+
+Keep the previous AppImage if you may want to go back, and only switch versions while unmounted. Your sign-in, cache and pins are kept.
+
+## 10. Troubleshooting
+
+| Problem | What to check |
+| --- | --- |
+| Sign-in fails | The browser opens links from apps; `secret-tool` is installed; the keyring is unlocked; the drive is unmounted. |
+| *Sign in and configure Proton Drive first.* | No `protondrive-suite:` remote exists yet. Sign in. |
+| Mount switch turns itself off | Read the service log: `journalctl --user -u protondrive-suite.service -e`. Common causes: no network, expired session (sign in again), missing `fusermount3`. |
+| *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The suite never takes over a foreign mount. |
+| *Transport endpoint is not connected* in the file manager | A previous rclone process died. Turn the mount on again; the service detaches the stale mount of this app automatically. |
+| No tray icon | Qt 6 Widgets installed? Does the desktop show tray icons (GNOME needs an AppIndicator extension)? The window still works without a tray. |
+| A file cannot be freed | It is open, being uploaded, inside rclone's short hold-open period, or pinned. Close it, wait a little, unpin if needed. |
+| Dolphin shows no badges or actions | See [Dolphin integration § Troubleshooting](dolphin-integration.md#troubleshooting). |
+| *A systemd user session is required…* | The app needs `systemctl --user`. It does not work in sessions without a systemd user manager. |
+
+Useful commands:
+
+```bash
+systemctl --user status protondrive-suite.service      # is the mount service running?
+journalctl --user -u protondrive-suite.service -e      # mount log
+findmnt ~/ProtonDrive                                  # what is mounted there
+~/.local/share/protondrive-suite/bin/protondrive-suite-control status   # what the app sees
+```
+
+## 11. Uninstalling
+
+1. Let uploads finish.
+2. Stop and disable the mount: `systemctl --user disable --now protondrive-suite.service`.
+3. Delete the AppImage and `~/.config/systemd/user/protondrive-suite.service`, then run `systemctl --user daemon-reload`.
+4. If you installed the Dolphin integration, remove it as described in [Dolphin integration § Removal](dolphin-integration.md#removal).
+5. Optional: delete `~/.config/protondrive-suite` (the language choice) and `~/.local/share/protondrive-suite` to discard the helper programs, the rclone configuration (which contains session credentials), the cache and the pins. Do this only after uploads have finished, because un-uploaded changes live in that cache.
+6. Optional: remove the Proton CLI session from your keyring with your keyring manager, and delete the empty `~/ProtonDrive` folder.

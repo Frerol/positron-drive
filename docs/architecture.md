@@ -1,0 +1,165 @@
+# Architecture
+
+## 1. Overview
+
+```text
+                     ┌──────────────── AppImage (read-only, mounted while it runs) ───────────────┐
+ user launches  ───▶ │ AppRun ──installs──▶ ~/.local/share/protondrive-suite/bin/* + user unit      │
+                     │   │                                                                          │
+                     │   ├─▶ protondrive-suite-tray (Qt 6)  ── settings window + tray icon          │
+                     │   └─▶ KDialog/Zenity menu (fallback when the tray binary fails)              │
+                     └───────────────┬──────────────────────────────────────────────────────────────┘
+                                     │ every action
+                                     ▼
+              protondrive-suite-control {status|login|mount|unmount|auto-on|auto-off|release}
+                 │            │                         │                               │
+          proton-drive   protondrive wrapper     systemctl --user           rclone-protondrive rc
+          auth login     configure → rclone.conf  start/stop/enable          (Unix socket)
+                                                       │                               │
+                                                       ▼                               │
+                              protondrive-suite.service ─ ExecStart: control serve     │
+                                                       │                               │
+                                                       ▼                               ▼
+                           rclone-protondrive mount protondrive-suite: ~/ProtonDrive  ◀┘
+                             --vfs-cache-mode full --rc (unix://$XDG_RUNTIME_DIR/protondrive-suite/rc.sock)
+                                                       │
+                                     Dolphin plugins ──┘ (read cache files, call vfs/pin-file)
+```
+
+Design principles:
+
+- **One controller.** Every interface (Qt window, tray, KDialog/Zenity menu, tests) calls the Bash controller. No UI talks to rclone or systemd directly, except the Dolphin pin helper (which calls the rc socket).
+- **The mount outlives the UI.** systemd owns the rclone process. The executables it needs are copied out of the AppImage so the unit keeps working after the AppImage exits or is replaced.
+- **State is read, not remembered.** The UI never stores whether the drive is mounted. It asks `control status` every 3 seconds, so external changes are reflected.
+- **Never take over a foreign mount.** The suite only touches a mount whose source is `protondrive-suite:`.
+- **Small, inspectable patches.** The rclone changes are two focused patches applied to a pinned upstream release.
+
+## 2. Components
+
+| Component | Source | Installed as | Role |
+| --- | --- | --- | --- |
+| `AppRun` | `app/AppRun` | AppImage entry point | Installs components, reloads systemd, runs the tray, falls back to a KDialog/Zenity menu |
+| Controller | `app/protondrive-suite-control` | `~/.local/share/protondrive-suite/bin/protondrive-suite-control` | All actions and the language setting; also the service's `ExecStart` |
+| Tray and settings | `app/tray.cpp` | `usr/bin/protondrive-suite-tray` inside the AppImage | Qt 6 settings window and `QSystemTrayIcon` |
+| User unit | `app/protondrive-suite.service` | `$XDG_CONFIG_HOME/systemd/user/protondrive-suite.service` | Runs and restarts the mount |
+| Patched rclone | rclone v1.76.0 + `patches/*.patch` | `bin/rclone-protondrive` | FUSE mount, VFS cache, uploads, `vfs/evict-file`, `vfs/pin-file` |
+| Official Proton Drive CLI | Proton, 0.9.0 binary | `bin/proton-drive` | Browser sign-in, session stored in the Secret Service keyring |
+| Community wrapper | `danslabs/protondrive-for-linux`, pinned commit | `bin/protondrive` | Turns the Proton CLI session into an rclone remote |
+| Icon | `app/protondrive-suite.svg` | `usr/share/icons/hicolor/*/apps/` and `protondrive-suite.png` in the AppImage | App, window and tray icon |
+| Desktop entry | `app/protondrive-suite.desktop` | AppImage root | Metadata for AppImage integrators |
+| Dolphin integration | `app/dolphin/`, `scripts/install-dolphin.sh` | `~/.local/share/protondrive-dolphin/`, `~/.local/bin/` | Cache badges and pin actions. Not part of the AppImage. See [Dolphin integration](dolphin-integration.md) |
+
+## 3. Files and paths
+
+| Path | Contents | Created by |
+| --- | --- | --- |
+| `~/ProtonDrive` | Mount point | `control serve` |
+| `~/.local/share/protondrive-suite/bin/` | Controller, `rclone-protondrive`, `proton-drive`, `protondrive` | `AppRun` (only changed files are replaced, atomically) |
+| `~/.local/share/protondrive-suite/rclone.conf` | rclone config with the `protondrive-suite` remote. **Contains session credentials** | Wrapper during `login` |
+| `~/.local/share/protondrive-suite/cache/vfs/protondrive-suite/…` | Cached file data, mirroring the drive's paths | rclone |
+| `~/.local/share/protondrive-suite/cache/vfsMeta/protondrive-suite/…` | Per-file JSON metadata (size, cached ranges `Rs`, dirty flag) | rclone |
+| `~/.local/share/protondrive-suite/cache/vfsPins/<sha256>.json` | Set of pinned paths, keyed by the SHA-256 of the metadata root | Pin patch |
+| `$XDG_CONFIG_HOME/systemd/user/protondrive-suite.service` | User unit | `AppRun` |
+| `$XDG_RUNTIME_DIR/protondrive-suite/` (mode 0700) | `rc.sock`, the rclone remote-control socket | systemd `RuntimeDirectory=` |
+| `$XDG_RUNTIME_DIR/protondrive-suite-tray.lock` | Single-instance lock of the tray | Tray |
+| `$XDG_CONFIG_HOME/protondrive-suite/language` | Interface language choice: `en` or `pt_BR`. Absent means "system default" | Settings window or `control set-language` |
+
+`AppRun` and the controller run with `umask 077`, so everything they create is private to the user. The controller exports `RCLONE_CONFIG` and `RCLONE_CACHE_DIR`, so the suite never reads or writes your personal `~/.config/rclone/rclone.conf` or default cache.
+
+## 4. Controller reference
+
+`protondrive-suite-control COMMAND [ARGS]`. Messages for people go to stderr, results to stdout.
+
+| Command | Does | Output and exit status |
+| --- | --- | --- |
+| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `protondrive-suite:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled`. Always 0 |
+| `login` | Refuses if the unit is active or `secret-tool` is missing. Runs `proton-drive auth login`, then `protondrive --backend rclone configure --from-proton-cli-session` | 0 on success, non-zero otherwise |
+| `serve` | Used by the unit. Requires `fusermount3`. Detaches a stale mount of this app (source `protondrive-suite:` and `stat` says *Transport endpoint is not connected*), refuses any other existing mount, creates `~/ProtonDrive`, then `exec`s `rclone-protondrive mount protondrive-suite: ~/ProtonDrive --vfs-cache-mode full --rc --rc-no-auth --rc-addr unix://…/rc.sock` | Runs until stopped. 1 if the folder is used by another mount |
+| `mount` | Requires the remote. `systemctl --user start` the unit, then polls once a second, up to 20 times, until the mount, the socket and `stat` are all ready | 0 when ready, 1 otherwise |
+| `unmount` | `systemctl --user stop` the unit (rclone gets up to 75 s to finish) | systemctl's status |
+| `auto-on` | Requires the remote. `systemctl --user enable` the unit | systemctl's status |
+| `auto-off` | `systemctl --user disable` the unit | systemctl's status |
+| `release FILE` | `FILE` must be a regular file under `~/ProtonDrive/`. Calls `vfs/evict-file` with its relative path | 0 and *Cached content removed.* or *The file already has no cached content.*; **3** if busy; **4** if pinned; 1 for other errors |
+| `language` | Prints the effective interface language | `en` or `pt_BR`. Always 0 |
+| `set-language system\|en\|pt_BR` | Saves the choice atomically; `system` deletes the file | 0, or **2** for another value |
+| anything else | Prints usage | **2** |
+
+The Qt window and the fallback menu map these exit codes to the messages in the [user guide](user-guide.md#8-managing-the-cache). Keep them in sync when you add a code. Messages the controller prints itself (on stderr, and the `release` result on stdout) are in the interface language, so the UIs show `release`'s stdout as is.
+
+## 5. Runtime flows
+
+### Launch
+
+1. `AppRun` sets `umask 077`, handles `--versions` and `--install-components`.
+2. `install_components` copies the four executables to `bin/` (via a temporary `.name.new` and `mv -T`, so a running copy is never half-written) and installs the unit if it differs.
+3. `systemctl --user daemon-reload`. Failure here ends the app with *A systemd user session is required…*.
+4. Runs `usr/bin/protondrive-suite-tray "$APPDIR"`. Exit 0 ends `AppRun`.
+5. If the tray exits non-zero (for example the Qt libraries are missing), `AppRun` shows a KDialog or Zenity menu in a loop with the same actions.
+
+### Tray process (`app/tray.cpp`)
+
+1. Builds the icon from every PNG size in `$APPDIR/usr/share/icons/hicolor/*/apps/` (falls back to `$APPDIR/protondrive-suite.png`) and sets it as the application and window icon. The desktop file name is set to `protondrive-suite`.
+2. Creates the settings window. It starts `control status` now and every 3 s.
+3. If no system tray is available, shows the window and exits when it closes.
+4. Otherwise takes `protondrive-suite-tray.lock`. If another tray holds it, exits 0 silently.
+5. Shows the tray icon, its menu and the window. Closing the window does not quit (`quitOnLastWindowClosed` is false).
+
+While an action runs, the window kills any running status probe, ignores probe results, disables every control and shows feedback. When the action finishes, it maps the exit code to a message and refreshes. A switch therefore always ends in the real state, even after a failure.
+
+### Sign-in
+
+`login` → official `proton-drive auth login` opens the browser and stores the session in the keyring → the wrapper reads that session and writes the `protondrive-suite` remote into the suite's `rclone.conf`.
+
+### Mount and unmount
+
+`mount` → `systemctl --user start` → unit runs `control serve` → stale-mount recovery → `rclone mount`. The unit has `Restart=on-failure` with a 10 s delay. `unmount` stops the unit; systemd sends SIGTERM and rclone flushes what it can within `TimeoutStopSec=75s`.
+
+### Mount at login
+
+`auto-on` enables the unit, which is `WantedBy=graphical-session.target` and `PartOf=graphical-session.target`: it starts with the graphical session and stops with it. It does not depend on the tray.
+
+### Free cached space
+
+`release FILE` → `rclone rc --unix-socket rc.sock vfs/evict-file fs=protondrive-suite: file=<relative path>` → JSON `{"removed": bool, "busy": bool}` or an error. See [rclone patches](rclone-patches.md#vfsevict-file).
+
+### Pin and unpin
+
+Dolphin action → `~/.local/bin/protondrive-dolphin-pin pin|unpin PATH` → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notification. See [Dolphin integration](dolphin-integration.md).
+
+## 6. Interface language
+
+Every user-visible string exists in English and Brazilian Portuguese. There is no translation framework: each component keeps both texts next to each other, with English as the key or first argument.
+
+| Component | How it translates |
+| --- | --- |
+| `app/tray.cpp` | `ui("English text")` looks the text up in a Portuguese table; a missing entry falls back to English. `Settings::retranslate()` and the tray's `retranslate` lambda re-apply all texts when the choice changes |
+| Controller | `say 'English' 'Português'` |
+| `AppRun` fallback menu | `t 'English' 'Português'`, with the language read from `control language` |
+| Dolphin actions plugin and pin helper | `portuguese()` chooses between two literals |
+| Desktop entry | `Comment[pt_BR]` |
+
+**Resolution rule** (implemented identically in `language::effective()` in `tray.cpp`, `ui_language` in the controller, `portuguese()` in `offline-actions.cpp` and `portuguese()` in `protondrive-dolphin-pin`):
+
+1. If `${XDG_CONFIG_HOME:-~/.config}/protondrive-suite/language` starts with a line `en` or `pt_BR`, use it. A relative `XDG_CONFIG_HOME` is ignored.
+2. Otherwise take the first non-empty of `LANGUAGE` (its first entry), `LC_ALL`, `LC_MESSAGES`, `LANG`. If it starts with `pt`, use `pt_BR`.
+3. Otherwise use `en`.
+
+Each component reads the file whenever it needs the language, so a change applies everywhere without restarting anything. The settings window writes the file with `QSaveFile`; the controller writes a `.new` file and renames it.
+
+## 7. Security model
+
+- **Credentials.** The Proton CLI keeps its session in the Secret Service keyring. The wrapper writes rclone credentials into `rclone.conf`, created with mode 0600 by the 077 umask. Anyone who can read your home directory as you can use them.
+- **Remote control.** rclone's rc API runs with `--rc-no-auth`, which would be unsafe on TCP. It listens only on a Unix socket inside `$XDG_RUNTIME_DIR/protondrive-suite/`, which systemd creates with mode 0700. Only your user can connect. Never change it to a TCP address.
+- **Cache contents.** The VFS cache stores plain copies of file content. Use disk encryption if that matters for you.
+- **Path checks.** `release` accepts only regular files under `~/ProtonDrive/`. The rclone patches reject paths that are not valid relative paths (`..`, absolute paths, `.`), so the socket cannot touch files outside the cache.
+- **Foreign mounts.** `serve` never unmounts a mount it did not create, and only detaches its own mount when it is already disconnected.
+- **Supply chain.** Every input of the build is pinned by tag and commit or by checksum. See [Building and releasing](build.md).
+
+## 8. Known limits
+
+- Linux x86-64 only. No Flatpak or Snap packaging.
+- One account and one mount point (`~/ProtonDrive`), both fixed.
+- Pins are by path; renaming or moving a pinned file drops the protection for the new path.
+- The Dolphin integration is not inside the AppImage and is built on the user's machine.
+- The tray reads the state by polling every 3 s, so changes from elsewhere appear with a short delay.
+- Only English and Brazilian Portuguese. Adding a language means adding a text to every pair listed in §6, so a translation framework would be worth it first.

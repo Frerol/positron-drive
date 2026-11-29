@@ -33,8 +33,15 @@ if [[ ${1:-} == --install-components ]]; then
 fi
 
 install_components
+language=$("$control" language 2>/dev/null || printf '%s\n' en)
+# t ENGLISH PORTUGUESE: prints the text in the interface language.
+t() {
+    if [[ "$language" == pt_BR ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi
+}
+
 if ! systemctl --user daemon-reload; then
-    printf '%s\n' 'A systemd user session is required for mounting and automatic startup.' >&2
+    printf '%s\n' "$(t 'A systemd user session is required for mounting and automatic startup.' \
+        'É necessária uma sessão de usuário do systemd para montar e iniciar automaticamente.')" >&2
     exit 1
 fi
 if "$appdir/usr/bin/protondrive-suite-tray" "$appdir"; then
@@ -46,7 +53,8 @@ if command -v kdialog >/dev/null; then
 elif command -v zenity >/dev/null; then
     dialog=zenity
 else
-    printf '%s\n' 'Install KDialog or Zenity to use the graphical setup.' >&2
+    printf '%s\n' "$(t 'Install KDialog or Zenity to use the graphical setup.' \
+        'Instale o KDialog ou o Zenity para usar a configuração gráfica.')" >&2
     exit 1
 fi
 
@@ -58,26 +66,46 @@ message() {
     fi
 }
 
-choose() {
-    local question=$1 current_mount=$2 current_auto=$3
-    local mount_action=mount mount_label='Mount Proton Drive (off)'
-    local auto_action=auto-on auto_label='Mount at login (off)'
-    if [[ "$current_mount" == Mounted ]]; then
-        mount_action=unmount
-        mount_label='Mount Proton Drive (on)'
-    fi
-    if [[ "$current_auto" == On ]]; then
-        auto_action=auto-off
-        auto_label='Mount at login (on)'
-    fi
-    local items=("$mount_action" "$mount_label" "$auto_action" "$auto_label"
-        login 'Sign in and configure' open 'Open mounted folder' release 'Free cached space')
+# menu QUESTION ACTION LABEL [ACTION LABEL…]: prints the chosen action.
+menu() {
+    local question=$1
+    shift
     if [[ "$dialog" == kdialog ]]; then
-        kdialog --title 'Proton Drive Suite' --menu "$question" "${items[@]}"
+        kdialog --title 'Proton Drive Suite' --menu "$question" "$@"
     else
         zenity --list --title='Proton Drive Suite' --text="$question" --hide-column=1 \
-            --print-column=1 --column=Action --column=Task "${items[@]}"
+            --print-column=1 --column=Action --column="$(t Task Tarefa)" "$@"
     fi
+}
+
+choose() {
+    local question=$1 current_mount=$2 current_auto=$3
+    local on off
+    on=$(t on ligado)
+    off=$(t off desligado)
+    local mount_action=mount mount_state=$off auto_action=auto-on auto_state=$off
+    if [[ "$current_mount" == mounted ]]; then
+        mount_action=unmount
+        mount_state=$on
+    fi
+    if [[ "$current_auto" == enabled ]]; then
+        auto_action=auto-off
+        auto_state=$on
+    fi
+    menu "$question" \
+        "$mount_action" "$(t 'Mount Proton Drive' 'Montar o Proton Drive') ($mount_state)" \
+        "$auto_action" "$(t 'Mount at login' 'Montar ao iniciar a sessão') ($auto_state)" \
+        login "$(t 'Sign in and configure' 'Entrar e configurar')" \
+        open "$(t 'Open mounted folder' 'Abrir pasta montada')" \
+        release "$(t 'Free cached space' 'Liberar espaço do cache')" \
+        language "$(t 'Language' 'Idioma')"
+}
+
+choose_language() {
+    menu "$(t 'Language' 'Idioma')" \
+        system "$(t 'System default' 'Padrão do sistema')" \
+        en English \
+        pt_BR 'Português (Brasil)'
 }
 
 pick_file() {
@@ -93,43 +121,57 @@ run_task() {
     shift
     if result=$("$control" "$task" "$@" 2>/dev/null); then
         case "$task" in
-            login) message 'Sign-in and drive configuration completed.' ;;
-            mount) message 'The drive is mounted at ~/ProtonDrive.' ;;
-            unmount) message 'The drive was unmounted.' ;;
-            auto-on) message 'The drive will mount when you next sign in to your desktop.' ;;
-            auto-off) message 'Automatic mounting at login is disabled.' ;;
+            login) message "$(t 'Sign-in and drive configuration completed.' 'Login e configuração do drive concluídos.')" ;;
+            mount) message "$(t 'The drive is mounted at ~/ProtonDrive.' 'O drive está montado em ~/ProtonDrive.')" ;;
+            unmount) message "$(t 'The drive was unmounted.' 'O drive foi desmontado.')" ;;
+            auto-on) message "$(t 'The drive will mount when you next sign in to your desktop.' \
+                'O drive será montado na próxima vez que você iniciar a sessão.')" ;;
+            auto-off) message "$(t 'Automatic mounting at login is disabled.' \
+                'A montagem automática ao iniciar a sessão está desativada.')" ;;
             release) message "$result" ;;
         esac
     else
         code=$?
         if [[ "$task" == login ]]; then
-            message 'Sign-in or setup failed. Check your browser, desktop keyring and secret-tool. Unmount before signing in again.'
+            message "$(t 'Sign-in or setup failed. Check your browser, desktop keyring and secret-tool. Unmount before signing in again.' \
+                'Falha no login ou na configuração. Verifique o navegador, o chaveiro e o secret-tool. Desmonte o drive antes de entrar novamente.')"
         elif [[ "$task" == release && "$code" == 3 ]]; then
-            message 'The file is open or pending upload. Close it or wait, then try again.'
+            message "$(t 'The file is open or pending upload. Close it or wait, then try again.' \
+                'O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente.')"
         elif [[ "$task" == release && "$code" == 4 ]]; then
-            message 'Unpin this file in Dolphin before freeing its cache.'
+            message "$(t 'Unpin this file in Dolphin before freeing its cache.' \
+                'Use "Deixar de manter no cache" no Dolphin antes de liberar o espaço deste arquivo.')"
         else
-            message "The action failed. Confirm setup, FUSE and network access. For mount details, run: journalctl --user -u $unit"
+            message "$(t 'The action failed. Confirm setup, FUSE and network access. For mount details, run:' \
+                'A ação falhou. Verifique a configuração, o FUSE e a conexão. Para detalhes da montagem, execute:') journalctl --user -u $unit"
         fi
     fi
 }
 
 while :; do
-    mounted='Unmounted'
-    if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == protondrive-suite: ]]; then
-        mounted='Mounted'
-    fi
-    automatic='Off'
-    if systemctl --user is-enabled --quiet "$unit"; then automatic='On'; fi
-    action=$(choose "Drive: $mounted   |   Mount at login: $automatic" "$mounted" "$automatic") || exit 0
+    read -r mounted automatic < <("$control" status)
+    drive_state=$(t unmounted desmontado)
+    if [[ "$mounted" == mounted ]]; then drive_state=$(t mounted montado); fi
+    auto_state=$(t off desligado)
+    if [[ "$automatic" == enabled ]]; then auto_state=$(t on ligado); fi
+    question="Drive: $drive_state   |   $(t 'Mount at login' 'Montar ao iniciar a sessão'): $auto_state"
+    action=$(choose "$question" "$mounted" "$automatic") || exit 0
     case "$action" in
         open)
-            if [[ "$mounted" == Mounted ]]; then xdg-open "$mount" >/dev/null 2>&1 &
-            else message 'Mount the drive first.'; fi
+            if [[ "$mounted" == mounted ]]; then xdg-open "$mount" >/dev/null 2>&1 &
+            else message "$(t 'Mount the drive first.' 'Monte o drive primeiro.')"; fi
             ;;
         release)
             file=$(pick_file) || continue
             run_task release "$file"
+            ;;
+        language)
+            choice=$(choose_language) || continue
+            if "$control" set-language "$choice"; then
+                language=$("$control" language)
+            else
+                message "$(t 'Could not save the language setting.' 'Não foi possível salvar a preferência de idioma.')"
+            fi
             ;;
         *) run_task "$action" ;;
     esac

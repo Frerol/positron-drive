@@ -1,0 +1,63 @@
+# Testing
+
+None of the automated tests need a Proton account or network access to Proton. They use local folders, mocks and an offscreen Qt platform.
+
+## Automated tests
+
+| Test | Covers | Needs | Run |
+| --- | --- | --- | --- |
+| `tests/mount-recovery.sh` | `control serve`: detaches a stale mount of this app before recreating the folder; refuses foreign and live mounts without touching them | Bash only (commands are mocked) | `./tests/mount-recovery.sh` |
+| `tests/settings-toggle.cpp` | Qt settings window against a fake controller: both switches, their independence, that a failed action puts the switch back to the real state, and the language list (instant translation, saved file, system default, Portuguese locale fallback) | Qt 6 Widgets and Qt 6 Test | see below |
+| `tests/language.sh` | Controller language rules: saved choice over locale, locale precedence, `set-language` and its validation, translated messages | Bash only | `./tests/language.sh` |
+| `tests/mount-cache.sh` | `vfs/evict-file` on a real FUSE mount of a local folder: selective eviction, mount stays the same, data is read again correctly, invalid paths rejected, open files and pending uploads reported busy and upload still completes | A patched `rclone-protondrive`, FUSE 3, Python 3 | `./tests/mount-cache.sh PATH/TO/rclone-protondrive` |
+| `tests/pin-cache.sh` | `vfs/pin-file`: pinned file survives age-based cleanup and a remount, eviction refuses it, unpinning restores cleanup, remote file untouched | Same as above | `./tests/pin-cache.sh PATH/TO/rclone-protondrive` |
+
+Settings test:
+
+```bash
+c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/protondrive-settings-test \
+    tests/settings-toggle.cpp $(pkg-config --cflags --libs Qt6Widgets Qt6Test)
+QT_QPA_PLATFORM=offscreen /tmp/protondrive-settings-test && echo passed
+```
+
+It includes `app/tray.cpp` directly (renaming its `main`). A non-zero exit code identifies the step that failed (see the `return` values in the test).
+
+FUSE tests against the binary inside a built AppImage:
+
+```bash
+cd "$(mktemp -d)"
+/path/to/ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract >/dev/null
+/path/to/repo/tests/mount-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
+/path/to/repo/tests/pin-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
+```
+
+`scripts/update-rclone.sh vX.Y.Z --test-only` builds a patched rclone from a tag and runs both FUSE tests.
+
+Shell scripts should also pass `bash -n`. The build script runs it on `AppRun` and the controller, and validates the desktop file with `desktop-file-validate`.
+
+## Writing tests
+
+- A test guards behaviour a plausible change could break: the controller's state rules and exit codes, the switch/rollback logic, the busy and pin rules of the patches.
+- A bug fix comes with a test that fails without the fix, when the bug can be reproduced without a Proton account.
+- Mock external commands through `PATH` (as `mount-recovery.sh` does) or a fake controller (as `settings-toggle.cpp` does) rather than touching the real user session.
+- Tests create everything in `mktemp -d` and clean up in an `EXIT` trap, unmounting FUSE first.
+
+## Manual release checklist
+
+Run in a test desktop profile or a throwaway user when possible.
+
+1. `--appimage-extract-and-run --versions` prints rclone `v1.76.0-protondrive`, Proton CLI 0.9.0 and the wrapper help.
+2. `sha256sum -c` passes for the AppImage.
+3. Launch: the settings window opens and the **icon** appears in the window decoration and in the system tray, sharp at the tray's size.
+4. Switch **Language** to Português (Brasil) and back: the window and the tray menu change at once.
+5. Close the window: the tray stays. Left-click reopens it. The menu status matches the real mount state. **Quit tray** leaves the mount running. A second launch while the tray runs does not start a second tray.
+6. Sign in with an account you control. The success message appears.
+7. Mount, open the folder from the window and from the tray. Upload a temporary file and confirm it on the web.
+8. **Free cached space** for a closed, uploaded file: *Cached content removed.*; for an open file: the busy message.
+9. Toggle **Mount at login** on and off and check `systemctl --user is-enabled protondrive-suite.service` after each change. With it on, log out and back in and confirm the drive mounts.
+10. Kill rclone (`systemctl --user kill protondrive-suite.service`) and confirm the service restarts and the mount recovers.
+11. With the Dolphin integration: badges change from outline to filled after reading a file; **Keep in cache** then **Free cached space** gives the unpin message; **Stop keeping in cache** then **Free cached space** succeeds.
+12. Without Qt (for example `--appimage-extract` and run `AppRun` with `QT_QPA_PLATFORM=invalid`), the KDialog or Zenity menu appears and works.
+13. Clean up the test files on the drive.
+
+Write down in the release notes which steps ran, on which distribution and desktop, and which did not.

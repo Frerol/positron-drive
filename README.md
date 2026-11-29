@@ -2,7 +2,9 @@
 
 A community Linux AppImage for signing in to Proton Drive, mounting it as a folder, and freeing cached space for individual files. The project is independent and is not affiliated with or supported by Proton AG.
 
-**AI disclosure.** This project was developed with generative AI assistance. Codex helped write the interface, packaging scripts, rclone patch, tests, and documentation.
+**AI disclosure.** This project was developed with generative AI assistance. Codex and Claude Code helped write the interface, packaging scripts, rclone patches, tests, icon and documentation.
+
+**Documentation:** [user guide](docs/user-guide.md) · [architecture](docs/architecture.md) · [rclone patches](docs/rclone-patches.md) · [Dolphin integration](docs/dolphin-integration.md) · [building](docs/build.md) · [testing](docs/testing.md) · [all docs](docs/README.md)
 
 ## Download and run
 
@@ -22,10 +24,11 @@ The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `
 2. Turn on **Mount Proton Drive**. Open `~/ProtonDrive` from the app, tray menu, or file manager.
 3. Optionally turn on **Mount at login** to have the drive mount when your desktop session starts. This is off by default. Turning the switch off keeps the current mount open and disables future automatic mounts.
 4. Choose **Free cached space** and select a file to remove the cached content. The file remains visible in the mounted folder and available to download again.
+5. Choose the interface language under **Language**: English, Português (Brasil), or the system default.
 
 Close the setup window to keep the app available in a supported system tray. The tray shows mount status and can reopen the settings or the mounted folder. Quitting the tray leaves the systemd mount service running. The tray starts when you launch the AppImage. Automatic mounting at login works independently of the tray.
 
-The mount lists remote entries and downloads file content when applications read it. Copies and edits written into the mounted folder are saved to the local VFS cache and uploaded in the background. Verify important uploads on the web or on another device before unmounting. Preview generators can download content by reading the file. The current package exposes cache eviction through its own setup window. The optional Dolphin integration adds badges and two file actions, **Manter no cache** (Keep in cache) and **Deixar de manter no cache** (Unpin). Pinning downloads the full file into the VFS cache and protects it from automatic cleanup across remounts. Unpin it before using **Free cached space**. This retains cached bytes while using the mount. Browsing or mounting from a cold start may still require a connection. See [Dolphin integration](docs/build.md#dolphin-integration).
+The mount lists remote entries and downloads file content when applications read it. Copies and edits written into the mounted folder are saved to the local VFS cache and uploaded in the background. Verify important uploads on the web or on another device before unmounting. Preview generators can download content by reading the file. The current package exposes cache eviction through its own setup window. The optional Dolphin integration adds badges and two file actions, **Keep in cache** and **Stop keeping in cache**. Pinning downloads the full file into the VFS cache and protects it from automatic cleanup across remounts. Unpin it before using **Free cached space**. This retains cached bytes while using the mount. Browsing or mounting from a cold start may still require a connection. See [Dolphin integration](docs/dolphin-integration.md).
 
 ## Components and local state
 
@@ -57,8 +60,8 @@ To update, finish pending transfers, unmount using the app, and launch the new A
 
 ## Build, test, and maintain
 
-See [Building and testing](docs/build.md) for pinned dependencies, the build command, verification steps, and how to update a dependency. The [rclone patch](patches/vfs-evict-file.patch) adds `vfs/evict-file`. It checks rclone's in-memory cache state under lock and refuses open, dirty or otherwise busy entries. Successful eviction removes local VFS data and metadata while preserving the remote file and directory listing.
+See [Building and releasing](docs/build.md) for pinned dependencies, the build command and how to update a dependency, and [Testing](docs/testing.md) for the automated tests and the release checklist. Contributors and coding agents follow [AGENTS.md](AGENTS.md). The [rclone patch](patches/vfs-evict-file.patch) adds `vfs/evict-file`. It checks rclone's in-memory cache state under lock and refuses open, dirty or otherwise busy entries. Successful eviction removes local VFS data and metadata while preserving the remote file and directory listing.
 
 ## Licensing and publication
 
-Each bundled component retains its upstream license. The AppImage includes the rclone and official CLI license notices, the community wrapper's GPLv3 license and corresponding source, and the rclone patch and tray source. See [Building and testing](docs/build.md) for upstream references. Access to Proton's hosted service is governed by Proton's terms and integration guidelines. The current name uses Proton's mark for this private build. Review public naming, service integration requirements, and all component notices before public redistribution. [Proton Drive SDK guidelines](https://github.com/ProtonDriveApps/sdk#usage-guidelines-for-personal-projects) · [Proton terms](https://proton.me/legal/terms)
+Each bundled component retains its upstream license. The AppImage includes the rclone and official CLI license notices, the community wrapper's GPLv3 license and corresponding source, and the rclone patch and tray source. See [Building and releasing](docs/build.md) for upstream references. The app icon is derived from the rclone logo (see [The app icon](docs/build.md#the-app-icon)). Access to Proton's hosted service is governed by Proton's terms and integration guidelines. The current name uses Proton's mark for this private build. Review public naming, service integration requirements, and all component notices before public redistribution. [Proton Drive SDK guidelines](https://github.com/ProtonDriveApps/sdk#usage-guidelines-for-personal-projects) · [Proton terms](https://proton.me/legal/terms)

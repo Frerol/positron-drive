@@ -8,6 +8,7 @@ Run `chmod +x ProtonDriveSuite-linux-x86_64.AppImage` and launch it as your desk
 2. Turn on **Mount Proton Drive**. Files appear at `~/ProtonDrive`.
 3. Optionally turn on **Mount at login**. Use the same switch to turn it off later.
 4. Choose **Free cached space** and select a file in the mounted folder to remove its cached content.
+5. Use **Language** to choose English, Português (Brasil) or the system default.
 
 Supporting files are installed in `~/.local/share/protondrive-suite`, and a systemd user unit is installed under `$XDG_CONFIG_HOME/systemd/user` (defaulting to `~/.config/systemd/user`). The unit is enabled only when requested. The app refuses to take over a path already mounted by another service. Sign-in takes place through the official Proton CLI and browser. The suite has a separate rclone configuration and disk cache.
 

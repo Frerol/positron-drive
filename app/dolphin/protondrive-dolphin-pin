@@ -8,6 +8,28 @@ import subprocess
 import sys
 
 
+def portuguese():
+    """Same rule as language::effective() in app/tray.cpp and ui_language in the controller."""
+    config = os.environ.get("XDG_CONFIG_HOME", "")
+    if not os.path.isabs(config):
+        config = str(Path.home() / ".config")
+    try:
+        choice = Path(config, "protondrive-suite", "language").read_text().split("\n")[0].strip()
+    except OSError:
+        choice = ""
+    if choice in {"en", "pt_BR"}:
+        return choice == "pt_BR"
+    for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        value = os.environ.get(name, "").split(":")[0]
+        if value:
+            return value.startswith("pt")
+    return False
+
+
+def text(english, portuguese_text):
+    return portuguese_text if portuguese() else english
+
+
 def notify(message):
     subprocess.run(["notify-send", "Proton Drive", message], check=False)
 
@@ -17,12 +39,13 @@ def change_pin(action, filename):
     mount = home / "ProtonDrive"
     path = Path(os.path.abspath(filename))
     if not path.is_relative_to(mount) or not stat.S_ISREG(path.lstat().st_mode):
-        raise ValueError("Selecione um arquivo dentro de ~/ProtonDrive.")
+        raise ValueError(text("Select a file inside ~/ProtonDrive.", "Selecione um arquivo dentro de ~/ProtonDrive."))
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     suite = home / ".local/share/protondrive-suite"
     pin = action == "pin"
     if pin:
-        notify("Preparando o arquivo para mantê-lo no cache…")
+        notify(text("Downloading the file to keep it in the cache…",
+                    "Baixando o arquivo para mantê-lo no cache…"))
     answer = subprocess.run(
         [str(suite / "bin/rclone-protondrive"), "rc", "--unix-socket",
          str(runtime / "protondrive-suite/rc.sock"), "--timeout", "1h",
@@ -31,17 +54,20 @@ def change_pin(action, filename):
         capture_output=True, text=True, timeout=3600, check=False,
     )
     if answer.returncode or json.loads(answer.stdout).get("pinned") is not pin:
-        raise ValueError("Não foi possível atualizar o cache. Confira a conexão e o espaço em disco.")
+        raise ValueError(text("Could not update the cache. Check the connection and free disk space.",
+                              "Não foi possível atualizar o cache. Verifique a conexão e o espaço livre em disco."))
     if pin:
-        notify("Arquivo completo e protegido da limpeza do cache.")
+        notify(text("The file is fully cached and protected from cache cleanup.",
+                    "O arquivo está completo no cache e protegido da limpeza."))
     else:
-        notify("O arquivo voltou à política normal de limpeza do cache.")
+        notify(text("The file follows the normal cache cleanup rules again.",
+                    "O arquivo voltou às regras normais de limpeza do cache."))
 
 
 if __name__ == "__main__":
     try:
         if len(sys.argv) != 3 or sys.argv[1] not in {"pin", "unpin"}:
-            raise ValueError("Ação de cache inválida.")
+            raise ValueError(text("Invalid cache action.", "Ação de cache inválida."))
         change_pin(*sys.argv[1:])
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         notify(str(error))

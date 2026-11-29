@@ -13,6 +13,11 @@ int main(int argc, char **argv)
         return 1;
     }
     qputenv("HOME", home.path().toUtf8());
+    qputenv("XDG_CONFIG_HOME", (home.path() + "/config").toUtf8());
+    for (const char *name : {"LANGUAGE", "LC_ALL", "LC_MESSAGES"}) {
+        qunsetenv(name);
+    }
+    qputenv("LANG", "C");
     QApplication application(argc, argv);
     const QString bin = home.path() + "/.local/share/protondrive-suite/bin";
     if (!QDir().mkpath(bin)) {
@@ -46,16 +51,11 @@ esac
 
     Settings window(QIcon{});
     window.show();
-    QCheckBox *mount = nullptr;
-    QCheckBox *automatic = nullptr;
-    for (auto *entry : window.findChildren<QCheckBox *>()) {
-        if (entry->text() == "Mount Proton Drive") {
-            mount = entry;
-        } else if (entry->text() == "Mount at login") {
-            automatic = entry;
-        }
-    }
-    if (!mount || !automatic) {
+    auto *mount = window.findChild<QCheckBox *>("mount");
+    auto *automatic = window.findChild<QCheckBox *>("automatic");
+    auto *languageChoice = window.findChild<QComboBox *>("language");
+    if (!mount || !automatic || !languageChoice || mount->text() != "Mount Proton Drive"
+        || languageChoice->currentData() != "system") {
         return 5;
     }
 
@@ -100,6 +100,28 @@ esac
     QTest::mouseClick(automatic, Qt::LeftButton);
     if (!waitState(false, false)) {
         return 13;
+    }
+
+    // Choosing a language translates the window at once and saves the choice for
+    // the other components; "System default" removes it again.
+    const QString setting = home.path() + "/config/protondrive-suite/language";
+    languageChoice->setCurrentIndex(languageChoice->findData("pt_BR"));
+    QFile saved(setting);
+    if (mount->text() != "Montar o Proton Drive" || !saved.open(QIODevice::ReadOnly)
+        || saved.readAll().trimmed() != "pt_BR") {
+        return 14;
+    }
+    saved.close();
+    languageChoice->setCurrentIndex(languageChoice->findData("system"));
+    if (mount->text() != "Mount Proton Drive" || QFile::exists(setting)) {
+        return 15;
+    }
+
+    // Without a saved choice, a Portuguese system locale selects Portuguese.
+    qputenv("LANG", "pt_BR.UTF-8");
+    Settings portuguese(QIcon{});
+    if (portuguese.findChild<QCheckBox *>("mount")->text() != "Montar o Proton Drive") {
+        return 16;
     }
     return 0;
 }
