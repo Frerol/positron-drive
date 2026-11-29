@@ -15,7 +15,7 @@ Reliability and maintenance improvements, in priority order. Each item lists why
 | 7 | Version information and updates | Planned |
 | 8 | One check for the interface language rule | Planned |
 | 9 | A "kept" badge in Dolphin | Planned |
-| 10 | Quitting from the tray unmounts the drive | Planned |
+| 10 | The drive is mounted only while the app is open | Planned |
 
 ## Done
 
@@ -73,22 +73,22 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 **Plan:** a third badge for pinned files, read from the pin list the switch already uses. **Effort:** small.
 
-### 10. Quitting from the tray unmounts the drive
+### 10. The drive is mounted only while the app is open
 
-**Why:** today **Quit tray** only closes the tray and leaves the drive mounted under systemd. A user who quits from the tray wants to close the app completely, and a drive that stays mounted with no visible app is surprising.
+**Why:** today systemd keeps the drive mounted on its own: quitting the tray, closing the window or killing the app leaves it mounted, with no visible app. The mount should last exactly as long as Proton Drive Suite is open, however the app ends: **Quit** in the tray, closing the window when there is no tray, logging out, or the process being killed (for example from the system monitor, even with `SIGKILL`).
 
 **Plan:**
 
-- Rename the action to **Quit** (*Sair*).
-- When the drive is mounted, ask first: quitting will unmount Proton Drive. The answers are **Quit and unmount** (*Sair e desmontar*) and **Cancel** (*Cancelar*).
-- On **Quit and unmount**, run `control unmount`, then quit the tray. If uploads are pending (exit 5), show the existing *Keep mounted* / *Unmount anyway* question first; *Keep mounted* cancels the quit.
-- If unmounting fails, keep the tray open and show the error instead of quitting.
-- When the drive is not mounted, quit without asking.
-- **Mount at login** is not changed: the drive still mounts at the next login when that switch is on.
-- Closing the settings window keeps the tray running, as now. Logging out does not ask.
-- Update the user guide, the tray tests and the manual checklist.
+- **Tie the mount to the app process with systemd.** `AppRun` re-runs itself inside a transient scope, `systemd-run --user --scope --unit=protondrive-suite-app`, which holds the tray (or the KDialog/Zenity menu). The mount unit gets `BindsTo=protondrive-suite-app.scope` and `After=protondrive-suite-app.scope`. Verified on the maintainer's machine with transient units: killing the scope's process with `kill -9` makes systemd stop the bound service at once, and the service cannot be started while the scope does not exist. systemd stops rclone with `SIGTERM`, so it unmounts cleanly; a crash of rclone itself is still recovered by `control serve`.
+- **One instance.** The scope name is unique: a second launch that cannot create it shows the running app's window instead of starting another (this replaces the tray's lock file).
+- **Quit from the tray.** Rename **Quit tray** to **Quit** (*Sair*). When the drive is mounted, ask first that quitting unmounts Proton Drive: **Quit and unmount** (*Sair e desmontar*) or **Cancel** (*Cancelar*). With uploads pending, show the item 2 question first; *Keep mounted* cancels the quit. If unmounting fails, keep the app open and show the error. When the drive is not mounted, quit without asking.
+- **Ending without asking.** Killing the app, logging out or shutting down cannot ask; the drive is unmounted anyway and pending uploads resume at the next mount, as they do today.
+- **Mount at login becomes Open at login** (*Abrir ao iniciar a sessão*). The unit can no longer start by itself, so the switch installs an XDG autostart entry (`~/.config/autostart/protondrive-suite.desktop`) that starts the AppImage (its path from `$APPIMAGE`) with `--autostart`: the app opens in the tray without showing the window and mounts the drive. The unit loses its `[Install]` section; on first run, the new version disables a unit enabled by older versions and turns the switch on instead, so users keep mounting at login.
+- **Opening the app does not mount by itself**, except with `--autostart`. The controller's `mount` fails with a clear message when the app is not running.
+- **Without a system tray** the window is the app: closing it asks the same question and unmounts.
+- **Docs and tests:** update the user guide, architecture (lifetime of the mount, autostart), the `status`/`auto-on`/`auto-off` descriptions, the settings test (quit question, autostart switch) and the manual checklist (kill the app from the system monitor and check that `~/ProtonDrive` is unmounted).
 
-**Effort:** small.
+**Effort:** medium. It changes the lifetime model described in [Architecture](architecture.md) ("the mount outlives the UI").
 
 ## Known limitations
 
