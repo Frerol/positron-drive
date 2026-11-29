@@ -1,35 +1,40 @@
-# Liberação de cache por arquivo para Proton Drive
+# Per-file cache eviction for Proton Drive
 
-Este projeto adiciona ao rclone uma operação para liberar o espaço ocupado pelo cache de um arquivo **com o Proton Drive montado**. O arquivo permanece visível na pasta, continua na nuvem e pode ser aberto sob demanda. A operação preserva arquivos que estão em uso ou aguardam envio.
+This project adds an rclone operation that frees the disk cache for one file **while Proton Drive stays mounted**. The file remains visible in the mounted folder and stored in Proton Drive. Opening it again fetches its content on demand. The operation preserves files that are in use or pending upload.
 
-**Uso de IA.** Este projeto foi desenvolvido com assistência de IA generativa. O Codex ajudou a escrever o código, os scripts, os testes e esta documentação. O teste de montagem executa o binário compilado em FUSE e verifica o comportamento em arquivos temporários.
+**AI disclosure.** This project was developed with generative AI assistance. Codex helped write the code, scripts, tests, and documentation. The mount test runs the compiled binary against temporary files in a real FUSE mount.
 
-Este é um projeto independente. A operação `vfs/evict-file` pertence ao binário modificado, localmente batizado `rclone-protondrive`. A versão de referência testada é a **v1.76.0** do rclone. O patch fica em [patches/vfs-evict-file.patch](patches/vfs-evict-file.patch).
+This is an independent project. The `vfs/evict-file` operation is available in the modified binary, installed locally as `rclone-protondrive`. The tested upstream version is **rclone v1.76.0**. See [patches/vfs-evict-file.patch](patches/vfs-evict-file.patch).
 
-## Requisitos
+## Requirements
 
-- Linux com acesso a `/dev/fuse` e `fusermount3`.
-- Git, Bash, Python 3 e utilitários Linux como `findmnt` e `mountpoint`.
-- Go compatível com o `go.mod` da versão selecionada do rclone. Para a v1.76.0, use Go 1.26 ou superior.
-- Para usar com a configuração existente, o comando `protondrive` instalado e o remoto `protondrive:` configurado. Os testes funcionam sem conta Proton.
-- Opcionalmente, Dolphin e `kdialog` para o menu de contexto.
+- Linux with access to `/dev/fuse` and `fusermount3`.
+- Git, Bash, Python 3, and standard Linux utilities such as `findmnt` and `mountpoint`.
+- A Go toolchain compatible with the selected rclone release's `go.mod`. For v1.76.0, use Go 1.26 or later.
+- For an existing `protondrive` setup, the `protondrive` command and a configured `protondrive:` remote. The tests run without a Proton account.
+- Dolphin and `kdialog` if you use the optional context-menu integration already installed on the original CachyOS setup.
 
-## Compilar e instalar
+## Build and install
 
-Na raiz deste repositório:
+From the repository root, use test-only mode to build the patched binary and check it in a temporary mount:
 
 ```bash
 ./scripts/update-rclone.sh v1.76.0 --test-only
+```
+
+To build, test, and install the binary at `~/.local/bin/rclone-protondrive`, run:
+
+```bash
 ./scripts/update-rclone.sh v1.76.0
 ```
 
-O modo `--test-only` compila e testa em uma montagem temporária. O segundo comando também instala em `~/.local/bin/rclone-protondrive`. Se você precisar usar um Go fora do PATH, defina `GO=/caminho/para/go`. A instalação usa a conta atual, sem sudo. Para testar a instalação em um diretório isolado, defina `RCLONE_PROTONDRIVE_BIN_DIR`.
+Installation runs under your user account. Set `GO=/path/to/go` to select a toolchain outside your PATH. Set `RCLONE_PROTONDRIVE_BIN_DIR` to use a different installation directory.
 
-## Montar e liberar espaço
+## Mount and free space
 
-Na instalação já configurada no CachyOS, monte com `protondrive-mount` e, no Dolphin, use **Proton Drive — Liberar espaço** no menu do arquivo. Se a montagem estiver usando o rclone original, desmonte uma vez antes de iniciar a montagem modificada.
+On the original CachyOS setup, mount with `protondrive-mount` and choose **Proton Drive — Liberar espaço** (Free up space) from the file's context menu in Dolphin. If the original rclone binary is running the mount, unmount once before starting the modified version.
 
-É possível usar o binário diretamente em outro ambiente. O exemplo abre o controle remoto do rclone em um socket Unix dentro de um diretório privativo. Mantenha a permissão `700` do diretório. O controle remoto tem outros comandos além de liberar cache.
+On a new setup, you can use the modified binary directly. Configure the `protondrive:` remote first. This example exposes rclone's remote control through a Unix socket in a private directory. Keep that directory at mode `700`. The socket provides access to other rclone remote-control operations as well.
 
 ```bash
 mkdir -p "$HOME/ProtonDrive"
@@ -39,47 +44,47 @@ socket="$XDG_RUNTIME_DIR/protondrive/rc.sock"
   --vfs-cache-mode full --daemon --rc --rc-no-auth --rc-addr "unix://$socket"
 
 ~/.local/bin/rclone-protondrive rc --unix-socket "$socket" \
-  vfs/evict-file fs=protondrive: "file=Documentos/Exemplo.pdf"
+  vfs/evict-file fs=protondrive: "file=Documents/Example.pdf"
 ```
 
-O caminho em `file` é relativo à raiz da montagem. Mantenha as aspas para nomes com espaços. O comando retorna os estados abaixo.
+Pass the path relative to the mount root in `file`. Keep the quotes around paths with spaces.
 
-| Resposta | Significado |
+| Response | Meaning |
 | --- | --- |
-| `removed: true` | O conteúdo em cache foi removido. |
-| `busy: true` | O arquivo está em uso, no período de fechamento do rclone ou com alterações pendentes. Feche-o, aguarde alguns segundos e tente de novo. |
-| Ambos `false` | Nenhuma entrada com conteúdo disponível para remoção. |
+| `removed: true` | The cached content was removed. |
+| `busy: true` | The file is open, closing, or pending upload. Close it or wait a few seconds, then try again. |
+| Both values are `false` | There is no cached content to remove. |
 
-O plugin de checks instalado anteriormente no CachyOS atualiza o ícone ao detectar a mudança nos metadados. Ele é um componente separado do patch neste repositório. Abrir o arquivo novamente, inclusive para gerar uma prévia, pode repovoar o cache.
+The checkmark overlay on the original CachyOS setup is a separate Dolphin plugin. It updates the badge when the cache metadata changes. Opening the file again, including through a preview, can repopulate the cache.
 
-## Atualizar ou voltar à versão anterior
+## Update or roll back
 
-1. Escolha uma versão estável publicada pelo [rclone](https://github.com/rclone/rclone/releases).
-2. Rode `./scripts/update-rclone.sh vX.Y.Z --test-only` para validar a compatibilidade.
-3. Rode `./scripts/update-rclone.sh vX.Y.Z` para instalar.
-4. Quando terminar as transferências abertas, remonte com `protondrive-mount` para carregar o novo binário.
+1. Pick a stable upstream tag from the [rclone releases](https://github.com/rclone/rclone/releases).
+2. Run `./scripts/update-rclone.sh vX.Y.Z --test-only` to check compatibility.
+3. Run `./scripts/update-rclone.sh vX.Y.Z` to install the update.
+4. Once any transfers finish, remount to load the new binary.
 
-O script baixa o código do tag escolhido, verifica e aplica o patch, compila e executa o teste FUSE. A instalação só acontece depois que essas etapas passam. A troca do binário é atômica, e a versão anterior fica em `~/.local/bin/rclone-protondrive.previous`. A montagem em execução continua com o processo que já estava rodando. O `rclone` original é atualizado independentemente.
+The updater downloads the selected tag, checks and applies the patch, builds the binary, and runs the FUSE test. It installs the new binary only after all checks pass. Replacement is atomic. The previous binary is saved at `~/.local/bin/rclone-protondrive.previous` by default. An existing mount continues running its current process until the next mount. The original `rclone` can be updated separately.
 
-Para restaurar o binário anterior, rode `./scripts/update-rclone.sh --rollback` e remonte quando for conveniente. Só a última versão instalada fica guardada. Se o patch parar de aplicar, a compilação falhar ou um teste falhar, confira a saída e mantenha o binário instalado até adaptar a modificação ao novo código.
+To restore the previous binary, run `./scripts/update-rclone.sh --rollback` and remount when convenient. The updater retains one previous version. If the patch, build, or test fails on a new upstream release, the installed binary remains available while you adapt the patch.
 
-## Como a alteração funciona
+## How it works
 
-A operação recebe um caminho relativo e usa o VFS que mantém a montagem. Ela protege o item com os mesmos mutexes do cache, recusa itens em uso ou sujos e remove o conteúdo e os metadados locais. O item em memória é preservado para que uma abertura concorrente continue usando a mesma entrada. A exclusão acontece no cache VFS, sem excluir o arquivo na nuvem ou a entrada na listagem.
+The operation receives a relative path and uses the VFS instance that owns the mount. It protects the entry with the VFS cache's mutexes, rejects open or dirty entries, and removes the local data and metadata. It retains the in-memory entry so a concurrent open can reuse it and fetch the data again. The cloud file and its directory entry remain in place.
 
-O cache VFS pode conter apenas trechos do arquivo. A ação vale tanto para cache parcial quanto completo. Ela libera espaço do cache do rclone. Cópias manuais, miniaturas de outros programas e páginas que o sistema operacional ainda mantém em memória podem continuar disponíveis. A ação não oferece apagamento seguro de dados.
+The action applies to both partially and fully cached files. It frees rclone's VFS disk cache. Manual copies, thumbnails created by other applications, and pages held in operating-system memory may still exist. The action does not securely erase data.
 
-## Testes
+## Tests
 
-O [teste FUSE](tests/mount-cache.sh) monta um diretório local temporário com cache `full` e verifica que:
+The [FUSE test](tests/mount-cache.sh) mounts a temporary local directory with full caching and checks that:
 
-- Um arquivo aberto e um arquivo aguardando envio são preservados.
-- A remoção afeta só a entrada escolhida e mantém o mesmo ID de montagem.
-- A leitura seguinte continua funcionando e uma segunda remoção sem cache é aceita.
-- Um caminho fora da raiz é rejeitado.
+- Open files and files pending upload are preserved.
+- Eviction affects only the selected file and keeps the same mount ID.
+- A subsequent read returns the original data, and eviction succeeds when there is no cached content left.
+- Paths outside the mount root are rejected.
 
-Para testar um binário já compilado, rode `./tests/mount-cache.sh /caminho/para/rclone-protondrive`.
+To test an existing binary, run `./tests/mount-cache.sh /path/to/rclone-protondrive`.
 
-## Licença e origem
+## License and upstream source
 
-O código de referência e a licença são do [projeto rclone](https://github.com/rclone/rclone). O patch é distribuído sob a mesma [licença MIT](LICENSE). Este repositório contém o patch, os scripts e a documentação. Os binários e as configurações da conta Proton ficam na máquina local.
+The base code comes from [rclone](https://github.com/rclone/rclone). The patch is distributed under the same [MIT license](LICENSE). This repository contains source patches, scripts, and documentation. The binaries and Proton account configuration stay on your machine.
