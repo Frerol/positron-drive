@@ -46,9 +46,23 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 **Plan:**
 
-1. **New name without "Proton".** Rename the app, the repository, the AppImage file, the desktop entry, the executables, the systemd unit, the paths (`~/.local/share/protondrive-suite`, `$XDG_RUNTIME_DIR/protondrive-suite`, the language setting, the rclone remote name) and every text and document. Text may say what it works with ("for Proton Drive"); the product name may not use the mark. Migrate existing installs: move the data directory, the rclone config, the cache and the pins, and replace the old unit. The maintainer chooses the name.
+1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). Rename the app and every identifier, keeping one spelling per kind:
+
+   | What | Today | New |
+   | --- | --- | --- |
+   | Product name in UI and docs | Proton Drive Suite | Positron Drive |
+   | Repository | `Frerol/protondrive-suite` | `Frerol/positron-drive` |
+   | AppImage | `ProtonDriveSuite-linux-x86_64.AppImage` | `PositronDrive-linux-x86_64.AppImage` |
+   | Desktop entry, icon, executables | `protondrive-suite`, `protondrive-suite-control`, `protondrive-suite-tray` | `positron-drive`, `positron-drive-control`, `positron-drive-tray` |
+   | systemd unit | `protondrive-suite.service` | `positron-drive.service` |
+   | Data, config and runtime directories | `~/.local/share/protondrive-suite`, `~/.config/protondrive-suite`, `$XDG_RUNTIME_DIR/protondrive-suite` | `~/.local/share/positron-drive`, `~/.config/positron-drive`, `$XDG_RUNTIME_DIR/positron-drive` |
+   | rclone remote and pin file | `protondrive-suite:`, `vfsPins/protondrive-suite.json` | `positron-drive:`, `vfsPins/positron-drive.json` |
+   | Dolphin integration | `protondrive-dolphin`, `protondrive-dolphin-pin`, `dolphin-protondrive` | `positron-drive-dolphin`, `positron-drive-pin`, `dolphin-positron-drive` |
+   | rclone build version | `v1.76.0-protondrive` | `v1.76.0-positron-drive` |
+
+   Text may still say what the app works with ("for Proton Drive"); the product name may not use Proton's mark. The mount point `~/ProtonDrive` names the service the files come from; decide whether to keep it or move to `~/PositronDrive`. Migrate existing installs on first run: stop and disable the old unit, move the data directory (rclone config, cache, pins) and the language setting, rename the remote in the rclone config and the cache directories that carry its name, and remove the old unit file. Before publishing, check that the name is free to use for this kind of software (for example, Posit PBC publishes an IDE called *Positron*).
 2. **Icon away from Proton's identity.** Keep the rclone mark if wanted, but recolour it with a palette that does not imitate Proton's products. Check the rclone logo's terms before publishing.
-3. **Identify the app to Proton.** Set rclone's `app_version` to `external-drive-<new name>@<version>-stable` in the remote the app configures. Today rclone falls back to `external-drive-rclone@1.0.0-stable` because the build's version suffix is not semver-compatible: valid, but it does not name this app.
+3. **Identify the app to Proton.** Set rclone's `app_version` to `external-drive-positron-drive@<version>-stable` in the remote the app configures. Today rclone falls back to `external-drive-rclone@1.0.0-stable` because the build's version suffix is not semver-compatible: valid, but it does not name this app.
 4. **Third-party notice in the app.** Next to **Sign in and configure**, and in the README, state: *This is a third-party application not officially supported by Proton.* (*Este é um aplicativo de terceiros, sem suporte oficial do Proton.*)
 5. **Gentler API use.** The guidelines ask not to poll the API or traverse the file tree often. Directory listings are refreshed when used after `--dir-cache-time` (5 min), and the pin refresher (item 1) re-checks the folders of pinned files every 5 min. Make the refresher interval longer (for example 30 min, configurable) and document the API use. Revisit when rclone's Proton Drive backend supports change events.
 6. **Licences.** Confirm the licence of the bundled official `proton-drive` CLI allows redistribution (the build ships the SDK's `LICENSE.md` at `cli/v0.9.0`; it could not be read on 2026-11-29), and review the notices of every bundled component.
