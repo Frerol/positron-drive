@@ -7,7 +7,7 @@ Proton Drive Suite is a community Linux AppImage that signs in to Proton Drive, 
 | [User guide](user-guide.md) | Install, sign in, mount, use the tray, manage the cache, update, uninstall and troubleshoot |
 | [Architecture](architecture.md) | Understand the components, processes, files, control commands and security model |
 | [rclone patches](rclone-patches.md) | Use or change the `vfs/evict-file` and `vfs/pin-file` remote-control calls, or port them to a new rclone release |
-| [Dolphin integration](dolphin-integration.md) | Install, use or change the cache badges and the keep/unpin actions in KDE Dolphin |
+| [Dolphin integration](dolphin-integration.md) | Install, use or change the cache badges and the **Keep in cache** switch in KDE Dolphin |
 | [Building and releasing](build.md) | Build the AppImage, update pinned inputs and publish a release |
 | [Testing](testing.md) | Run the automated tests and the manual release checklist |
 | [AppImage guide](appimage-guide.md) | The short guide shipped inside the AppImage |

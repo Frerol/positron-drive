@@ -7,10 +7,9 @@ An optional add-on for **KDE Plasma 6 / Dolphin** that shows how much of each fi
 | Feature | Details |
 | --- | --- |
 | **Badges** | A filled green check on files whose whole content is in the VFS cache, and a white check with a green outline on files that are only partly cached or not cached. Folders get no badge. Badges appear only while `~/ProtonDrive` is mounted by this app. |
-| **Keep in cache** (*Manter no cache*) | Downloads the whole file and pins it, so rclone's automatic cleanup never removes it, even after a remount. |
-| **Stop keeping in cache** (*Deixar de manter no cache*) | Unpins the file. It goes back to the normal cleanup rules. |
+| **Keep in cache** (*Manter no cache*) switch | Checked while the file is pinned. Turning it on downloads the whole file and pins it, so rclone's automatic cleanup never removes it, even after a remount. Turning it off unpins it and the file goes back to the normal cleanup rules. |
 
-The actions appear in the context menu of a **single regular file** under `~/ProtonDrive`. Desktop notifications report progress and the result. Labels and notifications follow the app's [language setting](user-guide.md#6-language), read each time a menu opens. A pinned file must be unpinned before **Free cached space** will accept it.
+The switch appears in the context menu of a **single regular file** under `~/ProtonDrive`. Desktop notifications report progress and the result. Labels and notifications follow the app's [language setting](user-guide.md#6-language), read each time a menu opens. Turn the switch off before using **Free cached space** on a pinned file. Pins follow files renamed or moved inside the mount, and are dropped when the file is deleted through the mount.
 
 ## Install
 
@@ -46,7 +45,7 @@ Because the plugins live outside the system plugin folders, Dolphin only loads t
 
 It reads cache files directly and never calls rclone, so badges cost no network traffic. Set `PROTONDRIVE_SUITE_CACHE_DIR` in Dolphin's environment to point it at a different cache directory.
 
-**Actions** (`app/dolphin/offline-actions.cpp`, a `KAbstractFileItemActionPlugin`) start `protondrive-dolphin-pin pin|unpin PATH` as a detached process, so Dolphin never waits for a download.
+**Switch** (`app/dolphin/offline-actions.cpp`, a `KAbstractFileItemActionPlugin`) reads the pin list `cache/vfsPins/protondrive-suite.json` when the menu opens to show the current state, and starts `protondrive-dolphin-pin pin|unpin PATH` as a detached process when toggled, so Dolphin never waits for a download.
 
 **Helper** (`app/dolphin/protondrive-dolphin-pin`) checks that the path is a regular file under `~/ProtonDrive`, calls `vfs/pin-file` on the suite's rc socket with a one-hour timeout, and checks that the answer's `pinned` matches the request. See [rclone patches](rclone-patches.md#vfspin-file) for what the call does.
 
@@ -68,7 +67,7 @@ rm -f ~/.local/share/applications/org.kde.dolphin.desktop   # only if the instal
 kbuildsycoca6
 ```
 
-Unpin files first if you want the cache to clean them up normally; otherwise the pins stay in `~/.local/share/protondrive-suite/cache/vfsPins/` and keep protecting those files.
+Turn **Keep in cache** off first if you want the cache to clean them up normally; otherwise the pins stay in `~/.local/share/protondrive-suite/cache/vfsPins/` and keep protecting those files.
 
 ## Testing
 

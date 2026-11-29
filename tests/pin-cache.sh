@@ -50,4 +50,36 @@ contains pinned
 call vfs/pin-file file=pinned pinned=false | python3 -c 'import json,sys; assert not json.load(sys.stdin)["pinned"]'
 await_eviction pinned
 test -f "$root/remote/pinned"
-printf '%s\n' 'Pinning keeps the full cached file across cleanup and remount. Unpinning restores normal cleanup.'
+
+# Pins live at a predictable path and follow renames and deletes made through the mount.
+pins="$cache/vfsPins/local$root/remote.json"
+pinned_set() { python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1])))))' "$pins"; }
+call vfs/pin-file file=pinned pinned=true >/dev/null
+test "$(pinned_set)" = pinned
+mv "$mount/pinned" "$mount/moved"
+test "$(pinned_set)" = moved
+if call vfs/evict-file file=moved >/dev/null 2>&1; then exit 1; fi
+mkdir "$mount/folder"
+cp "$mount/ordinary" "$mount/folder/inner"
+for attempt in {1..40}; do
+    if call vfs/pin-file file=folder/inner pinned=true >/dev/null 2>&1; then break; fi
+    sleep .5
+done
+test "$(pinned_set)" = "folder/inner moved"
+mv "$mount/folder" "$mount/renamed"
+test "$(pinned_set)" = "moved renamed/inner"
+rm "$mount/moved"
+test "$(pinned_set)" = renamed/inner
+
+# An unreadable pin file is moved aside instead of stopping the mount.
+fusermount3 -u "$mount"
+for attempt in {1..40}; do
+    if ! call rc/list >/dev/null 2>&1; then break; fi
+    sleep .2
+done
+rm -f -- "$socket"
+printf 'not json' > "$pins"
+start_mount
+test -n "$(find "$cache/vfsPins" -name 'remote.json.corrupt-*' -print -quit)"
+call vfs/evict-file file=renamed/inner >/dev/null   # no longer refused as pinned
+printf '%s\n' 'Pinning keeps the full cached file across cleanup and remount, follows renames and deletes, and survives a corrupt pin file. Unpinning restores normal cleanup.'

@@ -139,8 +139,8 @@ run_task() {
             message "$(t 'The file is open or pending upload. Close it or wait, then try again.' \
                 'O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente.')"
         elif [[ "$task" == release && "$code" == 4 ]]; then
-            message "$(t 'Unpin this file in Dolphin before freeing its cache.' \
-                'Use "Deixar de manter no cache" no Dolphin antes de liberar o espaço deste arquivo.')"
+            message "$(t 'Turn off "Keep in cache" in Dolphin before freeing this file.' \
+                'Desmarque "Manter no cache" no Dolphin antes de liberar este arquivo.')"
         else
             message "$(t 'The action failed. Confirm setup, FUSE and network access. For mount details, run:' \
                 'A ação falhou. Verifique a configuração, o FUSE e a conexão. Para detalhes da montagem, execute:') journalctl --user -u $unit"

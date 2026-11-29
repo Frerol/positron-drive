@@ -4,6 +4,8 @@
 #include <QAction>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QUrl>
 #include <QWidget>
@@ -33,6 +35,20 @@ bool portuguese()
 }
 }
 
+// Whether rclone's pin list (vfsPins/protondrive-suite.json, written by
+// patches/vfs-pin-file.patch) protects this path, relative to the mount.
+bool pinned(const QString &relative)
+{
+    const QString override = qEnvironmentVariable("PROTONDRIVE_SUITE_CACHE_DIR");
+    const QString cache = override.isEmpty()
+        ? QDir::homePath() + "/.local/share/protondrive-suite/cache" : override;
+    QFile file(cache + "/vfsPins/protondrive-suite.json");
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    return QJsonDocument::fromJson(file.readAll()).object().value(relative).toBool();
+}
+
 class ProtonDriveActions : public KAbstractFileItemActionPlugin
 {
     Q_OBJECT
@@ -48,22 +64,21 @@ public:
             return {};
         }
 
+        const QString mount = QDir::homePath() + "/ProtonDrive/";
         const QString path = QDir::cleanPath(urls.front().toLocalFile());
-        if (!path.startsWith(QDir::homePath() + "/ProtonDrive/")) {
+        if (!path.startsWith(mount)) {
             return {};
         }
 
-        const auto makeAction = [&](const QString &label, const char *operation) {
-            auto *action = new QAction(label, parent);
-            connect(action, &QAction::triggered, action, [path, operation] {
-                QProcess::startDetached(QDir::homePath() + "/.local/bin/protondrive-dolphin-pin",
-                                        {QString::fromLatin1(operation), path});
-            });
-            return action;
-        };
-        const bool pt = portuguese();
-        return {makeAction(pt ? "Manter no cache" : "Keep in cache", "pin"),
-                makeAction(pt ? "Deixar de manter no cache" : "Stop keeping in cache", "unpin")};
+        // One switch: checked while the file is kept in the cache.
+        auto *action = new QAction(portuguese() ? "Manter no cache" : "Keep in cache", parent);
+        action->setCheckable(true);
+        action->setChecked(pinned(path.mid(mount.size())));
+        connect(action, &QAction::triggered, action, [path](bool keep) {
+            QProcess::startDetached(QDir::homePath() + "/.local/bin/protondrive-dolphin-pin",
+                                    {keep ? "pin" : "unpin", path});
+        });
+        return {action};
     }
 };
 

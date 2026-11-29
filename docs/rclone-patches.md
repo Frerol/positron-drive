@@ -47,8 +47,9 @@ Returns `{"pinned": <the requested value>}`.
 Implementation (`vfs/vfscache/pin_file.go` and changes to `cache.go`):
 
 - Pins are a `map[string]bool` keyed by cache path and protected by the cache mutex.
-- They are stored in `<cache dir>/vfsPins/<sha256 of the metadata root>.json`, so separate remotes sharing a cache directory keep separate pin sets. Writes go to a temporary file, are synced, then renamed. If saving fails, the in-memory state is rolled back.
-- Pins are loaded when the cache is created, before it reloads its items, so a remount keeps them.
+- They are stored in `<cache dir>/vfsPins/<remote name>/<remote root>.json` (for the suite: `vfsPins/protondrive-suite.json`), mirroring the `vfs/` and `vfsMeta/` trees, so each remote has its own set and other tools such as the Dolphin plugin can find it. Writes go to a temporary file, are synced, then renamed. If saving fails, the in-memory state is rolled back.
+- Pins are loaded when the cache is created, before it reloads its items, so a remount keeps them. A pin file saved by earlier builds under `vfsPins/<sha256 of the metadata root>.json` is migrated. An unreadable pin file is renamed to `….json.corrupt-<unix time>` and logged, and the mount starts with no pins instead of failing.
+- `Cache.Rename` and `Cache.DirRename` move pins with renamed files and folders; `Cache.Remove` (a delete through the mount) drops the pin.
 - `removeNotInUse` (age and size cleanup), `retryFailedResets` (out-of-space recovery) and `purgeClean` skip pinned items. `Evict` refuses them.
 
 ## Porting to a new rclone release

@@ -109,18 +109,18 @@ Choose **Free cached space** (window or fallback menu) and pick a file under `~/
 | *Cached content removed.* | Done. |
 | *The file already has no cached content.* | Nothing was stored locally. |
 | *The file is open or pending upload…* | An app still has it open, it has unsaved or un-uploaded changes, or rclone is still holding it for a few seconds after it was closed. Close it, wait, retry. |
-| *Unpin this file in Dolphin before freeing its cache.* | The file is pinned (see below). |
+| *Turn off "Keep in cache" in Dolphin before freeing this file.* | The file is pinned (see below). |
 
 Only single files can be freed, not folders.
 
 ### Keep a file in the cache (KDE Dolphin)
 
-With the optional [Dolphin integration](dolphin-integration.md) installed, right-click a file in `~/ProtonDrive`:
+With the optional [Dolphin integration](dolphin-integration.md) installed, right-click a file in `~/ProtonDrive` and use the **Keep in cache** (*Manter no cache*) switch. It is checked while the file is kept:
 
-- **Keep in cache** (*Manter no cache*) downloads the whole file and protects it from rclone's automatic cleanup, including after a remount or reboot.
-- **Stop keeping in cache** (*Deixar de manter no cache*) returns it to normal cleanup.
+- Turning it **on** downloads the whole file and protects it from rclone's automatic cleanup, including after a remount or reboot.
+- Turning it **off** returns the file to normal cleanup.
 
-Dolphin also shows a badge on each file: a green check when the whole file is in the cache, and an outline when only part or none of it is. Pins follow the path: after you rename or move a pinned file, pin it again. Pinned files use disk space until unpinned.
+Dolphin also shows a badge on each file: a green check when the whole file is in the cache, and an outline when only part or none of it is. Renaming or moving a kept file inside the mount keeps it pinned; deleting it drops the pin. Kept files use disk space until you turn the switch off.
 
 Pinning keeps the file content available, but listing folders after a fresh mount can still need a connection.
 
@@ -142,7 +142,7 @@ Keep the previous AppImage if you may want to go back, and only switch versions 
 | *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The suite never takes over a foreign mount. |
 | *Transport endpoint is not connected* in the file manager | A previous rclone process died. Turn the mount on again; the service detaches the stale mount of this app automatically. |
 | No tray icon | Qt 6 Widgets installed? Does the desktop show tray icons (GNOME needs an AppIndicator extension)? The window still works without a tray. |
-| A file cannot be freed | It is open, being uploaded, inside rclone's short hold-open period, or pinned. Close it, wait a little, unpin if needed. |
+| A file cannot be freed | It is open, being uploaded, inside rclone's short hold-open period, or pinned. Close it, wait a little, turn **Keep in cache** off if needed. |
 | Dolphin shows no badges or actions | See [Dolphin integration § Troubleshooting](dolphin-integration.md#troubleshooting). |
 | *A systemd user session is required…* | The app needs `systemctl --user`. It does not work in sessions without a systemd user manager. |
 

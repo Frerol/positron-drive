@@ -10,7 +10,7 @@ None of the automated tests need a Proton account or network access to Proton. T
 | `tests/settings-toggle.cpp` | Qt settings window against a fake controller: both switches, their independence, that a failed action puts the switch back to the real state, and the language list (instant translation, saved file, system default, Portuguese locale fallback) | Qt 6 Widgets and Qt 6 Test | see below |
 | `tests/language.sh` | Controller language rules: saved choice over locale, locale precedence, `set-language` and its validation, translated messages | Bash only | `./tests/language.sh` |
 | `tests/mount-cache.sh` | `vfs/evict-file` on a real FUSE mount of a local folder: selective eviction, mount stays the same, data is read again correctly, invalid paths rejected, open files and pending uploads reported busy and upload still completes | A patched `rclone-protondrive`, FUSE 3, Python 3 | `./tests/mount-cache.sh PATH/TO/rclone-protondrive` |
-| `tests/pin-cache.sh` | `vfs/pin-file`: pinned file survives age-based cleanup and a remount, eviction refuses it, unpinning restores cleanup, remote file untouched | Same as above | `./tests/pin-cache.sh PATH/TO/rclone-protondrive` |
+| `tests/pin-cache.sh` | `vfs/pin-file`: pinned file survives age-based cleanup and a remount, eviction refuses it, unpinning restores cleanup, remote file untouched, pins follow file and folder renames and are dropped on delete, the pin file path, and a corrupt pin file does not stop the mount | Same as above | `./tests/pin-cache.sh PATH/TO/rclone-protondrive` |
 
 Settings test:
 
@@ -56,7 +56,7 @@ Run in a test desktop profile or a throwaway user when possible.
 8. **Free cached space** for a closed, uploaded file: *Cached content removed.*; for an open file: the busy message.
 9. Toggle **Mount at login** on and off and check `systemctl --user is-enabled protondrive-suite.service` after each change. With it on, log out and back in and confirm the drive mounts.
 10. Kill rclone (`systemctl --user kill protondrive-suite.service`) and confirm the service restarts and the mount recovers.
-11. With the Dolphin integration: badges change from outline to filled after reading a file; **Keep in cache** then **Free cached space** gives the unpin message; **Stop keeping in cache** then **Free cached space** succeeds.
+11. With the Dolphin integration: badges change from outline to filled after reading a file; turning **Keep in cache** on shows it checked the next time the menu opens, and **Free cached space** then gives the turn-off message; turning it off and freeing succeeds.
 12. Without Qt (for example `--appimage-extract` and run `AppRun` with `QT_QPA_PLATFORM=invalid`), the KDialog or Zenity menu appears and works.
 13. Clean up the test files on the drive.
 

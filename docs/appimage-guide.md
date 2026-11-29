@@ -14,7 +14,7 @@ Supporting files are installed in `~/.local/share/protondrive-suite`, and a syst
 
 To see the mount service log, run `journalctl --user -u protondrive-suite.service`. To stop the mount and disable autostart, run `systemctl --user disable --now protondrive-suite.service` after transfers finish.
 
-The optional Dolphin integration from the project repository adds per-file badges and actions to keep or unpin a file in the disk cache. Unpin a file before freeing its cached content. Component licenses, the wrapper's corresponding source, and the patch for rclone v1.76.0 are in `usr/share` inside the image.
+The optional Dolphin integration from the project repository adds per-file badges and a **Keep in cache** switch. Turn it off before freeing a file's cached content. Component licenses, the wrapper's corresponding source, and the patch for rclone v1.76.0 are in `usr/share` inside the image.
 
 ## System tray
 

@@ -159,8 +159,8 @@ QString ui(const char *english)
          "Falha no login ou na configuração. Verifique o navegador, o chaveiro e o secret-tool."},
         {"The file is open or pending upload. Close it or wait, then try again.",
          "O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente."},
-        {"Unpin this file in Dolphin before freeing its cache.",
-         "Use \"Deixar de manter no cache\" no Dolphin antes de liberar o espaço deste arquivo."},
+        {"Turn off \"Keep in cache\" in Dolphin before freeing this file.",
+         "Desmarque \"Manter no cache\" no Dolphin antes de liberar este arquivo."},
         {"The action failed. Check setup, FUSE and network access. "
          "For mount details, run journalctl --user -u protondrive-suite.service.",
          "A ação falhou. Verifique a configuração, o FUSE e a conexão. "
@@ -265,7 +265,7 @@ public:
             } else if (action == "release" && code == 3) {
                 showFeedback(ui("The file is open or pending upload. Close it or wait, then try again."));
             } else if (action == "release" && code == 4) {
-                showFeedback(ui("Unpin this file in Dolphin before freeing its cache."));
+                showFeedback(ui("Turn off \"Keep in cache\" in Dolphin before freeing this file."));
             } else {
                 showFeedback(ui("The action failed. Check setup, FUSE and network access. "
                                 "For mount details, run journalctl --user -u protondrive-suite.service."));

@@ -58,7 +58,7 @@ Design principles:
 | `~/.local/share/protondrive-suite/rclone.conf` | rclone config with the `protondrive-suite` remote. **Contains session credentials** | Wrapper during `login` |
 | `~/.local/share/protondrive-suite/cache/vfs/protondrive-suite/…` | Cached file data, mirroring the drive's paths | rclone |
 | `~/.local/share/protondrive-suite/cache/vfsMeta/protondrive-suite/…` | Per-file JSON metadata (size, cached ranges `Rs`, dirty flag) | rclone |
-| `~/.local/share/protondrive-suite/cache/vfsPins/<sha256>.json` | Set of pinned paths, keyed by the SHA-256 of the metadata root | Pin patch |
+| `~/.local/share/protondrive-suite/cache/vfsPins/protondrive-suite.json` | JSON object of pinned paths (relative to the mount) | Pin patch |
 | `$XDG_CONFIG_HOME/systemd/user/protondrive-suite.service` | User unit | `AppRun` |
 | `$XDG_RUNTIME_DIR/protondrive-suite/` (mode 0700) | `rc.sock`, the rclone remote-control socket | systemd `RuntimeDirectory=` |
 | `$XDG_RUNTIME_DIR/protondrive-suite-tray.lock` | Single-instance lock of the tray | Tray |
@@ -124,7 +124,7 @@ While an action runs, the window kills any running status probe, ignores probe r
 
 ### Pin and unpin
 
-Dolphin action → `~/.local/bin/protondrive-dolphin-pin pin|unpin PATH` → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notification. See [Dolphin integration](dolphin-integration.md).
+Dolphin switch (state read from `vfsPins/protondrive-suite.json`) → `~/.local/bin/protondrive-dolphin-pin pin|unpin PATH` → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notification. See [Dolphin integration](dolphin-integration.md).
 
 ## 6. Interface language
 
@@ -159,7 +159,6 @@ Each component reads the file whenever it needs the language, so a change applie
 
 - Linux x86-64 only. No Flatpak or Snap packaging.
 - One account and one mount point (`~/ProtonDrive`), both fixed.
-- Pins are by path; renaming or moving a pinned file drops the protection for the new path.
 - The Dolphin integration is not inside the AppImage and is built on the user's machine.
 - The tray reads the state by polling every 3 s, so changes from elsewhere appear with a short delay.
 - Only English and Brazilian Portuguese. Adding a language means adding a text to every pair listed in §6, so a translation framework would be worth it first.
