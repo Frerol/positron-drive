@@ -384,7 +384,6 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     app.setApplicationName("Proton Drive Suite");
-    app.setDesktopFileName("protondrive-suite");
     const QStringList arguments = app.arguments();
     if (arguments.size() != 2) {
         return 1;

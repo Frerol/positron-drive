@@ -98,7 +98,7 @@ The Qt window and the fallback menu map these exit codes to the messages in the 
 
 ### Tray process (`app/tray.cpp`)
 
-1. Builds the icon from every PNG size in `$APPDIR/usr/share/icons/hicolor/*/apps/` (falls back to `$APPDIR/protondrive-suite.png`) and sets it as the application and window icon. The desktop file name is set to `protondrive-suite`.
+1. Builds the icon from every PNG size in `$APPDIR/usr/share/icons/hicolor/*/apps/` (falls back to `$APPDIR/protondrive-suite.png`) and sets it as the application and window icon. It does not set a desktop file name: launchers such as Gear Lever install the entry under their own name, and a stale match would show the wrong icon.
 2. Creates the settings window. It starts `control status` now and every 3 s.
 3. If no system tray is available, shows the window and exits when it closes.
 4. Otherwise takes `protondrive-suite-tray.lock`. If another tray holds it, exits 0 silently.
