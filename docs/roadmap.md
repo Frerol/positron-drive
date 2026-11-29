@@ -15,6 +15,7 @@ Reliability and maintenance improvements, in priority order. Each item lists why
 | 7 | Version information and updates | Planned |
 | 8 | One check for the interface language rule | Planned |
 | 9 | A "kept" badge in Dolphin | Planned |
+| 10 | Quitting from the tray unmounts the drive | Planned |
 
 ## Done
 
@@ -71,6 +72,23 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 **Why:** Dolphin shows the same check for a pinned file and for a file that is only cached and will be removed after an hour.
 
 **Plan:** a third badge for pinned files, read from the pin list the switch already uses. **Effort:** small.
+
+### 10. Quitting from the tray unmounts the drive
+
+**Why:** today **Quit tray** only closes the tray and leaves the drive mounted under systemd. A user who quits from the tray wants to close the app completely, and a drive that stays mounted with no visible app is surprising.
+
+**Plan:**
+
+- Rename the action to **Quit** (*Sair*).
+- When the drive is mounted, ask first: quitting will unmount Proton Drive. The answers are **Quit and unmount** (*Sair e desmontar*) and **Cancel** (*Cancelar*).
+- On **Quit and unmount**, run `control unmount`, then quit the tray. If uploads are pending (exit 5), show the existing *Keep mounted* / *Unmount anyway* question first; *Keep mounted* cancels the quit.
+- If unmounting fails, keep the tray open and show the error instead of quitting.
+- When the drive is not mounted, quit without asking.
+- **Mount at login** is not changed: the drive still mounts at the next login when that switch is on.
+- Closing the settings window keeps the tray running, as now. Logging out does not ask.
+- Update the user guide, the tray tests and the manual checklist.
+
+**Effort:** small.
 
 ## Known limitations
 
