@@ -190,6 +190,20 @@ QString ui(const char *english)
         {"%1 files are still waiting to be uploaded. If you unmount now, they will be uploaded the next time you mount the drive.",
          "%1 arquivos ainda aguardam envio. Se desmontar agora, eles serão enviados na próxima vez que você montar o drive."},
         {"Unmount anyway", "Desmontar mesmo assim"},
+        {"No connection to Proton Drive. The drive will mount when the connection returns.",
+         "Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar."},
+        {"Your Proton session has expired. Choose Sign in and configure to sign in again.",
+         "Sua sessão do Proton expirou. Use Entrar e configurar para entrar novamente."},
+        {"The drive stopped because of an error. For details, run journalctl --user -u protondrive-suite.service.",
+         "O drive parou por causa de um erro. Para ver os detalhes, execute journalctl --user -u protondrive-suite.service."},
+        {"The drive is no longer mounted.", "O drive não está mais montado."},
+        {"The drive is mounted again.", "O drive foi montado novamente."},
+        {"Drive status: no connection", "Status do drive: sem conexão"},
+        {"Drive status: sign-in needed", "Status do drive: é preciso entrar novamente"},
+        {"Drive status: error", "Status do drive: erro"},
+        {"Proton Drive Suite — no connection", "Proton Drive Suite — sem conexão"},
+        {"Proton Drive Suite — sign-in needed", "Proton Drive Suite — é preciso entrar novamente"},
+        {"Proton Drive Suite — error", "Proton Drive Suite — erro"},
         {"Keep mounted", "Manter montado"},
         {"Quit tray", "Sair da bandeja"},
         {"Proton Drive Suite — mounted", "Proton Drive Suite — montado"},
@@ -202,6 +216,40 @@ QString ui(const char *english)
 QString ui(const char *one, const char *many, int count)
 {
     return count == 1 ? ui(one) : ui(many).arg(count);
+}
+
+// The explanation shown for a problem reported by `control status`.
+QString problemText(const QString &problem)
+{
+    if (problem == "offline") {
+        return ui("No connection to Proton Drive. The drive will mount when the connection returns.");
+    }
+    if (problem == "signin") {
+        return ui("Your Proton session has expired. Choose Sign in and configure to sign in again.");
+    }
+    if (problem == "failed") {
+        return ui("The drive stopped because of an error. For details, run journalctl --user -u protondrive-suite.service.");
+    }
+    return {};
+}
+
+// The app icon with a dot in the corner: amber while offline, red for errors.
+QIcon withBadge(const QIcon &icon, const QColor &color)
+{
+    QIcon badged;
+    for (const QSize &size : icon.availableSizes()) {
+        QPixmap pixmap = icon.pixmap(size);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const qreal diameter = size.width() * 0.46;
+        const QRectF dot(size.width() - diameter, size.height() - diameter, diameter, diameter);
+        painter.setPen(QPen(Qt::white, std::max(1.0, size.width() / 16.0)));
+        painter.setBrush(color);
+        painter.drawEllipse(dot.adjusted(1, 1, -1, -1));
+        painter.end();
+        badged.addPixmap(pixmap);
+    }
+    return badged;
 }
 
 class Settings final : public QDialog
@@ -224,6 +272,10 @@ public:
         layout->addWidget(&automatic);
         uploadStatus.setVisible(false);
         layout->addWidget(&uploadStatus);
+        problemStatus.setObjectName("problem");
+        problemStatus.setWordWrap(true);
+        problemStatus.setVisible(false);
+        layout->addWidget(&problemStatus);
         layout->addSpacing(4);
         layout->addWidget(&login);
         layout->addWidget(&open);
@@ -276,6 +328,9 @@ public:
         });
         connect(&task, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             const QString output = QString::fromUtf8(task.readAllStandardOutput()).trimmed();
+            if (action == "unmount" && (code != 0 || status != QProcess::NormalExit)) {
+                unmountRequested = false; // the drive stays mounted, so a later drop is unexpected
+            }
             if (action == "unmount" && code == 5 && status == QProcess::NormalExit) {
                 action.clear();
                 showFeedback({});
@@ -319,16 +374,20 @@ public:
             if (!action.isEmpty()) {
                 return;
             }
-            known = code == 0 && (state.size() == 2 || state.size() == 3);
+            known = code == 0 && state.size() >= 2 && state.size() <= 4;
             if (known) {
                 const QSignalBlocker first(&mounted);
                 const QSignalBlocker second(&automatic);
                 mounted.setChecked(state.at(0) == "mounted");
                 automatic.setChecked(state.at(1) == "enabled");
-                uploads = state.size() == 3 ? std::max(0, state.at(2).toInt()) : 0;
+                uploads = state.size() >= 3 ? std::max(0, state.at(2).toInt()) : 0;
+                const QString previousProblem = problem;
+                problem = state.size() == 4 ? QString::fromUtf8(state.at(3)) : QString("none");
                 showUploads();
+                showProblem();
+                alertOnChange(previousProblem);
                 if (onStatus) {
-                    onStatus(mounted.isChecked(), uploads);
+                    onStatus(mounted.isChecked(), uploads, problem);
                 }
             }
             updateControls();
@@ -348,7 +407,10 @@ public:
 
     void openFolder() const { QDesktopServices::openUrl(QUrl::fromLocalFile(mountPath)); }
 
-    std::function<void(bool mounted, int uploads)> onStatus;
+    std::function<void(bool mounted, int uploads, const QString &problem)> onStatus;
+    // Called with a message when the drive drops or recovers without the
+    // user asking, so the tray can notify.
+    std::function<void(const QString &message)> onAlert;
     std::function<void()> onLanguageChanged;
 
 private:
@@ -369,6 +431,33 @@ private:
         return question.clickedButton() == unmount;
     }
 
+    void showProblem()
+    {
+        problemStatus.setText(problemText(problem));
+        problemStatus.setVisible(!problemStatus.text().isEmpty());
+    }
+
+    void alertOnChange(const QString &previousProblem)
+    {
+        const int now = mounted.isChecked() ? 1 : 0;
+        const int before = lastMounted;
+        lastMounted = now;
+        if (now == 0 && unmountRequested) {
+            unmountRequested = false;
+            return;
+        }
+        if (!onAlert || before < 0) {
+            return;
+        }
+        if (problem != previousProblem && problem != "none") {
+            onAlert(problemText(problem));
+        } else if (before == 1 && now == 0) {
+            onAlert(ui("The drive is no longer mounted."));
+        } else if (before == 0 && now == 1 && previousProblem != "none") {
+            onAlert(ui("The drive is mounted again."));
+        }
+    }
+
     void showUploads()
     {
         uploadStatus.setText(ui("Uploading 1 file…", "Uploading %1 files…", uploads));
@@ -378,6 +467,7 @@ private:
     void retranslate()
     {
         showUploads();
+        showProblem();
         mounted.setText(ui("Mount Proton Drive"));
         automatic.setText(ui("Mount at login"));
         login.setText(ui("Sign in and configure"));
@@ -397,6 +487,9 @@ private:
     void run(const QString &name, const QStringList &arguments = {})
     {
         action = name;
+        if (name == "unmount") {
+            unmountRequested = true;
+        }
         known = false;
         if (probe.state() != QProcess::NotRunning) {
             probe.kill();
@@ -433,6 +526,7 @@ private:
     QLabel languageLabel;
     QComboBox languageChoice;
     QLabel uploadStatus;
+    QLabel problemStatus;
     QLabel feedback;
     QProcess task;
     QProcess probe;
@@ -440,6 +534,9 @@ private:
     QString action;
     bool known = false;
     int uploads = 0;
+    QString problem = "none";
+    int lastMounted = -1; // -1 unknown, 0 unmounted, 1 mounted
+    bool unmountRequested = false;
 };
 
 int main(int argc, char **argv)
@@ -480,8 +577,18 @@ int main(int argc, char **argv)
 
     int mountState = -1; // -1 unknown, 0 unmounted, 1 mounted
     int uploads = 0;
+    QString problem = "none";
+    const QIcon offlineIcon = withBadge(icon, QColor(0xF5, 0x9E, 0x0B));
+    const QIcon errorIcon = withBadge(icon, QColor(0xDC, 0x26, 0x26));
     const auto retranslate = [&] {
-        if (mountState == 1 && uploads > 0) {
+        if (problem == "offline" || problem == "signin" || problem == "failed") {
+            status->setText(problem == "offline" ? ui("Drive status: no connection")
+                            : problem == "signin" ? ui("Drive status: sign-in needed")
+                                                  : ui("Drive status: error"));
+            tray.setToolTip(problem == "offline" ? ui("Proton Drive Suite — no connection")
+                            : problem == "signin" ? ui("Proton Drive Suite — sign-in needed")
+                                                  : ui("Proton Drive Suite — error"));
+        } else if (mountState == 1 && uploads > 0) {
             status->setText(ui("Drive status: mounted, uploading 1 file",
                                "Drive status: mounted, uploading %1 files", uploads));
             tray.setToolTip(ui("Proton Drive Suite — uploading 1 file",
@@ -514,12 +621,20 @@ int main(int argc, char **argv)
     });
     QObject::connect(open, &QAction::triggered, &window, &Settings::openFolder);
     QObject::connect(quit, &QAction::triggered, &app, &QApplication::quit);
-    window.onStatus = [&](bool mounted, int pending) {
+    window.onStatus = [&](bool mounted, int pending, const QString &current) {
         mountState = mounted ? 1 : 0;
         uploads = pending;
+        if (current != problem) {
+            tray.setIcon(current == "offline" ? offlineIcon : current == "none" ? icon : errorIcon);
+        }
+        problem = current;
         open->setEnabled(mounted);
         retranslate();
     };
+    window.onAlert = [&](const QString &message) {
+        tray.showMessage("Proton Drive Suite", message, icon, 10000);
+    };
+    QObject::connect(&tray, &QSystemTrayIcon::messageClicked, &app, showSettings);
     window.onLanguageChanged = retranslate;
     showSettings();
     return app.exec();

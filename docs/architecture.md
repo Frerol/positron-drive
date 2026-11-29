@@ -72,8 +72,8 @@ Design principles:
 
 | Command | Does | Output and exit status |
 | --- | --- | --- |
-| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `protondrive-suite:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled UPLOADS`, where `UPLOADS` is the number of files uploading or waiting to be uploaded (from rclone's `vfs/stats`: `uploadsInProgress + uploadsQueued`; 0 when unmounted or unknown). Always 0 |
-| `login` | Refuses if the unit is active or `secret-tool` is missing. Runs `proton-drive auth login`, then `protondrive --backend rclone configure --from-proton-cli-session` | 0 on success, non-zero otherwise |
+| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `protondrive-suite:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled UPLOADS PROBLEM`. `UPLOADS` is the number of files uploading or waiting to be uploaded (from rclone's `vfs/stats`: `uploadsInProgress + uploadsQueued`; 0 when unmounted or unknown). `PROBLEM` is `none`, `offline`, `signin` or `failed` (see [Service problems](#service-problems)). Always 0 |
+| `login` | Refuses if the unit is active (mounted) or `secret-tool` is missing. If the unit keeps failing (`activating` or `failed`), stops it and resets its failed state first. Runs `proton-drive auth login`, then `protondrive --backend rclone configure --from-proton-cli-session`, then starts the unit again if it had been stopped for this | 0 on success, non-zero otherwise |
 | `serve` | Used by the unit. Requires `fusermount3`. Detaches a stale mount of this app (source `protondrive-suite:` and `stat` says *Transport endpoint is not connected*), refuses any other existing mount, creates `~/ProtonDrive`, then `exec`s `rclone-protondrive mount protondrive-suite: ~/ProtonDrive --vfs-cache-mode full --rc --rc-no-auth --rc-addr unix://…/rc.sock` | Runs until stopped. 1 if the folder is used by another mount |
 | `mount` | Requires the remote. `systemctl --user start` the unit, then polls once a second, up to 20 times, until the mount, the socket and `stat` are all ready | 0 when ready, 1 otherwise |
 | `unmount [--force]` | Without `--force`, refuses while files wait to be uploaded. Otherwise `systemctl --user stop` the unit (rclone gets up to 75 s to finish) | **5** with the pending count on stdout and a message on stderr when refused; otherwise systemctl's status |
@@ -113,6 +113,20 @@ While an action runs, the window kills any running status probe, ignores probe r
 ### Mount and unmount
 
 `mount` → `systemctl --user start` → unit runs `control serve` → stale-mount recovery → `rclone mount`. The unit has `Restart=on-failure` with a 10 s delay. `unmount` stops the unit; systemd sends SIGTERM and rclone flushes what it can within `TimeoutStopSec=75s`.
+
+### Service problems
+
+When the drive is not mounted, `status` explains why the unit is not running as it should. Only a unit in the `failed` state or in systemd's `auto-restart` loop (`Restart=on-failure`, every 10 s) counts; a unit stopped on purpose is `none`. The cause comes from the unit's last 30 journal lines:
+
+| Problem | Rule | Meaning |
+| --- | --- | --- |
+| `offline` | rclone reports *couldn't initialize a new proton drive instance* with a network error (`dial tcp`, `no such host`, `connection refused`, `network is unreachable`, `i/o timeout`, `handshake timeout`, `deadline exceeded`, `name resolution`) | No connection at start; systemd keeps retrying and the drive mounts when it returns |
+| `signin` | The same rclone message with any other cause | The saved session was not accepted (the backend falls back to a password login the suite never configures). Signing in again fixes it |
+| `failed` | Anything else | See the journal |
+
+This is a heuristic on rclone's log text for the pinned version; re-check the message when updating rclone. A session that expires while the drive is mounted is not detected: rclone keeps the mount and individual operations fail.
+
+The tray shows the problem in its menu and tooltip and adds a dot to its icon (amber for `offline`, red otherwise). The settings window shows the explanation under the switches. The tray notifies when a problem appears, when the drive mounts again after one, and when the drive stops being mounted without the user turning it off in the window.
 
 ### Mount at login
 

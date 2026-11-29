@@ -39,7 +39,7 @@ ln -s "$root/mock/command" "$bin/rclone-protondrive"
 export PATH="$root/mock:$PATH"
 
 printf '1 2\n' > "$UPLOADS_FILE"
-test "$("$control" status)" = 'mounted disabled 3'
+test "$("$control" status)" = 'mounted disabled 3 none'
 
 : > "$TEST_LOG"
 code=0

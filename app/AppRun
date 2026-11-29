@@ -169,7 +169,7 @@ run_task() {
 }
 
 while :; do
-    read -r mounted automatic uploads < <("$control" status)
+    read -r mounted automatic uploads problem < <("$control" status)
     drive_state=$(t unmounted desmontado)
     if [[ "$mounted" == mounted ]]; then drive_state=$(t mounted montado); fi
     auto_state=$(t off desligado)
@@ -178,6 +178,14 @@ while :; do
         drive_state+=", $(t "uploading $uploads" "enviando $uploads")"
     fi
     question="Drive: $drive_state   |   $(t 'Mount at login' 'Montar ao iniciar a sessão'): $auto_state"
+    case "${problem:-none}" in
+        offline) question+=$'\n\n'$(t 'No connection to Proton Drive. The drive will mount when the connection returns.' \
+            'Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar.') ;;
+        signin) question+=$'\n\n'$(t 'Your Proton session has expired. Choose Sign in and configure to sign in again.' \
+            'Sua sessão do Proton expirou. Use Entrar e configurar para entrar novamente.') ;;
+        failed) question+=$'\n\n'$(t "The drive stopped because of an error. For details, run journalctl --user -u $unit." \
+            "O drive parou por causa de um erro. Para ver os detalhes, execute journalctl --user -u $unit.") ;;
+    esac
     action=$(choose "$question" "$mounted" "$automatic") || exit 0
     case "$action" in
         open)

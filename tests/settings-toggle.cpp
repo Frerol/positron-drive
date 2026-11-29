@@ -36,7 +36,9 @@ case "$1" in
         [[ -f "$HOME/automatic" ]] && auto=enabled || auto=disabled
         uploads=0
         if [[ -f "$HOME/uploads" ]]; then uploads=$(cat "$HOME/uploads"); fi
-        printf '%s %s %s\n' "$drive" "$auto" "$uploads"
+        problem=none
+        if [[ -f "$HOME/problem" ]]; then problem=$(cat "$HOME/problem"); fi
+        printf '%s %s %s %s\n' "$drive" "$auto" "$uploads" "$problem"
         ;;
     mount) touch "$HOME/mounted" ;;
     unmount)
@@ -157,6 +159,49 @@ esac
         return 20;
     }
     pending.remove();
+
+    // A problem is shown and announced once; recovering, and a drop the user
+    // did not ask for, are announced too; the user's own unmount is not.
+    QStringList alerts;
+    window.onAlert = [&](const QString &message) { alerts << message; };
+    const auto waitFor = [&](const std::function<bool()> &condition) {
+        for (int elapsed = 0; elapsed < 5000; elapsed += 20) {
+            QTest::qWait(20);
+            if (condition()) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto writeFile = [&](const QString &name, const QByteArray &data) {
+        QFile file(home.path() + "/" + name);
+        return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+    };
+    auto *problem = window.findChild<QLabel *>("problem");
+    const QString expired = "Your Proton session has expired. Choose Sign in and configure to sign in again.";
+    if (!problem || !writeFile("problem", "signin\n")
+        || !waitFor([&] { return problem->isVisible() && problem->text() == expired; })
+        || alerts != QStringList{expired}) {
+        return 21;
+    }
+    QTest::qWait(3500); // another probe with the same problem must not announce again
+    if (alerts.size() != 1 || !QFile::remove(home.path() + "/problem") || !writeFile("mounted", {})
+        || !waitFor([&] { return alerts.size() == 2; }) || alerts.last() != "The drive is mounted again."
+        || problem->isVisible()) {
+        return 22;
+    }
+    if (!QFile::remove(home.path() + "/mounted") || !waitFor([&] { return alerts.size() == 3; })
+        || alerts.last() != "The drive is no longer mounted.") {
+        return 23;
+    }
+    QTest::mouseClick(mount, Qt::LeftButton);
+    if (!waitState(true, false)) {
+        return 24;
+    }
+    QTest::mouseClick(mount, Qt::LeftButton);
+    if (!waitState(false, false) || (QTest::qWait(3500), alerts.size() != 3)) {
+        return 25;
+    }
 
     // Choosing a language translates the window at once and saves the choice for
     // the other components; "System default" removes it again.

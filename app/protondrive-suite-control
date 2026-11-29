@@ -47,6 +47,35 @@ pending_uploads() {
     printf '%s\n' $((progress + queued))
 }
 
+# Prints why the mount service is not running as it should:
+#   none     it is running, stopped on purpose, or starting normally
+#   offline  it keeps failing to start because Proton Drive cannot be reached
+#   signin   it keeps failing to start because the saved session is no longer accepted
+#   failed   it stopped or keeps restarting because of another error
+service_problem() {
+    local active= sub= log line
+    while IFS= read -r line; do
+        case "$line" in
+            ActiveState=*) active=${line#*=} ;;
+            SubState=*) sub=${line#*=} ;;
+        esac
+    done < <(systemctl --user show -p ActiveState -p SubState "$unit" 2>/dev/null || :)
+    if [[ "$active" != failed && "$sub" != auto-restart ]]; then
+        printf '%s\n' none
+        return
+    fi
+    log=$(journalctl --user -u "$unit" -n 30 -o cat --no-pager 2>/dev/null || :)
+    if [[ "$log" == *"couldn't initialize a new proton drive instance"* ]]; then
+        if grep -Eqi 'dial tcp|no such host|connection refused|network is unreachable|i/o timeout|handshake timeout|deadline exceeded|name resolution' <<< "$log"; then
+            printf '%s\n' offline
+        else
+            printf '%s\n' signin
+        fi
+    else
+        printf '%s\n' failed
+    fi
+}
+
 wrapper() {
     "$bin/protondrive" --rclone-bin "$bin/rclone-protondrive" \
         --proton-drive-bin "$bin/proton-drive" --remote "$remote" "$@"
@@ -65,10 +94,13 @@ case "${1:-}" in
         if systemctl --user is-enabled --quiet "$unit"; then
             automatic=enabled
         fi
-        printf '%s %s %s\n' "$mounted" "$automatic" "$uploads"
+        problem=none
+        if [[ "$mounted" == unmounted ]]; then problem=$(service_problem); fi
+        printf '%s %s %s %s\n' "$mounted" "$automatic" "$uploads" "$problem"
         ;;
     login)
-        if systemctl --user is-active --quiet "$unit"; then
+        state=$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null || :)
+        if [[ "$state" == active || "$state" == reloading ]]; then
             say 'Unmount the drive before signing in again.' 'Desmonte o drive antes de entrar novamente.' >&2
             exit 1
         fi
@@ -77,8 +109,19 @@ case "${1:-}" in
                 'Instale o secret-tool e desbloqueie o chaveiro da sessão.' >&2
             exit 1
         }
+        # A mount that keeps failing (for example with an expired session) is
+        # stopped while signing in and started again afterwards.
+        retry=false
+        if [[ "$state" == activating || "$state" == failed ]]; then
+            retry=true
+            systemctl --user stop "$unit" || :
+            systemctl --user reset-failed "$unit" 2>/dev/null || :
+        fi
         "$bin/proton-drive" auth login
         wrapper --backend rclone configure --from-proton-cli-session
+        if [[ "$retry" == true ]]; then
+            systemctl --user start "$unit"
+        fi
         ;;
     serve)
         command -v fusermount3 >/dev/null

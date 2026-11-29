@@ -69,6 +69,7 @@ integration** shows cache badges and pin actions. The project is independent and
 ./tests/mount-recovery.sh                                   # controller serve/recovery logic (mocked, safe anywhere)
 ./tests/language.sh                                         # controller language rules (safe anywhere)
 ./tests/uploads.sh                                          # pending uploads in status and the unmount guard (mocked)
+./tests/service-state.sh                                    # service problems in status and signing in while failing (mocked)
 c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/protondrive-settings-test tests/settings-toggle.cpp \
     $(pkg-config --cflags --libs Qt6Widgets Qt6Test) && QT_QPA_PLATFORM=offscreen /tmp/protondrive-settings-test   # Qt window
 ./tests/mount-cache.sh PATH/TO/rclone-protondrive           # eviction on a temporary local FUSE mount
@@ -99,7 +100,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 
 **Controller and service**
 - The controller is the **only** place that does work. UIs call it; they never call rclone, systemd or the Proton CLI themselves (the Dolphin helper's rc call is the one existing exception).
-- Its interface is a contract shared by `app/tray.cpp`, the fallback menu in `app/AppRun`, `tests/` and the docs: the `status` output (`mounted|unmounted enabled|disabled UPLOADS`),
+- Its interface is a contract shared by `app/tray.cpp`, the fallback menu in `app/AppRun`, `tests/` and the docs: the `status` output (`mounted|unmounted enabled|disabled UPLOADS none|offline|signin|failed`),
   the `release` exit codes (**3** busy, **4** pinned, 2 usage, 1 other) and `unmount`'s **5** (uploads pending; `--force` overrides). Change them everywhere at once, and update `docs/architecture.md` §4.
 - Never act on a mount whose source is not exactly `protondrive-suite:`. Only detach our own mount when `stat` reports *Transport endpoint is not connected*.
 - The rc API runs with `--rc-no-auth`, which is only safe because it listens on `unix://$XDG_RUNTIME_DIR/protondrive-suite/rc.sock` in a 0700 runtime directory. **Never** expose it on TCP.

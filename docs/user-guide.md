@@ -67,6 +67,8 @@ When Qt 6 Widgets is available and your desktop has a system tray, launching the
 - **Left-click** the icon to open the settings window.
 - **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder** and **Quit tray**.
 - Hover to see the status in the tooltip.
+- A **dot on the icon** means the drive is not running as it should: **amber** when there is no connection (it mounts by itself when the connection returns), **red** when the session expired or another error stopped it. The menu, the tooltip and the settings window say which.
+- The tray shows a **notification** when such a problem appears, when the drive mounts again after one, and when the drive stops being mounted without you turning it off in the window. Click it to open the settings.
 - Closing the settings window keeps the tray running.
 - **Quit tray** only closes the tray. The mount keeps running under systemd.
 - Launching the AppImage again while the tray is running does nothing; only one tray runs per session.
@@ -159,6 +161,8 @@ Keep the previous AppImage if you may want to go back, and only switch versions 
 | --- | --- |
 | Sign-in fails | The browser opens links from apps; `secret-tool` is installed; the keyring is unlocked; the drive is unmounted. |
 | *Sign in and configure Proton Drive first.* | No `protondrive-suite:` remote exists yet. Sign in. |
+| *Your Proton session has expired* (red dot) | Choose **Sign in and configure**. The app stops the failing mount, signs you in and mounts again. |
+| *No connection to Proton Drive* (amber dot) | Nothing to do: the drive mounts by itself when the connection returns. Check your network if it takes long. |
 | Mount switch turns itself off | Read the service log: `journalctl --user -u protondrive-suite.service -e`. Common causes: no network, expired session (sign in again), missing `fusermount3`. |
 | *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The suite never takes over a foreign mount. |
 | *Transport endpoint is not connected* in the file manager | A previous rclone process died. Turn the mount on again; the service detaches the stale mount of this app automatically. |

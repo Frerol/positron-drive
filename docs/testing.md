@@ -7,8 +7,9 @@ None of the automated tests need a Proton account or network access to Proton. T
 | Test | Covers | Needs | Run |
 | --- | --- | --- | --- |
 | `tests/mount-recovery.sh` | `control serve`: detaches a stale mount of this app before recreating the folder; refuses foreign and live mounts without touching them | Bash only (commands are mocked) | `./tests/mount-recovery.sh` |
+| `tests/service-state.sh` | Controller: `none`/`offline`/`signin`/`failed` from the unit state and journal, and `login` stopping, signing in and restarting a failing mount | Bash only (commands are mocked) | `./tests/service-state.sh` |
 | `tests/uploads.sh` | Controller: pending-upload count in `status` and `unmount` refusing with exit 5 unless `--force` | Bash only (commands are mocked) | `./tests/uploads.sh` |
-| `tests/settings-toggle.cpp` | Qt settings window against a fake controller: both switches, their independence, that a failed action puts the switch back to the real state, pending uploads shown and the unmount question (*Keep mounted* / *Unmount anyway*), and the language list (instant translation, saved file, system default, Portuguese locale fallback) | Qt 6 Widgets and Qt 6 Test | see below |
+| `tests/settings-toggle.cpp` | Qt settings window against a fake controller: both switches, their independence, that a failed action puts the switch back to the real state, pending uploads shown and the unmount question (*Keep mounted* / *Unmount anyway*), problems shown and announced once, recovery and unexpected drops announced but not the user's own unmount, and the language list (instant translation, saved file, system default, Portuguese locale fallback) | Qt 6 Widgets and Qt 6 Test | see below |
 | `tests/language.sh` | Controller language rules: saved choice over locale, locale precedence, `set-language` and its validation, translated messages | Bash only | `./tests/language.sh` |
 | `tests/mount-cache.sh` | `vfs/evict-file` on a real FUSE mount of a local folder: selective eviction, mount stays the same, data is read again correctly, invalid paths rejected, open files and pending uploads reported busy and upload still completes | A patched `rclone-protondrive`, FUSE 3, Python 3 | `./tests/mount-cache.sh PATH/TO/rclone-protondrive` |
 | `tests/offline-cache.sh` | `vfs-offline.patch` on a mount of an SFTP remote served by rclone on localhost, stopped to cut the connection: pinned files stay listed and readable, the cached copy survives a missing hash, and changed small and large files are downloaded again once back online | Same as above | `./tests/offline-cache.sh PATH/TO/rclone-protondrive` |
@@ -53,15 +54,16 @@ Run in a test desktop profile or a throwaway user when possible.
 2. `sha256sum -c` passes for the AppImage.
 3. Launch: the settings window opens and the **icon** appears in the window decoration and in the system tray, sharp at the tray's size.
 4. Copy a large file into the drive: the window and tray show *Uploading 1 file…*. Turning **Mount Proton Drive** off asks first; *Keep mounted* leaves it on. Repeat in the KDialog/Zenity menu (see the fallback step below).
-5. Switch **Language** to Português (Brasil) and back: the window and the tray menu change at once.
-6. Close the window: the tray stays. Left-click reopens it. The menu status matches the real mount state. **Quit tray** leaves the mount running. A second launch while the tray runs does not start a second tray.
-7. Sign in with an account you control. The success message appears.
-8. Mount, open the folder from the window and from the tray. Upload a temporary file and confirm it on the web.
-9. **Free cached space** for a closed, uploaded file: *Cached content removed.*; for an open file: the busy message.
-10. Toggle **Mount at login** on and off and check `systemctl --user is-enabled protondrive-suite.service` after each change. With it on, log out and back in and confirm the drive mounts.
-11. Kill rclone (`systemctl --user kill protondrive-suite.service`) and confirm the service restarts and the mount recovers.
-12. With the Dolphin integration: badges change from outline to filled after reading a file; turning **Keep in cache** on shows it checked the next time the menu opens, and **Free cached space** then gives the turn-off message; turning it off and freeing succeeds.
-13. Without Qt (for example `--appimage-extract` and run `AppRun` with `QT_QPA_PLATFORM=invalid`), the KDialog or Zenity menu appears and works.
-14. Clean up the test files on the drive.
+5. With the drive mounted, disconnect the network and run `systemctl --user restart protondrive-suite.service`: the tray gets an amber dot and a notification, and the window explains it. Reconnect: the drive mounts and the tray says so.
+6. Switch **Language** to Português (Brasil) and back: the window and the tray menu change at once.
+7. Close the window: the tray stays. Left-click reopens it. The menu status matches the real mount state. **Quit tray** leaves the mount running. A second launch while the tray runs does not start a second tray.
+8. Sign in with an account you control. The success message appears.
+9. Mount, open the folder from the window and from the tray. Upload a temporary file and confirm it on the web.
+10. **Free cached space** for a closed, uploaded file: *Cached content removed.*; for an open file: the busy message.
+11. Toggle **Mount at login** on and off and check `systemctl --user is-enabled protondrive-suite.service` after each change. With it on, log out and back in and confirm the drive mounts.
+12. Kill rclone (`systemctl --user kill protondrive-suite.service`) and confirm the service restarts and the mount recovers.
+13. With the Dolphin integration: badges change from outline to filled after reading a file; turning **Keep in cache** on shows it checked the next time the menu opens, and **Free cached space** then gives the turn-off message; turning it off and freeing succeeds.
+14. Without Qt (for example `--appimage-extract` and run `AppRun` with `QT_QPA_PLATFORM=invalid`), the KDialog or Zenity menu appears and works.
+15. Clean up the test files on the drive.
 
 Write down in the release notes which steps ran, on which distribution and desktop, and which did not.
