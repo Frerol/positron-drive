@@ -27,9 +27,10 @@ The builder stages the AppDir in a temporary directory and outputs the AppImage 
 ## Verify a release
 
 - Run `./tests/mount-recovery.sh` to verify that stale mounts are detached before recreating the mount folder and that active or foreign mounts are preserved.
+- Compile and run the offscreen settings test with Qt 6 Test. It uses a simulated controller to verify both switches, their independence, and the failure rollback.
 - Inspect the component versions with `--versions` and verify the checksum.
 - Extract the AppImage in a temporary directory and run `./tests/mount-cache.sh /path/to/squashfs-root/usr/bin/rclone-protondrive`. This test uses a local FUSE mount and needs no Proton account.
-- In an isolated desktop test profile, open the setup window, close it, reopen it from the tray, and toggle **Enable mount at login** and **Disable mount at login**. Verify the user unit's enabled state after each change.
+- In an isolated desktop test profile, open the setup window, close it, reopen it from the tray, and toggle **Mount at login** on and off. Verify the user unit's enabled state after each change.
 - Test browser sign-in and account setup with an account you control. Mount, upload a temporary file, and confirm it arrives remotely before testing eviction. Validate automatic mounting by signing out and back in after the test.
 
 The FUSE test verifies selective removal, continued mount identity, subsequent reads, rejection of invalid paths, and protection for open and pending-upload files. The standalone updater in `scripts/update-rclone.sh` is retained for users of the separate patched rclone binary. Updating the AppImage requires rebuilding it because it bundles its own executables.
@@ -40,3 +41,11 @@ The FUSE test verifies selective removal, continued mount identity, subsequent r
 2. Check that the rclone patch applies to the selected release. Review changes in VFS cache locking, writeback and handle lifetime before adapting it.
 3. Rebuild, verify the checksum, and run the FUSE test and desktop checks.
 4. Document the pinned versions and test coverage in the release notes. Attach both the AppImage and its checksum. Keep user configuration, logs, cache data and credentials out of the repository and release assets.
+
+## Run the settings test
+
+```bash
+c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/protondrive-settings-test \
+    tests/settings-toggle.cpp $(pkg-config --cflags --libs Qt6Widgets Qt6Test)
+QT_QPA_PLATFORM=offscreen /tmp/protondrive-settings-test
+```

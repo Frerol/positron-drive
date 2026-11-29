@@ -14,13 +14,13 @@ chmod +x ProtonDriveSuite-linux-x86_64.AppImage
 ./ProtonDriveSuite-linux-x86_64.AppImage
 ```
 
-The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `fusermount3`. The setup window uses KDialog or Zenity. Browser login uses the host browser, a Secret Service provider such as a compatible desktop keyring, and `secret-tool`. The optional tray needs Qt 6 Widgets and a desktop that supports tray icons. If the AppImage runtime cannot mount its own image, try `./ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract-and-run`. Drive mounting itself still requires FUSE 3.
+The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `fusermount3`. The setup window uses Qt 6 Widgets. KDialog or Zenity provides a menu on desktops without Qt. Browser login uses the host browser, a Secret Service provider such as a compatible desktop keyring, and `secret-tool`. The optional tray needs Qt 6 Widgets and a desktop that supports tray icons. If the AppImage runtime cannot mount its own image, try `./ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract-and-run`. Drive mounting itself still requires FUSE 3.
 
 ## Using the drive
 
 1. Choose **Sign in and configure**. The official Proton CLI opens Proton's sign-in page. After signing in, the app configures its dedicated rclone remote.
-2. Choose **Mount drive**. Open `~/ProtonDrive` from the app, tray menu, or file manager.
-3. Optionally choose **Enable mount at login** to have the drive mount when your desktop session starts. This is off by default. **Disable mount at login** keeps the current mount open and disables future automatic mounts.
+2. Turn on **Mount Proton Drive**. Open `~/ProtonDrive` from the app, tray menu, or file manager.
+3. Optionally turn on **Mount at login** to have the drive mount when your desktop session starts. This is off by default. Turning the switch off keeps the current mount open and disables future automatic mounts.
 4. Choose **Free cached space** and select a file to remove the cached content. The file remains visible in the mounted folder and available to download again.
 
 Close the setup window to keep the app available in a supported system tray. The tray shows mount status and can reopen the settings or the mounted folder. Quitting the tray leaves the systemd mount service running. The tray starts when you launch the AppImage. Automatic mounting at login works independently of the tray.
@@ -52,7 +52,7 @@ To update, finish pending transfers, unmount using the app, and launch the new A
 - **Browser login fails:** Check that your browser opens links from desktop applications, `secret-tool` is installed, and your desktop keyring is unlocked.
 - **Mounting fails:** Check FUSE 3, your network, and `journalctl --user -u protondrive-suite.service`. The service recovers a disconnected mount belonging to this app. If another mount is using the folder, unmount it through its own client.
 - **A file's cached content stays in use:** Close the file and wait for any upload or the rclone handle grace period before retrying.
-- **No tray icon:** Check Qt 6 Widgets and whether your desktop session supports system tray icons. The settings window still works with KDialog or Zenity.
+- **No tray icon:** Check Qt 6 Widgets and whether your desktop session supports system tray icons. The settings window can run without a tray. KDialog or Zenity provides a fallback menu if Qt is unavailable.
 - **Stop automatic mounting or uninstall:** Finish transfers, then run `systemctl --user disable --now protondrive-suite.service`. Remove the AppImage and the user service file, then run `systemctl --user daemon-reload`. Remove the app's user-data directory only if you also want to discard its local credentials and cached file data. Remove any launcher you created separately.
 
 ## Build, test, and maintain

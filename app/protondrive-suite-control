@@ -17,6 +17,18 @@ wrapper() {
 }
 
 case "${1:-}" in
+    status)
+        mounted=unmounted
+        automatic=disabled
+        if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == "$remote:" ]] &&
+           timeout 2 stat -- "$mount" >/dev/null 2>&1; then
+            mounted=mounted
+        fi
+        if systemctl --user is-enabled --quiet "$unit"; then
+            automatic=enabled
+        fi
+        printf '%s %s\n' "$mounted" "$automatic"
+        ;;
     login)
         if systemctl --user is-active --quiet "$unit"; then
             printf '%s\n' 'Unmount the drive before signing in again.' >&2
@@ -84,7 +96,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf 'Usage: %s {login|mount|unmount|auto-on|auto-off|release FILE}\n' "$0" >&2
+        printf 'Usage: %s {status|login|mount|unmount|auto-on|auto-off|release FILE}\n' "$0" >&2
         exit 2
         ;;
 esac

@@ -32,6 +32,15 @@ if [[ ${1:-} == --install-components ]]; then
     exit
 fi
 
+install_components
+if ! systemctl --user daemon-reload; then
+    printf '%s\n' 'A systemd user session is required for mounting and automatic startup.' >&2
+    exit 1
+fi
+if "$appdir/usr/bin/protondrive-suite-tray" "$appdir"; then
+    exit 0
+fi
+
 if command -v kdialog >/dev/null; then
     dialog=kdialog
 elif command -v zenity >/dev/null; then
@@ -50,17 +59,24 @@ message() {
 }
 
 choose() {
+    local question=$1 current_mount=$2 current_auto=$3
+    local mount_action=mount mount_label='Mount Proton Drive (off)'
+    local auto_action=auto-on auto_label='Mount at login (off)'
+    if [[ "$current_mount" == Mounted ]]; then
+        mount_action=unmount
+        mount_label='Mount Proton Drive (on)'
+    fi
+    if [[ "$current_auto" == On ]]; then
+        auto_action=auto-off
+        auto_label='Mount at login (on)'
+    fi
+    local items=("$mount_action" "$mount_label" "$auto_action" "$auto_label"
+        login 'Sign in and configure' open 'Open mounted folder' release 'Free cached space')
     if [[ "$dialog" == kdialog ]]; then
-        kdialog --title 'Proton Drive Suite' --menu "$1" \
-            login 'Sign in and configure' mount 'Mount drive' unmount 'Unmount drive' \
-            open 'Open mounted folder' auto-on 'Enable mount at login' \
-            auto-off 'Disable mount at login' release 'Free cached space'
+        kdialog --title 'Proton Drive Suite' --menu "$question" "${items[@]}"
     else
-        zenity --list --title='Proton Drive Suite' --text="$1" --hide-column=1 \
-            --print-column=1 --column=Action --column=Task \
-            login 'Sign in and configure' mount 'Mount drive' unmount 'Unmount drive' \
-            open 'Open mounted folder' auto-on 'Enable mount at login' \
-            auto-off 'Disable mount at login' release 'Free cached space'
+        zenity --list --title='Proton Drive Suite' --text="$question" --hide-column=1 \
+            --print-column=1 --column=Action --column=Task "${items[@]}"
     fi
 }
 
@@ -96,14 +112,6 @@ run_task() {
     fi
 }
 
-install_components
-if ! systemctl --user daemon-reload; then
-    message 'A systemd user session is required for mounting and automatic startup.'
-    exit 1
-fi
-if [[ ${1:-} != --settings ]] && timeout 5 "$appdir/usr/bin/protondrive-suite-tray" --available >/dev/null 2>&1; then
-    exec "$appdir/usr/bin/protondrive-suite-tray" "$appdir"
-fi
 while :; do
     mounted='Unmounted'
     if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == protondrive-suite: ]]; then
@@ -111,7 +119,7 @@ while :; do
     fi
     automatic='Off'
     if systemctl --user is-enabled --quiet "$unit"; then automatic='On'; fi
-    action=$(choose "Drive: $mounted   |   Mount at login: $automatic") || exit 0
+    action=$(choose "Drive: $mounted   |   Mount at login: $automatic" "$mounted" "$automatic") || exit 0
     case "$action" in
         open)
             if [[ "$mounted" == Mounted ]]; then xdg-open "$mount" >/dev/null 2>&1 &
