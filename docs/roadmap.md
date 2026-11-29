@@ -1,6 +1,6 @@
 # Roadmap
 
-Reliability and maintenance improvements, in priority order. Each item lists why it matters and roughly how big it is. Update the status when an item ships, and add new findings to [Known limitations](#known-limitations).
+Reliability, maintenance and release work, in priority order. Each item lists why it matters and roughly how big it is. Update the status when an item ships, and add new findings to [Known limitations](#known-limitations).
 
 ## Status
 
@@ -9,13 +9,14 @@ Reliability and maintenance improvements, in priority order. Each item lists why
 | 1 | Offline use of cached and pinned files | Done (`1ffc0d0`) |
 | 2 | Warn about pending uploads before unmounting | Done (`d4fc4b3`) |
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
-| 4 | Disk space limits for the cache | Planned |
-| 5 | Continuous integration | Planned |
-| 6 | Session-wide loading of the Dolphin plugins | Planned |
-| 7 | Version information and updates | Planned |
-| 8 | One check for the interface language rule | Planned |
-| 9 | A "kept" badge in Dolphin | Planned |
-| 10 | The drive is mounted only while the app is open | Planned |
+| 4 | **Prepare for a public release** (Proton's third-party rules) | Planned, **top priority** |
+| 5 | Disk space limits for the cache | Planned |
+| 6 | Continuous integration | Planned |
+| 7 | Session-wide loading of the Dolphin plugins | Planned |
+| 8 | Version information and updates | Planned |
+| 9 | One check for the interface language rule | Planned |
+| 10 | A "kept" badge in Dolphin | Planned |
+| 11 | The drive is mounted only while the app is open | Planned |
 
 ## Done
 
@@ -37,43 +38,61 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 ## Planned
 
-### 4. Disk space limits for the cache
+### 4. Prepare for a public release
+
+**Top priority: do this before the repository is made public.**
+
+**Why:** Proton allows personal, non-commercial projects that use Proton Drive, under the [usage guidelines for personal projects](https://github.com/ProtonDriveApps/sdk#usage-guidelines-for-personal-projects). Read as of 2026-11-29, they require among other things: *"Your application must not use Proton logos, trademarks, or design elements. It must be clearly distinguishable as an unofficial, third-party product."* The app is named after Proton's mark and its icon uses Proton's purple palette. Breaking the rules may get the app *"limited or blocked from accessing Proton services"*. This is a technical reading, not legal advice.
+
+**Plan:**
+
+1. **New name without "Proton".** Rename the app, the repository, the AppImage file, the desktop entry, the executables, the systemd unit, the paths (`~/.local/share/protondrive-suite`, `$XDG_RUNTIME_DIR/protondrive-suite`, the language setting, the rclone remote name) and every text and document. Text may say what it works with ("for Proton Drive"); the product name may not use the mark. Migrate existing installs: move the data directory, the rclone config, the cache and the pins, and replace the old unit. The maintainer chooses the name.
+2. **Icon away from Proton's identity.** Keep the rclone mark if wanted, but recolour it with a palette that does not imitate Proton's products. Check the rclone logo's terms before publishing.
+3. **Identify the app to Proton.** Set rclone's `app_version` to `external-drive-<new name>@<version>-stable` in the remote the app configures. Today rclone falls back to `external-drive-rclone@1.0.0-stable` because the build's version suffix is not semver-compatible: valid, but it does not name this app.
+4. **Third-party notice in the app.** Next to **Sign in and configure**, and in the README, state: *This is a third-party application not officially supported by Proton.* (*Este é um aplicativo de terceiros, sem suporte oficial do Proton.*)
+5. **Gentler API use.** The guidelines ask not to poll the API or traverse the file tree often. Directory listings are refreshed when used after `--dir-cache-time` (5 min), and the pin refresher (item 1) re-checks the folders of pinned files every 5 min. Make the refresher interval longer (for example 30 min, configurable) and document the API use. Revisit when rclone's Proton Drive backend supports change events.
+6. **Licences.** Confirm the licence of the bundled official `proton-drive` CLI allows redistribution (the build ships the SDK's `LICENSE.md` at `cli/v0.9.0`; it could not be read on 2026-11-29), and review the notices of every bundled component.
+7. **Re-read the guidelines and Proton's terms** right before publishing, since the SDK is still pre-release and its rules may change.
+
+**Effort:** medium (the rename and its migration are most of it).
+
+### 5. Disk space limits for the cache
 
 **Why:** the mount runs with no cache size limit. Files are removed one hour after their last use, but pinned files are never removed, so a large pin or a burst of reads can fill the disk.
 
 **Plan:** settings for `--vfs-cache-max-size` and `--vfs-cache-min-free-space`, stored in the suite's config and passed by `control serve`. Show the cache size in the settings window. Pinned files keep their protection; pinning should refuse when it would break the limit. **Effort:** small.
 
-### 5. Continuous integration
+### 6. Continuous integration
 
 **Why:** every check runs by hand today, and the rclone patches can silently stop applying to a new release.
 
 **Plan:** a GitHub Actions workflow with `bash -n` and shellcheck, the Qt tests offscreen, the controller tests, the patched rclone build with `go test ./vfs/...`, and the three FUSE tests. A weekly job checks whether the patches apply to the latest rclone release. **Effort:** medium.
 
-### 6. Session-wide loading of the Dolphin plugins
+### 7. Session-wide loading of the Dolphin plugins
 
 **Why:** the plugins only load when Dolphin is started through the suite's own launcher. Dolphin opened from a terminal, `xdg-open` or another app shows no badges or switch.
 
 **Plan:** set `QT_PLUGIN_PATH` for the whole session through `~/.config/environment.d/`, drop the custom Dolphin launcher, and add an uninstall script. **Effort:** small.
 
-### 7. Version information and updates
+### 8. Version information and updates
 
 **Why:** the desktop file has no version, so Gear Lever cannot show one (and appends a hash to the name unless integrated with `--replace`), and the app has no "About".
 
 **Plan:** `X-AppImage-Version` in the desktop file, a version in the settings window and in `--versions`, and AppImage update information (zsync on GitHub Releases) so Gear Lever can update the app. Updates from a private repository need a token, so this may wait until the repository is public. **Effort:** small.
 
-### 8. One check for the interface language rule
+### 9. One check for the interface language rule
 
 **Why:** the rule that picks the interface language is implemented four times (tray, controller, Dolphin plugin, Dolphin helper), and only two are tested.
 
 **Plan:** one test that runs all four against the same table of settings and locale variables, or let the Dolphin parts ask the controller. **Effort:** small.
 
-### 9. A "kept" badge in Dolphin
+### 10. A "kept" badge in Dolphin
 
 **Why:** Dolphin shows the same check for a pinned file and for a file that is only cached and will be removed after an hour.
 
 **Plan:** a third badge for pinned files, read from the pin list the switch already uses. **Effort:** small.
 
-### 10. The drive is mounted only while the app is open
+### 11. The drive is mounted only while the app is open
 
 **Why:** today systemd keeps the drive mounted on its own: quitting the tray, closing the window or killing the app leaves it mounted, with no visible app. The mount should last exactly as long as Proton Drive Suite is open, however the app ends: **Quit** in the tray, closing the window when there is no tray, logging out, or the process being killed (for example from the system monitor, even with `SIGKILL`).
 
