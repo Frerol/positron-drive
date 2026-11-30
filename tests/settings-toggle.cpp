@@ -319,5 +319,47 @@ esac
         || !aboutText.contains("sem suporte oficial do Proton") || !aboutText.contains("Posit PBC")) {
         return 28;
     }
+
+    // The tray shows the monochrome icon for the colour scheme: the light glyph
+    // on dark schemes, the dark glyph on light ones, and the colour icon when
+    // the tray icons are missing.
+    const QString appdir = home.path() + "/appdir";
+    const QString icons = appdir + "/usr/share/icons/hicolor/22x22/apps";
+    if (!QDir().mkpath(icons)) {
+        return 40;
+    }
+    for (const auto &[name, color] : {std::pair{"positron-drive", Qt::green},
+                                      std::pair{"positron-drive-tray-light", Qt::black},
+                                      std::pair{"positron-drive-tray-dark", Qt::white}}) {
+        QImage image(22, 22, QImage::Format_ARGB32);
+        image.fill(color);
+        if (!image.save(icons + "/" + name + ".png")) {
+            return 41;
+        }
+    }
+    const auto trayColor = [&] { return trayIcon(appdir).pixmap(22, 22).toImage().pixelColor(11, 11); };
+    const auto useScheme = [&](bool dark) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+#endif
+        QPalette palette;
+        palette.setColor(QPalette::Window, dark ? QColor(0x20, 0x20, 0x20) : QColor(0xEF, 0xF0, 0xF1));
+        palette.setColor(QPalette::WindowText, dark ? QColor(0xFC, 0xFC, 0xFC) : QColor(0x23, 0x26, 0x29));
+        QGuiApplication::setPalette(palette);
+    };
+    useScheme(true);
+    if (!darkScheme() || trayColor() != QColor(Qt::white)) {
+        return 42;
+    }
+    useScheme(false);
+    if (darkScheme() || trayColor() != QColor(Qt::black)) {
+        return 43;
+    }
+    for (const char *name : {"positron-drive-tray-light", "positron-drive-tray-dark"}) {
+        QFile::remove(icons + "/" + name + ".png");
+    }
+    if (trayColor() != QColor(Qt::green)) {
+        return 44;
+    }
     return 0;
 }

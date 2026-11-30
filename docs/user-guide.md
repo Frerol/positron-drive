@@ -66,7 +66,7 @@ The window re-reads the real state every 3 seconds, so it also reflects changes 
 
 ## 5. System tray
 
-When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Positron Drive icon in the tray.
+When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Positron Drive icon in the tray. The tray icon is monochrome, like the other tray icons of KDE's Breeze theme: dark on a light colour scheme, light on a dark one. It follows the system colour scheme and changes when you switch it.
 
 - **Left-click** the icon to open the settings window.
 - **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder**, **About** and **Quit tray**.

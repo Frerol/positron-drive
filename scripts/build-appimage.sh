@@ -68,10 +68,14 @@ install -m 0644 "$project/app/positron-drive.service" "$app/usr/share/"
 install -m 0644 "$project/app/positron-drive.desktop" "$project/docs/appimage-guide.md" "$app/"
 icons="$app/usr/share/icons/hicolor"
 install -D -m 0644 "$project/app/positron-drive.svg" "$icons/scalable/apps/positron-drive.svg"
+# The colour app icon, and the monochrome tray icons for light and dark colour
+# schemes. appIcon() in app/tray.cpp loads the same sizes.
 for size in 16 22 24 32 48 64 128 256; do
     mkdir -p "$icons/${size}x${size}/apps"
-    rsvg-convert -w "$size" -h "$size" -o "$icons/${size}x${size}/apps/positron-drive.png" \
-        "$project/app/positron-drive.svg"
+    for name in positron-drive positron-drive-tray-light positron-drive-tray-dark; do
+        rsvg-convert -w "$size" -h "$size" -o "$icons/${size}x${size}/apps/$name.png" \
+            "$project/app/$name.svg"
+    done
 done
 install -m 0644 "$icons/256x256/apps/positron-drive.png" "$app/positron-drive.png"
 install -m 0644 "$project/LICENSE" "$app/usr/share/licenses/rclone.txt"

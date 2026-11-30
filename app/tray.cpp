@@ -14,6 +14,8 @@
 #include <QLabel>
 #include <QLocale>
 #include <QLockFile>
+#include <QPalette>
+#include <QStyleHints>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -34,20 +36,44 @@
 
 // Loads every rendered size of the app icon so the tray and window decorations
 // get a sharp pixmap instead of a scaled-down 256 px image.
-QIcon appIcon(const QString &appdir)
+// Loads an icon rendered at build time. "positron-drive" is the colour app
+// icon; "positron-drive-tray-light" and "-dark" are the monochrome tray icons.
+QIcon appIcon(const QString &appdir, const QString &name = "positron-drive")
 {
     QIcon icon;
     const QString themeDir = appdir + "/usr/share/icons/hicolor";
     for (const int size : {16, 22, 24, 32, 48, 64, 128, 256}) {
-        const QString file = QString("%1/%2x%2/apps/positron-drive.png").arg(themeDir).arg(size);
+        const QString file = QString("%1/%2x%2/apps/%3.png").arg(themeDir).arg(size).arg(name);
         if (QFileInfo::exists(file)) {
             icon.addFile(file, QSize(size, size));
         }
     }
-    if (icon.isNull()) {
+    if (icon.isNull() && name == "positron-drive") {
         icon.addFile(appdir + "/positron-drive.png");
     }
     return icon;
+}
+
+// Whether the desktop uses a dark colour scheme, so the tray shows the light
+// monochrome icon. Falls back to the palette when Qt cannot tell.
+bool darkScheme()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
+    if (scheme != Qt::ColorScheme::Unknown) {
+        return scheme == Qt::ColorScheme::Dark;
+    }
+#endif
+    const QPalette palette = QGuiApplication::palette();
+    return palette.color(QPalette::WindowText).lightness() > palette.color(QPalette::Window).lightness();
+}
+
+// The monochrome tray icon for the current colour scheme, or the colour icon
+// when the tray icons are missing.
+QIcon trayIcon(const QString &appdir)
+{
+    const QIcon icon = appIcon(appdir, darkScheme() ? "positron-drive-tray-dark" : "positron-drive-tray-light");
+    return icon.isNull() ? appIcon(appdir) : icon;
 }
 
 class Toggle final : public QCheckBox
@@ -699,7 +725,8 @@ int main(int argc, char **argv)
 
     app.setQuitOnLastWindowClosed(false);
     QMenu menu;
-    QSystemTrayIcon tray(icon);
+    QIcon trayBase = trayIcon(arguments.at(1));
+    QSystemTrayIcon tray(trayBase);
     QAction *status = menu.addAction(QString{});
     status->setEnabled(false);
     menu.addSeparator();
@@ -714,8 +741,22 @@ int main(int argc, char **argv)
     int mountState = -1; // -1 unknown, 0 unmounted, 1 mounted
     int uploads = 0;
     QString problem = "none";
-    const QIcon offlineIcon = withBadge(icon, QColor(0xF5, 0x9E, 0x0B));
-    const QIcon errorIcon = withBadge(icon, QColor(0xDC, 0x26, 0x26));
+    QIcon offlineIcon = withBadge(trayBase, QColor(0xF5, 0x9E, 0x0B));
+    QIcon errorIcon = withBadge(trayBase, QColor(0xDC, 0x26, 0x26));
+    const auto showTrayIcon = [&] {
+        tray.setIcon(problem == "offline" ? offlineIcon : problem == "none" ? trayBase : errorIcon);
+    };
+    // Follow the colour scheme when the user switches it, for example from
+    // Breeze to Breeze Dark (Qt 6.5 and later; older Qt picks it at start).
+    [[maybe_unused]] const auto reloadTrayIcon = [&] {
+        trayBase = trayIcon(arguments.at(1));
+        offlineIcon = withBadge(trayBase, QColor(0xF5, 0x9E, 0x0B));
+        errorIcon = withBadge(trayBase, QColor(0xDC, 0x26, 0x26));
+        showTrayIcon();
+    };
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &app, reloadTrayIcon);
+#endif
     const auto retranslate = [&] {
         if (problem == "offline" || problem == "signin" || problem == "failed") {
             status->setText(problem == "offline" ? ui("Drive status: no connection")
@@ -762,10 +803,11 @@ int main(int argc, char **argv)
     window.onStatus = [&](bool mounted, int pending, const QString &current) {
         mountState = mounted ? 1 : 0;
         uploads = pending;
-        if (current != problem) {
-            tray.setIcon(current == "offline" ? offlineIcon : current == "none" ? icon : errorIcon);
-        }
+        const bool changed = current != problem;
         problem = current;
+        if (changed) {
+            showTrayIcon();
+        }
         open->setEnabled(mounted);
         retranslate();
     };

@@ -45,7 +45,7 @@ Design principles:
 | Patched rclone | rclone v1.76.0 + `patches/*.patch` | `bin/rclone-protondrive` | FUSE mount, VFS cache, uploads, `vfs/evict-file`, `vfs/pin-file`, offline use and pin refresh |
 | Official Proton Drive CLI | Proton, 0.9.0 binary | `bin/proton-drive` | Browser sign-in, session stored in the Secret Service keyring |
 | Community wrapper | `danslabs/protondrive-for-linux`, pinned commit | `bin/protondrive` | Turns the Proton CLI session into an rclone remote |
-| Icon | `app/positron-drive.svg` | `usr/share/icons/hicolor/*/apps/` and `positron-drive.png` in the AppImage | App, window and tray icon |
+| Icon | `app/positron-drive.svg`; tray: `app/positron-drive-tray-light.svg` and `-dark.svg` | `usr/share/icons/hicolor/*/apps/` and `positron-drive.png` in the AppImage | Colour icon for the app, window and notifications; the tray shows the monochrome icon that matches the colour scheme (`darkScheme()`: Qt's colour scheme, else the palette) and switches when the scheme changes |
 | Desktop entry | `app/positron-drive.desktop` | AppImage root | Metadata for AppImage integrators |
 | Dolphin integration | `app/dolphin/`, `scripts/install-dolphin.sh` | `~/.local/share/positron-drive-dolphin/`, `~/.local/bin/` | Cache badges and pin actions. Not part of the AppImage. See [Dolphin integration](dolphin-integration.md) |
 

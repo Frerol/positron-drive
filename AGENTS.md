@@ -45,7 +45,7 @@ integration** shows cache badges and pin actions. The project is independent and
 | `app/positron-drive-control` | **The controller.** Every action (`status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `cache`, `set-cache-limit`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/migration.sh`, `tests/cache-limit.sh` |
 | `app/tray.cpp` | Qt 6 settings window (`Settings`, `Toggle`), tray icon, `appIcon()` | `tests/settings-toggle.cpp` |
 | `app/positron-drive.service` | systemd user unit (runs `control serve`) | manual checklist |
-| `app/positron-drive.svg` | **Only source of the icon.** PNGs are rendered at build time, never committed | visual check |
+| `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
 | `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, Python pin helper, badge SVGs | `tests/pin-cache.sh` (rclone side), manual |
 | `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/...` |

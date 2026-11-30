@@ -30,7 +30,7 @@ What the script does, in order:
 2. Fetches the wrapper at the pinned commit and builds `protondrive`.
 3. Downloads the official Proton CLI and its license and verifies their digests.
 4. Copies `AppRun`, the controller, the unit, the desktop file and the short guide.
-5. Renders `app/positron-drive.svg` into `usr/share/icons/hicolor/{16,22,24,32,48,64,128,256}x…/apps/positron-drive.png`, installs the SVG as `scalable`, and copies the 256 px PNG to the AppDir root, where appimagetool expects the icon named in the desktop file.
+5. Renders `app/positron-drive.svg`, `app/positron-drive-tray-light.svg` and `app/positron-drive-tray-dark.svg` into `usr/share/icons/hicolor/{16,22,24,32,48,64,128,256}x…/apps/NAME.png`, installs the SVG as `scalable`, and copies the 256 px PNG to the AppDir root, where appimagetool expects the icon named in the desktop file.
 6. Copies licenses and corresponding sources (`usr/share/licenses`, `usr/share/source`: tray source, patches, wrapper source archive).
 7. Compiles the tray against the host's Qt 6, validates the desktop file and syntax-checks the shell scripts.
 8. Downloads appimagetool and the runtime, verifies them, builds the AppImage and writes its SHA-256.
@@ -39,7 +39,7 @@ The tray binary is dynamically linked to the build host's Qt 6. On hosts without
 
 ## The app icon
 
-`app/positron-drive.svg` is the only source of the icon, original artwork: the spiral track a positron leaves in a cloud chamber, ending in the particle with a "+" for its charge, on a green rounded square (`#2FB679`→`#11704A` background, `#CDEFDD` track, `#FFFFFF` particle). The palette stays clear of Proton's purple identity, and the design borrows nothing from Proton or rclone. PNGs are generated at build time and are not committed. To change the icon, edit the SVG, preview it with `rsvg-convert -w 22 app/positron-drive.svg -o /tmp/icon.png` at tray size and at 256 px, and rebuild. The tray loads every size from the AppDir (see `appIcon()` in `app/tray.cpp`), so keep the size list in the build script and in `appIcon()` the same.
+`app/positron-drive.svg` is the only source of the icon, original artwork: the spiral track a positron leaves in a cloud chamber, ending in the particle with a "+" for its charge, on a green rounded square (`#2FB679`→`#11704A` background, `#CDEFDD` track, `#FFFFFF` particle). The palette stays clear of Proton's purple identity, and the design borrows nothing from Proton or rclone. The tray uses monochrome versions in the style of KDE's Breeze tray icons, drawn on the 22 px grid: `app/positron-drive-tray-light.svg` (glyph `#232629`, for light colour schemes) and `app/positron-drive-tray-dark.svg` (glyph `#fcfcfc`, for dark ones). Change the three together. PNGs are generated at build time and are not committed. To change the icon, edit the SVG, preview it with `rsvg-convert -w 22 app/positron-drive.svg -o /tmp/icon.png` at tray size and at 256 px, and rebuild. The tray loads every size from the AppDir (see `appIcon()` in `app/tray.cpp`), so keep the size list in the build script and in `appIcon()` the same.
 
 ## Updating a pinned input
 
