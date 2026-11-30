@@ -9,6 +9,8 @@ control="$root/bin/positron-drive-control"
 mount="$HOME/ProtonDrive"
 
 if [[ ${1:-} == --versions ]]; then
+    version=$("$appdir/usr/bin/positron-drive-control" version)
+    printf 'Positron Drive %s\n' "$version"
     "$appdir/usr/bin/rclone-protondrive" version
     "$appdir/usr/bin/proton-drive" --version
     "$appdir/usr/bin/protondrive" --help
@@ -236,7 +238,8 @@ while :; do
             run_task release "$file"
             ;;
         about)
-            message "Positron Drive
+            version=$("$appdir/usr/bin/positron-drive-control" version)
+            message "Positron Drive $version
 
 $(t 'Mounts Proton Drive as a folder and lets you free or keep its cache one file at a time.' \
     'Monta o Proton Drive como uma pasta e permite liberar ou manter o cache um arquivo por vez.')

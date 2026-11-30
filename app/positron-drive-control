@@ -134,6 +134,9 @@ wrapper() {
 }
 
 case "${1:-}" in
+    version)
+        printf '%s\n' "$version"
+        ;;
     status)
         mounted=unmounted
         automatic=disabled
@@ -386,7 +389,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf 'Usage: %s {status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|cache|set-cache-limit off|GIB|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
+        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|cache|set-cache-limit off|GIB|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
         exit 2
         ;;
 esac

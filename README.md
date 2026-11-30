@@ -68,7 +68,7 @@ See [Building and releasing](docs/build.md) for pinned dependencies, the build c
 
 ## Support
 
-Positron Drive is free and maintained in spare time. If it is useful to you, you can support it on [Ko-fi](https://ko-fi.com/P2S82BD7LL). The app links there from **About** in the settings window and the tray menu.
+Positron Drive is free and maintained in spare time. If it is useful to you, you can support it on [Ko-fi](https://ko-fi.com/P2S82BD7LL). The app shows its version and links there from **About** in the settings window and the tray menu.
 
 ## Licensing and publication
 

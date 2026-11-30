@@ -1,3 +1,9 @@
+#ifdef POSITRON_DRIVE_VERSION
+constexpr auto expectedAboutVersion = POSITRON_DRIVE_VERSION;
+#else
+constexpr auto expectedAboutVersion = "dev";
+#endif
+
 #define main positron_drive_application_main
 #include "../app/tray.cpp"
 #undef main
@@ -300,7 +306,7 @@ esac
         return 16;
     }
 
-    // About opens a box with the notices and the Ko-fi link, in the interface language.
+    // About shows the version, notices and Ko-fi link in the interface language.
     auto *portugueseAbout = portuguese.findChild<QPushButton *>("about");
     if (!portugueseAbout || portugueseAbout->text() != "Sobre") {
         return 27;
@@ -318,6 +324,12 @@ esac
     if (aboutTitle != "Sobre o Positron Drive" || !aboutText.contains("https://ko-fi.com/P2S82BD7LL")
         || !aboutText.contains("sem suporte oficial do Proton") || !aboutText.contains("Posit PBC")) {
         return 28;
+    }
+    const QString aboutHeading = QString("<h3>Positron Drive %1</h3>").arg(expectedAboutVersion);
+    if (!aboutText.startsWith(aboutHeading)) {
+        qCritical().noquote() << "Expected About to start with" << aboutHeading
+                              << "but got" << aboutText.section("</h3>", 0, 0) + "</h3>";
+        return 45;
     }
 
     // The tray shows the monochrome icon for the colour scheme: the light glyph

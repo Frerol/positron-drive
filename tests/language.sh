@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Interface language rules of the controller: saved choice, system locale fallback,
-# set-language, and translated messages.
+# set-language, and translated messages. Also checks the app version.
 set -euo pipefail
 
 root=$(mktemp -d)
@@ -20,6 +20,14 @@ expect() { # expect VALUE COMMAND...
         exit 1
     fi
 }
+
+version=$(sed -n 's/^version=//p' "$control")
+expect "$version" env LANG=C "$control" version
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'Expected a version in MAJOR.MINOR.PATCH format, got "%s".\n' "$version" >&2
+    exit 1
+fi
+printf '%s\n' 'Controller version matches the version assignment and uses MAJOR.MINOR.PATCH.'
 
 expect en env LANG=C "$control" language
 expect pt_BR env LANG=pt_BR.UTF-8 "$control" language

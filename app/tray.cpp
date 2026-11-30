@@ -34,6 +34,10 @@
 #include <algorithm>
 #include <functional>
 
+#ifndef POSITRON_DRIVE_VERSION
+#define POSITRON_DRIVE_VERSION "dev"
+#endif
+
 // Loads every rendered size of the app icon so the tray and window decorations
 // get a sharp pixmap instead of a scaled-down 256 px image.
 // Loads an icon rendered at build time. "positron-drive" is the colour app
@@ -292,7 +296,7 @@ void showAbout(QWidget *parent, const QIcon &icon)
     about.setWindowTitle(ui("About Positron Drive"));
     about.setIconPixmap(icon.pixmap(64, 64));
     about.setTextFormat(Qt::RichText);
-    about.setText(QString("<h3>Positron Drive</h3><p>%1</p><p>%2</p><p>%3</p><p>%4<br><a href=\"%5\">%5</a></p>")
+    about.setText(QString("<h3>Positron Drive " POSITRON_DRIVE_VERSION "</h3><p>%1</p><p>%2</p><p>%3</p><p>%4<br><a href=\"%5\">%5</a></p>")
                       .arg(ui("Mounts Proton Drive as a folder and lets you free or keep its cache one file at a time."),
                            ui("This is a third-party application not officially supported by Proton. "
                               "Positron Drive is an independent project. It is not affiliated with, endorsed by "
