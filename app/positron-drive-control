@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 # The app's release, without the leading "v". Bump it with every release.
-version=0.3.0
+version=0.4.0
 root="$HOME/.local/share/positron-drive"
 bin="$root/bin"
 mount="$HOME/ProtonDrive"
