@@ -154,6 +154,8 @@ QString ui(const char *english)
         {"Mount Proton Drive", "Montar o Proton Drive"},
         {"Mount at login", "Montar ao iniciar a sessão"},
         {"Sign in and configure", "Entrar e configurar"},
+        {"This is a third-party application not officially supported by Proton.",
+         "Este é um aplicativo de terceiros, sem suporte oficial do Proton."},
         {"Open mounted folder", "Abrir pasta montada"},
         {"Free cached space", "Liberar espaço do cache"},
         {"Language", "Idioma"},
@@ -315,6 +317,16 @@ public:
         layout->addWidget(&problemStatus);
         layout->addSpacing(4);
         layout->addWidget(&login);
+        thirdParty.setObjectName("thirdParty");
+        thirdParty.setWordWrap(true);
+        QFont noticeFont = thirdParty.font();
+        if (noticeFont.pointSizeF() > 0) {
+            noticeFont.setPointSizeF(noticeFont.pointSizeF() * 0.9);
+        } else {
+            noticeFont.setPixelSize(std::max(1, qRound(noticeFont.pixelSize() * 0.9)));
+        }
+        thirdParty.setFont(noticeFont);
+        layout->addWidget(&thirdParty);
         layout->addWidget(&open);
         layout->addWidget(&release);
         layout->addSpacing(4);
@@ -514,6 +526,7 @@ private:
         mounted.setText(ui("Mount Proton Drive"));
         automatic.setText(ui("Mount at login"));
         login.setText(ui("Sign in and configure"));
+        thirdParty.setText(ui("This is a third-party application not officially supported by Proton."));
         open.setText(ui("Open mounted folder"));
         release.setText(ui("Free cached space"));
         languageLabel.setText(ui("Language"));
@@ -565,6 +578,7 @@ private:
     Toggle mounted{QString{}};
     Toggle automatic{QString{}};
     QPushButton login;
+    QLabel thirdParty;
     QPushButton open;
     QPushButton release;
     QPushButton about;

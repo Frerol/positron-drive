@@ -6,6 +6,8 @@ Positron Drive was called *Proton Drive Suite* up to v0.3.0. Quit the old versio
 
 Run `chmod +x PositronDrive-linux-x86_64.AppImage` and launch it as your desktop user. The graphical window uses Qt 6 Widgets. KDialog or Zenity provides a fallback menu. The host also needs a systemd user session, FUSE with `fusermount3`, `secret-tool`, a desktop keyring with a Secret Service provider, and a browser. The official CLI uses the host's glibc.
 
+This is a third-party application not officially supported by Proton.
+
 1. Choose **Sign in and configure** and finish signing in on Proton's website.
 2. Turn on **Mount Proton Drive**. Files appear at `~/ProtonDrive`.
 3. Optionally turn on **Mount at login**. Use the same switch to turn it off later.

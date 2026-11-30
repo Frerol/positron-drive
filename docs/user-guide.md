@@ -40,6 +40,8 @@ Other command-line options:
 
 ## 3. First sign-in
 
+This is a third-party application not officially supported by Proton.
+
 1. Make sure the drive is **not** mounted (sign-in is disabled while it is).
 2. Choose **Sign in and configure**. Your browser opens Proton's sign-in page through the official Proton Drive CLI.
 3. Finish signing in, including two-factor authentication if you use it.

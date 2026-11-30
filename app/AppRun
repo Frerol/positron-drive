@@ -120,6 +120,8 @@ choose() {
         auto_action=auto-off
         auto_state=$on
     fi
+    question+=$'\n\n'$(t 'This is a third-party application not officially supported by Proton.' \
+        'Este é um aplicativo de terceiros, sem suporte oficial do Proton.')
     menu "$question" \
         "$mount_action" "$(t 'Mount Proton Drive' 'Montar o Proton Drive') ($mount_state)" \
         "$auto_action" "$(t 'Mount at login' 'Montar ao iniciar a sessão') ($auto_state)" \
