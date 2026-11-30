@@ -176,7 +176,7 @@ Every user-visible string exists in English and Brazilian Portuguese. There is n
 
 **Resolution rule** (implemented identically in `language::effective()` in `tray.cpp`, `ui_language` in the controller, `portuguese()` in `offline-actions.cpp` and `portuguese()` in `positron-drive-pin`):
 
-1. If `${XDG_CONFIG_HOME:-~/.config}/positron-drive/language` starts with a line `en` or `pt_BR`, use it. A relative `XDG_CONFIG_HOME` is ignored.
+1. If `${XDG_CONFIG_HOME:-~/.config}/positron-drive/language` has `en` or `pt_BR` on its first line after trimming spaces and tabs from both ends, use it. A relative `XDG_CONFIG_HOME` is ignored.
 2. Otherwise take the first non-empty of `LANGUAGE` (its first entry), `LC_ALL`, `LC_MESSAGES`, `LANG`. If it starts with `pt`, use `pt_BR`.
 3. Otherwise use `en`.
 

@@ -95,9 +95,7 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 ### 9. One check for the interface language rule
 
-**Why:** the rule that picks the interface language is implemented four times (tray, controller, Dolphin plugin, Dolphin helper), and only two are tested.
-
-**Plan:** one test that runs all four against the same table of settings and locale variables, or let the Dolphin parts ask the controller. **Effort:** small.
+**Done.** `tests/language-rule.sh` runs the same saved-choice and locale cases against the tray, controller, Dolphin actions plugin and pin helper.
 
 ### 10. A "kept" badge in Dolphin
 

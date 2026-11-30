@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSignalBlocker>
@@ -123,7 +124,7 @@ namespace language {
 QString settingPath()
 {
     QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
-    if (!QDir::isAbsolutePath(config)) {
+    if (!config.startsWith('/')) {
         config = QDir::homePath() + "/.config";
     }
     return config + "/positron-drive/language";
@@ -136,14 +137,18 @@ QString saved()
     if (!file.open(QIODevice::ReadOnly)) {
         return "system";
     }
-    const QString choice = QString::fromUtf8(file.readLine()).trimmed();
-    return choice == "en" || choice == "pt_BR" ? choice : QString("system");
+    static const QRegularExpression choicePattern(R"(\A[ \t]*(en|pt_BR)[ \t]*\n?\z)");
+    const QString choice = choicePattern.match(QString::fromLatin1(file.readLine())).captured(1);
+    return choice.isEmpty() ? QString("system") : choice;
 }
 
 QString fromEnvironment()
 {
     for (const char *name : {"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"}) {
-        const QString value = qEnvironmentVariable(name).section(':', 0, 0);
+        QString value = qEnvironmentVariable(name);
+        if (qstrcmp(name, "LANGUAGE") == 0) {
+            value = value.section(':', 0, 0);
+        }
         if (!value.isEmpty()) {
             return value.startsWith("pt") ? "pt_BR" : "en";
         }
