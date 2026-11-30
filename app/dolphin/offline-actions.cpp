@@ -18,7 +18,7 @@ bool portuguese()
     if (!QDir::isAbsolutePath(config)) {
         config = QDir::homePath() + "/.config";
     }
-    QFile file(config + "/protondrive-suite/language");
+    QFile file(config + "/positron-drive/language");
     if (file.open(QIODevice::ReadOnly)) {
         const QByteArray choice = file.readLine().trimmed();
         if (choice == "en" || choice == "pt_BR") {
@@ -35,26 +35,26 @@ bool portuguese()
 }
 }
 
-// Whether rclone's pin list (vfsPins/protondrive-suite.json, written by
+// Whether rclone's pin list (vfsPins/positron-drive.json, written by
 // patches/vfs-pin-file.patch) protects this path, relative to the mount.
 bool pinned(const QString &relative)
 {
-    const QString override = qEnvironmentVariable("PROTONDRIVE_SUITE_CACHE_DIR");
+    const QString override = qEnvironmentVariable("POSITRON_DRIVE_CACHE_DIR");
     const QString cache = override.isEmpty()
-        ? QDir::homePath() + "/.local/share/protondrive-suite/cache" : override;
-    QFile file(cache + "/vfsPins/protondrive-suite.json");
+        ? QDir::homePath() + "/.local/share/positron-drive/cache" : override;
+    QFile file(cache + "/vfsPins/positron-drive.json");
     if (!file.open(QIODevice::ReadOnly)) {
         return false;
     }
     return QJsonDocument::fromJson(file.readAll()).object().value(relative).toBool();
 }
 
-class ProtonDriveActions : public KAbstractFileItemActionPlugin
+class PositronDriveActions : public KAbstractFileItemActionPlugin
 {
     Q_OBJECT
 
 public:
-    explicit ProtonDriveActions(QObject *parent, const QVariantList &)
+    explicit PositronDriveActions(QObject *parent, const QVariantList &)
         : KAbstractFileItemActionPlugin(parent) {}
 
     QList<QAction *> actions(const KFileItemListProperties &items, QWidget *parent) override
@@ -75,12 +75,12 @@ public:
         action->setCheckable(true);
         action->setChecked(pinned(path.mid(mount.size())));
         connect(action, &QAction::triggered, action, [path](bool keep) {
-            QProcess::startDetached(QDir::homePath() + "/.local/bin/protondrive-dolphin-pin",
+            QProcess::startDetached(QDir::homePath() + "/.local/bin/positron-drive-pin",
                                     {keep ? "pin" : "unpin", path});
         });
         return {action};
     }
 };
 
-K_PLUGIN_CLASS_WITH_JSON(ProtonDriveActions, "offline-actions.json")
+K_PLUGIN_CLASS_WITH_JSON(PositronDriveActions, "offline-actions.json")
 #include "offline-actions.moc"

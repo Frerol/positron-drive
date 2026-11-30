@@ -4,24 +4,24 @@
 
 ```text
                      ┌──────────────── AppImage (read-only, mounted while it runs) ───────────────┐
- user launches  ───▶ │ AppRun ──installs──▶ ~/.local/share/protondrive-suite/bin/* + user unit      │
+ user launches  ───▶ │ AppRun ──installs──▶ ~/.local/share/positron-drive/bin/* + user unit      │
                      │   │                                                                          │
-                     │   ├─▶ protondrive-suite-tray (Qt 6)  ── settings window + tray icon          │
+                     │   ├─▶ positron-drive-tray (Qt 6)  ── settings window + tray icon          │
                      │   └─▶ KDialog/Zenity menu (fallback when the tray binary fails)              │
                      └───────────────┬──────────────────────────────────────────────────────────────┘
                                      │ every action
                                      ▼
-              protondrive-suite-control {status|login|mount|unmount|auto-on|auto-off|release}
+              positron-drive-control {status|login|mount|unmount|auto-on|auto-off|release}
                  │            │                         │                               │
           proton-drive   protondrive wrapper     systemctl --user           rclone-protondrive rc
           auth login     configure → rclone.conf  start/stop/enable          (Unix socket)
                                                        │                               │
                                                        ▼                               │
-                              protondrive-suite.service ─ ExecStart: control serve     │
+                              positron-drive.service ─ ExecStart: control serve     │
                                                        │                               │
                                                        ▼                               ▼
-                           rclone-protondrive mount protondrive-suite: ~/ProtonDrive  ◀┘
-                             --vfs-cache-mode full --rc (unix://$XDG_RUNTIME_DIR/protondrive-suite/rc.sock)
+                           rclone-protondrive mount positron-drive: ~/ProtonDrive  ◀┘
+                             --vfs-cache-mode full --rc (unix://$XDG_RUNTIME_DIR/positron-drive/rc.sock)
                                                        │
                                      Dolphin plugins ──┘ (read cache files, call vfs/pin-file)
 ```
@@ -31,7 +31,7 @@ Design principles:
 - **One controller.** Every interface (Qt window, tray, KDialog/Zenity menu, tests) calls the Bash controller. No UI talks to rclone or systemd directly, except the Dolphin pin helper (which calls the rc socket).
 - **The mount outlives the UI.** systemd owns the rclone process. The executables it needs are copied out of the AppImage so the unit keeps working after the AppImage exits or is replaced.
 - **State is read, not remembered.** The UI never stores whether the drive is mounted. It asks `control status` every 3 seconds, so external changes are reflected.
-- **Never take over a foreign mount.** The suite only touches a mount whose source is `protondrive-suite:`.
+- **Never take over a foreign mount.** The app only touches a mount whose source is `positron-drive:`.
 - **Small, inspectable patches.** The rclone changes are three focused patches applied to a pinned upstream release.
 
 ## 2. Components
@@ -39,42 +39,42 @@ Design principles:
 | Component | Source | Installed as | Role |
 | --- | --- | --- | --- |
 | `AppRun` | `app/AppRun` | AppImage entry point | Installs components, reloads systemd, runs the tray, falls back to a KDialog/Zenity menu |
-| Controller | `app/protondrive-suite-control` | `~/.local/share/protondrive-suite/bin/protondrive-suite-control` | All actions and the language setting; also the service's `ExecStart` |
-| Tray and settings | `app/tray.cpp` | `usr/bin/protondrive-suite-tray` inside the AppImage | Qt 6 settings window and `QSystemTrayIcon` |
-| User unit | `app/protondrive-suite.service` | `$XDG_CONFIG_HOME/systemd/user/protondrive-suite.service` | Runs and restarts the mount |
+| Controller | `app/positron-drive-control` | `~/.local/share/positron-drive/bin/positron-drive-control` | All actions and the language setting; also the service's `ExecStart` |
+| Tray and settings | `app/tray.cpp` | `usr/bin/positron-drive-tray` inside the AppImage | Qt 6 settings window and `QSystemTrayIcon` |
+| User unit | `app/positron-drive.service` | `$XDG_CONFIG_HOME/systemd/user/positron-drive.service` | Runs and restarts the mount |
 | Patched rclone | rclone v1.76.0 + `patches/*.patch` | `bin/rclone-protondrive` | FUSE mount, VFS cache, uploads, `vfs/evict-file`, `vfs/pin-file`, offline use and pin refresh |
 | Official Proton Drive CLI | Proton, 0.9.0 binary | `bin/proton-drive` | Browser sign-in, session stored in the Secret Service keyring |
 | Community wrapper | `danslabs/protondrive-for-linux`, pinned commit | `bin/protondrive` | Turns the Proton CLI session into an rclone remote |
-| Icon | `app/protondrive-suite.svg` | `usr/share/icons/hicolor/*/apps/` and `protondrive-suite.png` in the AppImage | App, window and tray icon |
-| Desktop entry | `app/protondrive-suite.desktop` | AppImage root | Metadata for AppImage integrators |
-| Dolphin integration | `app/dolphin/`, `scripts/install-dolphin.sh` | `~/.local/share/protondrive-dolphin/`, `~/.local/bin/` | Cache badges and pin actions. Not part of the AppImage. See [Dolphin integration](dolphin-integration.md) |
+| Icon | `app/positron-drive.svg` | `usr/share/icons/hicolor/*/apps/` and `positron-drive.png` in the AppImage | App, window and tray icon |
+| Desktop entry | `app/positron-drive.desktop` | AppImage root | Metadata for AppImage integrators |
+| Dolphin integration | `app/dolphin/`, `scripts/install-dolphin.sh` | `~/.local/share/positron-drive-dolphin/`, `~/.local/bin/` | Cache badges and pin actions. Not part of the AppImage. See [Dolphin integration](dolphin-integration.md) |
 
 ## 3. Files and paths
 
 | Path | Contents | Created by |
 | --- | --- | --- |
 | `~/ProtonDrive` | Mount point | `control serve` |
-| `~/.local/share/protondrive-suite/bin/` | Controller, `rclone-protondrive`, `proton-drive`, `protondrive` | `AppRun` (only changed files are replaced, atomically) |
-| `~/.local/share/protondrive-suite/rclone.conf` | rclone config with the `protondrive-suite` remote. **Contains session credentials** | Wrapper during `login` |
-| `~/.local/share/protondrive-suite/cache/vfs/protondrive-suite/…` | Cached file data, mirroring the drive's paths | rclone |
-| `~/.local/share/protondrive-suite/cache/vfsMeta/protondrive-suite/…` | Per-file JSON metadata (size, cached ranges `Rs`, dirty flag) | rclone |
-| `~/.local/share/protondrive-suite/cache/vfsPins/protondrive-suite.json` | JSON object of pinned paths (relative to the mount) | Pin patch |
-| `$XDG_CONFIG_HOME/systemd/user/protondrive-suite.service` | User unit | `AppRun` |
-| `$XDG_RUNTIME_DIR/protondrive-suite/` (mode 0700) | `rc.sock`, the rclone remote-control socket | systemd `RuntimeDirectory=` |
-| `$XDG_RUNTIME_DIR/protondrive-suite-tray.lock` | Single-instance lock of the tray | Tray |
-| `$XDG_CONFIG_HOME/protondrive-suite/language` | Interface language choice: `en` or `pt_BR`. Absent means "system default" | Settings window or `control set-language` |
+| `~/.local/share/positron-drive/bin/` | Controller, `rclone-protondrive`, `proton-drive`, `protondrive` | `AppRun` (only changed files are replaced, atomically) |
+| `~/.local/share/positron-drive/rclone.conf` | rclone config with the `positron-drive` remote. **Contains session credentials** | Wrapper during `login` |
+| `~/.local/share/positron-drive/cache/vfs/positron-drive/…` | Cached file data, mirroring the drive's paths | rclone |
+| `~/.local/share/positron-drive/cache/vfsMeta/positron-drive/…` | Per-file JSON metadata (size, cached ranges `Rs`, dirty flag) | rclone |
+| `~/.local/share/positron-drive/cache/vfsPins/positron-drive.json` | JSON object of pinned paths (relative to the mount) | Pin patch |
+| `$XDG_CONFIG_HOME/systemd/user/positron-drive.service` | User unit | `AppRun` |
+| `$XDG_RUNTIME_DIR/positron-drive/` (mode 0700) | `rc.sock`, the rclone remote-control socket | systemd `RuntimeDirectory=` |
+| `$XDG_RUNTIME_DIR/positron-drive-tray.lock` | Single-instance lock of the tray | Tray |
+| `$XDG_CONFIG_HOME/positron-drive/language` | Interface language choice: `en` or `pt_BR`. Absent means "system default" | Settings window or `control set-language` |
 
-`AppRun` and the controller run with `umask 077`, so everything they create is private to the user. The controller exports `RCLONE_CONFIG` and `RCLONE_CACHE_DIR`, so the suite never reads or writes your personal `~/.config/rclone/rclone.conf` or default cache.
+`AppRun` and the controller run with `umask 077`, so everything they create is private to the user. The controller exports `RCLONE_CONFIG` and `RCLONE_CACHE_DIR`, so the app never reads or writes your personal `~/.config/rclone/rclone.conf` or default cache.
 
 ## 4. Controller reference
 
-`protondrive-suite-control COMMAND [ARGS]`. Messages for people go to stderr, results to stdout.
+`positron-drive-control COMMAND [ARGS]`. Messages for people go to stderr, results to stdout.
 
 | Command | Does | Output and exit status |
 | --- | --- | --- |
-| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `protondrive-suite:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled UPLOADS PROBLEM`. `UPLOADS` is the number of files uploading or waiting to be uploaded (from rclone's `vfs/stats`: `uploadsInProgress + uploadsQueued`; 0 when unmounted or unknown). `PROBLEM` is `none`, `offline`, `signin` or `failed` (see [Service problems](#service-problems)). Always 0 |
+| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `positron-drive:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled UPLOADS PROBLEM`. `UPLOADS` is the number of files uploading or waiting to be uploaded (from rclone's `vfs/stats`: `uploadsInProgress + uploadsQueued`; 0 when unmounted or unknown). `PROBLEM` is `none`, `offline`, `signin` or `failed` (see [Service problems](#service-problems)). Always 0 |
 | `login` | Refuses if the unit is active (mounted) or `secret-tool` is missing. If the unit keeps failing (`activating` or `failed`), stops it and resets its failed state first. Runs `proton-drive auth login`, then `protondrive --backend rclone configure --from-proton-cli-session`, then starts the unit again if it had been stopped for this | 0 on success, non-zero otherwise |
-| `serve` | Used by the unit. Requires `fusermount3`. Detaches a stale mount of this app (source `protondrive-suite:` and `stat` says *Transport endpoint is not connected*), refuses any other existing mount, creates `~/ProtonDrive`, then `exec`s `rclone-protondrive mount protondrive-suite: ~/ProtonDrive --vfs-cache-mode full --rc --rc-no-auth --rc-addr unix://…/rc.sock` | Runs until stopped. 1 if the folder is used by another mount |
+| `serve` | Used by the unit. Requires `fusermount3`. Detaches a stale mount of this app (source `positron-drive:` and `stat` says *Transport endpoint is not connected*), refuses any other existing mount, creates `~/ProtonDrive`, then `exec`s `rclone-protondrive mount positron-drive: ~/ProtonDrive --vfs-cache-mode full --rc --rc-no-auth --rc-addr unix://…/rc.sock` | Runs until stopped. 1 if the folder is used by another mount |
 | `mount` | Requires the remote. `systemctl --user start` the unit, then polls once a second, up to 20 times, until the mount, the socket and `stat` are all ready | 0 when ready, 1 otherwise |
 | `unmount [--force]` | Without `--force`, refuses while files wait to be uploaded. Otherwise `systemctl --user stop` the unit (rclone gets up to 75 s to finish) | **5** with the pending count on stdout and a message on stderr when refused; otherwise systemctl's status |
 | `auto-on` | Requires the remote. `systemctl --user enable` the unit | systemctl's status |
@@ -82,6 +82,7 @@ Design principles:
 | `release FILE` | `FILE` must be a regular file under `~/ProtonDrive/`. Calls `vfs/evict-file` with its relative path | 0 and *Cached content removed.* or *The file already has no cached content.*; **3** if busy; **4** if pinned; 1 for other errors |
 | `language` | Prints the effective interface language | `en` or `pt_BR`. Always 0 |
 | `set-language system\|en\|pt_BR` | Saves the choice atomically; `system` deletes the file | 0, or **2** for another value |
+| `migrate` | Moves an installation made under the old name, Proton Drive Suite (v0.3.0 and earlier). When `~/.local/share/protondrive-suite` exists: records whether `protondrive-suite.service` was enabled and running (in `migration` inside the data directory, kept across interruptions), stops, disables and resets it, detaches a stale old mount, refuses a live one, and moves the directory to `~/.local/share/positron-drive`. While that record exists: renames the `[protondrive-suite]` section of `rclone.conf` and every `protondrive-suite` and `protondrive-suite.json` entry one level under the cache (`vfs/`, `vfsMeta/`, `vfsPins/`…), moves the language file, removes the old controller and unit file and, once `positron-drive.service` is installed, enables and starts it as the old one was and deletes the record. Each step checks what is left, so a rerun finishes an interrupted migration | 0 when done or nothing to do; 1 with a message when both data directories exist or the old drive is still mounted |
 | anything else | Prints usage | **2** |
 
 The Qt window and the fallback menu map these exit codes to the messages in the [user guide](user-guide.md#8-managing-the-cache). Keep them in sync when you add a code. On exit 5 from `unmount`, both UIs ask *Unmount anyway* / *Keep mounted* and rerun `unmount --force` on the first answer. Messages the controller prints itself (on stderr, and the `release` result on stdout) are in the interface language, so the UIs show `release`'s stdout as is.
@@ -90,25 +91,25 @@ The Qt window and the fallback menu map these exit codes to the messages in the 
 
 ### Launch
 
-1. `AppRun` sets `umask 077`, handles `--versions` and `--install-components`.
+1. `AppRun` sets `umask 077`, handles `--versions` and `--install-components`, and runs the AppImage's own controller with `migrate` (see [the controller reference](#4-controller-reference)). If that fails, it shows the message in a KDialog or Zenity error box and exits.
 2. `install_components` copies the four executables to `bin/` (via a temporary `.name.new` and `mv -T`, so a running copy is never half-written) and installs the unit if it differs.
-3. `systemctl --user daemon-reload`. Failure here ends the app with *A systemd user session is required…*.
-4. Runs `usr/bin/protondrive-suite-tray "$APPDIR"`. Exit 0 ends `AppRun`.
+3. `systemctl --user daemon-reload`. Failure here ends the app with *A systemd user session is required…*. Then `control migrate` again, which restores the old unit's state on the new unit after an upgrade and does nothing otherwise.
+4. Runs `usr/bin/positron-drive-tray "$APPDIR"`. Exit 0 ends `AppRun`.
 5. If the tray exits non-zero (for example the Qt libraries are missing), `AppRun` shows a KDialog or Zenity menu in a loop with the same actions.
 
 ### Tray process (`app/tray.cpp`)
 
-1. Builds the icon from every PNG size in `$APPDIR/usr/share/icons/hicolor/*/apps/` (falls back to `$APPDIR/protondrive-suite.png`) and sets it as the application and window icon. It does not set a desktop file name: launchers such as Gear Lever install the entry under their own name, and a stale match would show the wrong icon.
+1. Builds the icon from every PNG size in `$APPDIR/usr/share/icons/hicolor/*/apps/` (falls back to `$APPDIR/positron-drive.png`) and sets it as the application and window icon. It does not set a desktop file name: launchers such as Gear Lever install the entry under their own name, and a stale match would show the wrong icon.
 2. Creates the settings window. It starts `control status` now and every 3 s.
 3. If no system tray is available, shows the window and exits when it closes.
-4. Otherwise takes `protondrive-suite-tray.lock`. If another tray holds it, exits 0 silently.
+4. Otherwise takes `positron-drive-tray.lock`. If another tray holds it, exits 0 silently.
 5. Shows the tray icon, its menu and the window. Closing the window does not quit (`quitOnLastWindowClosed` is false).
 
 While an action runs, the window kills any running status probe, ignores probe results, disables every control and shows feedback. When the action finishes, it maps the exit code to a message and refreshes. A switch therefore always ends in the real state, even after a failure.
 
 ### Sign-in
 
-`login` → official `proton-drive auth login` opens the browser and stores the session in the keyring → the wrapper reads that session and writes the `protondrive-suite` remote into the suite's `rclone.conf`.
+`login` → official `proton-drive auth login` opens the browser and stores the session in the keyring → the wrapper reads that session and writes the `positron-drive` remote into the app's `rclone.conf`.
 
 ### Mount and unmount
 
@@ -121,7 +122,7 @@ When the drive is not mounted, `status` explains why the unit is not running as 
 | Problem | Rule | Meaning |
 | --- | --- | --- |
 | `offline` | rclone reports *couldn't initialize a new proton drive instance* with a network error (`dial tcp`, `no such host`, `connection refused`, `network is unreachable`, `i/o timeout`, `handshake timeout`, `deadline exceeded`, `name resolution`) | No connection at start; systemd keeps retrying and the drive mounts when it returns |
-| `signin` | The same rclone message with any other cause | The saved session was not accepted (the backend falls back to a password login the suite never configures). Signing in again fixes it |
+| `signin` | The same rclone message with any other cause | The saved session was not accepted (the backend falls back to a password login the app never configures). Signing in again fixes it |
 | `failed` | Anything else | See the journal |
 
 This is a heuristic on rclone's log text for the pinned version; re-check the message when updating rclone. A session that expires while the drive is mounted is not detected: rclone keeps the mount and individual operations fail.
@@ -134,11 +135,11 @@ The tray shows the problem in its menu and tooltip and adds a dot to its icon (a
 
 ### Free cached space
 
-`release FILE` → `rclone rc --unix-socket rc.sock vfs/evict-file fs=protondrive-suite: file=<relative path>` → JSON `{"removed": bool, "busy": bool}` or an error. See [rclone patches](rclone-patches.md#vfsevict-file).
+`release FILE` → `rclone rc --unix-socket rc.sock vfs/evict-file fs=positron-drive: file=<relative path>` → JSON `{"removed": bool, "busy": bool}` or an error. See [rclone patches](rclone-patches.md#vfsevict-file).
 
 ### Pin and unpin
 
-Dolphin switch (state read from `vfsPins/protondrive-suite.json`) → `~/.local/bin/protondrive-dolphin-pin pin|unpin PATH` → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notification. See [Dolphin integration](dolphin-integration.md).
+Dolphin switch (state read from `vfsPins/positron-drive.json`) → `~/.local/bin/positron-drive-pin pin|unpin PATH` → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notification. See [Dolphin integration](dolphin-integration.md).
 
 ## 6. Interface language
 
@@ -152,9 +153,9 @@ Every user-visible string exists in English and Brazilian Portuguese. There is n
 | Dolphin actions plugin and pin helper | `portuguese()` chooses between two literals |
 | Desktop entry | `Comment[pt_BR]` |
 
-**Resolution rule** (implemented identically in `language::effective()` in `tray.cpp`, `ui_language` in the controller, `portuguese()` in `offline-actions.cpp` and `portuguese()` in `protondrive-dolphin-pin`):
+**Resolution rule** (implemented identically in `language::effective()` in `tray.cpp`, `ui_language` in the controller, `portuguese()` in `offline-actions.cpp` and `portuguese()` in `positron-drive-pin`):
 
-1. If `${XDG_CONFIG_HOME:-~/.config}/protondrive-suite/language` starts with a line `en` or `pt_BR`, use it. A relative `XDG_CONFIG_HOME` is ignored.
+1. If `${XDG_CONFIG_HOME:-~/.config}/positron-drive/language` starts with a line `en` or `pt_BR`, use it. A relative `XDG_CONFIG_HOME` is ignored.
 2. Otherwise take the first non-empty of `LANGUAGE` (its first entry), `LC_ALL`, `LC_MESSAGES`, `LANG`. If it starts with `pt`, use `pt_BR`.
 3. Otherwise use `en`.
 
@@ -163,7 +164,7 @@ Each component reads the file whenever it needs the language, so a change applie
 ## 7. Security model
 
 - **Credentials.** The Proton CLI keeps its session in the Secret Service keyring. The wrapper writes rclone credentials into `rclone.conf`, created with mode 0600 by the 077 umask. Anyone who can read your home directory as you can use them.
-- **Remote control.** rclone's rc API runs with `--rc-no-auth`, which would be unsafe on TCP. It listens only on a Unix socket inside `$XDG_RUNTIME_DIR/protondrive-suite/`, which systemd creates with mode 0700. Only your user can connect. Never change it to a TCP address.
+- **Remote control.** rclone's rc API runs with `--rc-no-auth`, which would be unsafe on TCP. It listens only on a Unix socket inside `$XDG_RUNTIME_DIR/positron-drive/`, which systemd creates with mode 0700. Only your user can connect. Never change it to a TCP address.
 - **Cache contents.** The VFS cache stores plain copies of file content. Use disk encryption if that matters for you.
 - **Path checks.** `release` accepts only regular files under `~/ProtonDrive/`. The rclone patches reject paths that are not valid relative paths (`..`, absolute paths, `.`), so the socket cannot touch files outside the cache.
 - **Foreign mounts.** `serve` never unmounts a mount it did not create, and only detaches its own mount when it is already disconnected.

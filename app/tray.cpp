@@ -38,13 +38,13 @@ QIcon appIcon(const QString &appdir)
     QIcon icon;
     const QString themeDir = appdir + "/usr/share/icons/hicolor";
     for (const int size : {16, 22, 24, 32, 48, 64, 128, 256}) {
-        const QString file = QString("%1/%2x%2/apps/protondrive-suite.png").arg(themeDir).arg(size);
+        const QString file = QString("%1/%2x%2/apps/positron-drive.png").arg(themeDir).arg(size);
         if (QFileInfo::exists(file)) {
             icon.addFile(file, QSize(size, size));
         }
     }
     if (icon.isNull()) {
-        icon.addFile(appdir + "/protondrive-suite.png");
+        icon.addFile(appdir + "/positron-drive.png");
     }
     return icon;
 }
@@ -99,7 +99,7 @@ QString settingPath()
     if (!QDir::isAbsolutePath(config)) {
         config = QDir::homePath() + "/.config";
     }
-    return config + "/protondrive-suite/language";
+    return config + "/positron-drive/language";
 }
 
 // The saved choice: "en", "pt_BR", or "system" to follow the system locale.
@@ -167,9 +167,9 @@ QString ui(const char *english)
         {"Turn off \"Keep in cache\" in Dolphin before freeing this file.",
          "Desmarque \"Manter no cache\" no Dolphin antes de liberar este arquivo."},
         {"The action failed. Check setup, FUSE and network access. "
-         "For mount details, run journalctl --user -u protondrive-suite.service.",
+         "For mount details, run journalctl --user -u positron-drive.service.",
          "A ação falhou. Verifique a configuração, o FUSE e a conexão. "
-         "Para detalhes da montagem, execute journalctl --user -u protondrive-suite.service."},
+         "Para detalhes da montagem, execute journalctl --user -u positron-drive.service."},
         {"Could not start the Proton Drive controller.", "Não foi possível iniciar o controlador do Proton Drive."},
         {"Could not check the Proton Drive settings.", "Não foi possível verificar as configurações do Proton Drive."},
         {"Could not save the language setting.", "Não foi possível salvar a preferência de idioma."},
@@ -183,8 +183,8 @@ QString ui(const char *english)
         {"Uploading %1 files…", "Enviando %1 arquivos…"},
         {"Drive status: mounted, uploading 1 file", "Status do drive: montado, enviando 1 arquivo"},
         {"Drive status: mounted, uploading %1 files", "Status do drive: montado, enviando %1 arquivos"},
-        {"Proton Drive Suite — uploading 1 file", "Proton Drive Suite — enviando 1 arquivo"},
-        {"Proton Drive Suite — uploading %1 files", "Proton Drive Suite — enviando %1 arquivos"},
+        {"Positron Drive — uploading 1 file", "Positron Drive — enviando 1 arquivo"},
+        {"Positron Drive — uploading %1 files", "Positron Drive — enviando %1 arquivos"},
         {"1 file is still waiting to be uploaded. If you unmount now, it will be uploaded the next time you mount the drive.",
          "1 arquivo ainda aguarda envio. Se desmontar agora, ele será enviado na próxima vez que você montar o drive."},
         {"%1 files are still waiting to be uploaded. If you unmount now, they will be uploaded the next time you mount the drive.",
@@ -194,20 +194,20 @@ QString ui(const char *english)
          "Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar."},
         {"Your Proton session has expired. Choose Sign in and configure to sign in again.",
          "Sua sessão do Proton expirou. Use Entrar e configurar para entrar novamente."},
-        {"The drive stopped because of an error. For details, run journalctl --user -u protondrive-suite.service.",
-         "O drive parou por causa de um erro. Para ver os detalhes, execute journalctl --user -u protondrive-suite.service."},
+        {"The drive stopped because of an error. For details, run journalctl --user -u positron-drive.service.",
+         "O drive parou por causa de um erro. Para ver os detalhes, execute journalctl --user -u positron-drive.service."},
         {"The drive is no longer mounted.", "O drive não está mais montado."},
         {"The drive is mounted again.", "O drive foi montado novamente."},
         {"Drive status: no connection", "Status do drive: sem conexão"},
         {"Drive status: sign-in needed", "Status do drive: é preciso entrar novamente"},
         {"Drive status: error", "Status do drive: erro"},
-        {"Proton Drive Suite — no connection", "Proton Drive Suite — sem conexão"},
-        {"Proton Drive Suite — sign-in needed", "Proton Drive Suite — é preciso entrar novamente"},
-        {"Proton Drive Suite — error", "Proton Drive Suite — erro"},
+        {"Positron Drive — no connection", "Positron Drive — sem conexão"},
+        {"Positron Drive — sign-in needed", "Positron Drive — é preciso entrar novamente"},
+        {"Positron Drive — error", "Positron Drive — erro"},
         {"Keep mounted", "Manter montado"},
         {"Quit tray", "Sair da bandeja"},
-        {"Proton Drive Suite — mounted", "Proton Drive Suite — montado"},
-        {"Proton Drive Suite — unmounted", "Proton Drive Suite — desmontado"},
+        {"Positron Drive — mounted", "Positron Drive — montado"},
+        {"Positron Drive — unmounted", "Positron Drive — desmontado"},
     };
     const QString key = QString::fromUtf8(english);
     return language::current == "pt_BR" ? portuguese.value(key, key) : key;
@@ -228,7 +228,7 @@ QString problemText(const QString &problem)
         return ui("Your Proton session has expired. Choose Sign in and configure to sign in again.");
     }
     if (problem == "failed") {
-        return ui("The drive stopped because of an error. For details, run journalctl --user -u protondrive-suite.service.");
+        return ui("The drive stopped because of an error. For details, run journalctl --user -u positron-drive.service.");
     }
     return {};
 }
@@ -258,7 +258,7 @@ public:
     explicit Settings(const QIcon &icon)
     {
         language::current = language::effective(language::saved());
-        setWindowTitle("Proton Drive Suite");
+        setWindowTitle("Positron Drive");
         setWindowIcon(icon);
         setMinimumWidth(380);
         mounted.setObjectName("mount");
@@ -357,7 +357,7 @@ public:
                 showFeedback(ui("Turn off \"Keep in cache\" in Dolphin before freeing this file."));
             } else {
                 showFeedback(ui("The action failed. Check setup, FUSE and network access. "
-                                "For mount details, run journalctl --user -u protondrive-suite.service."));
+                                "For mount details, run journalctl --user -u positron-drive.service."));
             }
             action.clear();
             refresh();
@@ -417,7 +417,7 @@ private:
     // Asks whether to unmount while files still wait to be uploaded.
     bool confirmUnmount(int count)
     {
-        QMessageBox question(QMessageBox::Warning, "Proton Drive Suite",
+        QMessageBox question(QMessageBox::Warning, "Positron Drive",
                              ui("1 file is still waiting to be uploaded. If you unmount now, it will be uploaded "
                                 "the next time you mount the drive.",
                                 "%1 files are still waiting to be uploaded. If you unmount now, they will be "
@@ -517,7 +517,7 @@ private:
 
     const QString mountPath = QDir::homePath() + "/ProtonDrive";
     const QString controller = QDir::homePath()
-        + "/.local/share/protondrive-suite/bin/protondrive-suite-control";
+        + "/.local/share/positron-drive/bin/positron-drive-control";
     Toggle mounted{QString{}};
     Toggle automatic{QString{}};
     QPushButton login;
@@ -542,7 +542,7 @@ private:
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    app.setApplicationName("Proton Drive Suite");
+    app.setApplicationName("Positron Drive");
     const QStringList arguments = app.arguments();
     if (arguments.size() != 2) {
         return 1;
@@ -557,7 +557,7 @@ int main(int argc, char **argv)
     }
 
     QLockFile lock(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-                   + "/protondrive-suite-tray.lock");
+                   + "/positron-drive-tray.lock");
     if (!lock.tryLock()) {
         return 0;
     }
@@ -585,21 +585,21 @@ int main(int argc, char **argv)
             status->setText(problem == "offline" ? ui("Drive status: no connection")
                             : problem == "signin" ? ui("Drive status: sign-in needed")
                                                   : ui("Drive status: error"));
-            tray.setToolTip(problem == "offline" ? ui("Proton Drive Suite — no connection")
-                            : problem == "signin" ? ui("Proton Drive Suite — sign-in needed")
-                                                  : ui("Proton Drive Suite — error"));
+            tray.setToolTip(problem == "offline" ? ui("Positron Drive — no connection")
+                            : problem == "signin" ? ui("Positron Drive — sign-in needed")
+                                                  : ui("Positron Drive — error"));
         } else if (mountState == 1 && uploads > 0) {
             status->setText(ui("Drive status: mounted, uploading 1 file",
                                "Drive status: mounted, uploading %1 files", uploads));
-            tray.setToolTip(ui("Proton Drive Suite — uploading 1 file",
-                               "Proton Drive Suite — uploading %1 files", uploads));
+            tray.setToolTip(ui("Positron Drive — uploading 1 file",
+                               "Positron Drive — uploading %1 files", uploads));
         } else {
             status->setText(mountState < 0 ? ui("Drive status: checking")
                             : mountState ? ui("Drive status: mounted")
                                          : ui("Drive status: unmounted"));
-            tray.setToolTip(mountState < 0 ? QString("Proton Drive Suite")
-                            : mountState ? ui("Proton Drive Suite — mounted")
-                                         : ui("Proton Drive Suite — unmounted"));
+            tray.setToolTip(mountState < 0 ? QString("Positron Drive")
+                            : mountState ? ui("Positron Drive — mounted")
+                                         : ui("Positron Drive — unmounted"));
         }
         settings->setText(ui("Settings"));
         open->setText(ui("Open mounted folder"));
@@ -632,7 +632,7 @@ int main(int argc, char **argv)
         retranslate();
     };
     window.onAlert = [&](const QString &message) {
-        tray.showMessage("Proton Drive Suite", message, icon, 10000);
+        tray.showMessage("Positron Drive", message, icon, 10000);
     };
     QObject::connect(&tray, &QSystemTrayIcon::messageClicked, &app, showSettings);
     window.onLanguageChanged = retranslate;

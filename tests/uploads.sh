@@ -6,20 +6,20 @@ set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-control="$project/app/protondrive-suite-control"
+control="$project/app/positron-drive-control"
 export HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" XDG_CONFIG_HOME="$root/config"
 export LANG=C TEST_LOG="$root/actions" UPLOADS_FILE="$root/uploads"
 unset LANGUAGE LC_ALL LC_MESSAGES
-bin="$HOME/.local/share/protondrive-suite/bin"
-mkdir -p "$root/mock" "$bin" "$HOME/ProtonDrive" "$XDG_RUNTIME_DIR/protondrive-suite"
+bin="$HOME/.local/share/positron-drive/bin"
+mkdir -p "$root/mock" "$bin" "$HOME/ProtonDrive" "$XDG_RUNTIME_DIR/positron-drive"
 python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' \
-    "$XDG_RUNTIME_DIR/protondrive-suite/rc.sock"
+    "$XDG_RUNTIME_DIR/positron-drive/rc.sock"
 
 cat > "$root/mock/command" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 case "${0##*/}" in
-    findmnt) printf '%s\n' 'protondrive-suite:' ;;
+    findmnt) printf '%s\n' 'positron-drive:' ;;
     systemctl)
         case "$2" in
             is-enabled) exit 1 ;;

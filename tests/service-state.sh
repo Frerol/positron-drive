@@ -6,11 +6,11 @@ set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-control="$project/app/protondrive-suite-control"
+control="$project/app/positron-drive-control"
 export HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" XDG_CONFIG_HOME="$root/config"
 export LANG=C TEST_LOG="$root/actions" SERVICE_STATE="$root/state" SERVICE_LOG="$root/journal"
 unset LANGUAGE LC_ALL LC_MESSAGES
-bin="$HOME/.local/share/protondrive-suite/bin"
+bin="$HOME/.local/share/positron-drive/bin"
 mkdir -p "$root/mock" "$bin" "$HOME/ProtonDrive"
 
 cat > "$root/mock/command" <<'MOCK'
@@ -64,9 +64,9 @@ expect_problem failed failed failed 'The mount folder is already in use.'
 # Signing in while the mount keeps failing stops it, signs in and starts it again.
 printf '%s\n' 'activating auto-restart' > "$SERVICE_STATE"
 "$control" login
-test "$(cat "$TEST_LOG")" = "$(printf '%s\n' 'stop protondrive-suite.service' \
-    'reset-failed protondrive-suite.service' 'proton-drive auth' \
-    'protondrive --rclone-bin' 'start protondrive-suite.service')"
+test "$(cat "$TEST_LOG")" = "$(printf '%s\n' 'stop positron-drive.service' \
+    'reset-failed positron-drive.service' 'proton-drive auth' \
+    'protondrive --rclone-bin' 'start positron-drive.service')"
 
 # A stopped drive is not started by signing in; a running one refuses.
 : > "$TEST_LOG"

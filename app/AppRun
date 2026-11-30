@@ -2,10 +2,10 @@
 set -euo pipefail
 umask 077
 appdir=$(cd -- "$(dirname -- "$0")" && pwd)
-root="$HOME/.local/share/protondrive-suite"
+root="$HOME/.local/share/positron-drive"
 unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-unit=protondrive-suite.service
-control="$root/bin/protondrive-suite-control"
+unit=positron-drive.service
+control="$root/bin/positron-drive-control"
 mount="$HOME/ProtonDrive"
 
 if [[ ${1:-} == --versions ]]; then
@@ -17,7 +17,7 @@ fi
 
 install_components() {
     mkdir -p -- "$root/bin" "$unit_dir"
-    for name in protondrive-suite-control rclone-protondrive proton-drive protondrive; do
+    for name in positron-drive-control rclone-protondrive proton-drive protondrive; do
         if ! cmp -s "$appdir/usr/bin/$name" "$root/bin/$name"; then
             install -m 0755 "$appdir/usr/bin/$name" "$root/bin/.$name.new"
             mv -fT -- "$root/bin/.$name.new" "$root/bin/$name"
@@ -27,11 +27,28 @@ install_components() {
         install -m 0644 "$appdir/usr/share/$unit" "$unit_dir/$unit"
     fi
 }
+# Moves an installation made under the old name (Proton Drive Suite) before
+# anything is installed, and shows why when that is not possible.
+migrate() {
+    local error
+    if ! error=$("$appdir/usr/bin/positron-drive-control" migrate 2>&1 >/dev/null); then
+        if command -v kdialog >/dev/null; then
+            kdialog --title 'Positron Drive' --error "$error"
+        elif command -v zenity >/dev/null; then
+            zenity --error --no-markup --title='Positron Drive' --text="$error"
+        fi
+        printf '%s\n' "$error" >&2
+        exit 1
+    fi
+}
+
 if [[ ${1:-} == --install-components ]]; then
+    migrate
     install_components
     exit
 fi
 
+migrate
 install_components
 language=$("$control" language 2>/dev/null || printf '%s\n' en)
 # t ENGLISH PORTUGUESE: prints the text in the interface language.
@@ -44,7 +61,9 @@ if ! systemctl --user daemon-reload; then
         'É necessária uma sessão de usuário do systemd para montar e iniciar automaticamente.')" >&2
     exit 1
 fi
-if "$appdir/usr/bin/protondrive-suite-tray" "$appdir"; then
+# Restores the old unit's enabled and running state on the new unit.
+"$control" migrate || :
+if "$appdir/usr/bin/positron-drive-tray" "$appdir"; then
     exit 0
 fi
 
@@ -60,18 +79,18 @@ fi
 
 message() {
     if [[ "$dialog" == kdialog ]]; then
-        kdialog --title 'Proton Drive Suite' --msgbox "$1"
+        kdialog --title 'Positron Drive' --msgbox "$1"
     else
-        zenity --info --no-markup --title='Proton Drive Suite' --text="$1"
+        zenity --info --no-markup --title='Positron Drive' --text="$1"
     fi
 }
 
 # confirm TEXT YES NO: asks a question; succeeds when the first answer is chosen.
 confirm() {
     if [[ "$dialog" == kdialog ]]; then
-        kdialog --title 'Proton Drive Suite' --warningyesno "$1" --yes-label "$2" --no-label "$3"
+        kdialog --title 'Positron Drive' --warningyesno "$1" --yes-label "$2" --no-label "$3"
     else
-        zenity --question --no-markup --title='Proton Drive Suite' --text="$1" --ok-label="$2" --cancel-label="$3"
+        zenity --question --no-markup --title='Positron Drive' --text="$1" --ok-label="$2" --cancel-label="$3"
     fi
 }
 
@@ -80,9 +99,9 @@ menu() {
     local question=$1
     shift
     if [[ "$dialog" == kdialog ]]; then
-        kdialog --title 'Proton Drive Suite' --menu "$question" "$@"
+        kdialog --title 'Positron Drive' --menu "$question" "$@"
     else
-        zenity --list --title='Proton Drive Suite' --text="$question" --hide-column=1 \
+        zenity --list --title='Positron Drive' --text="$question" --hide-column=1 \
             --print-column=1 --column=Action --column="$(t Task Tarefa)" "$@"
     fi
 }

@@ -1,6 +1,6 @@
-# Proton Drive Suite documentation
+# Positron Drive documentation
 
-Proton Drive Suite is a community Linux AppImage that signs in to Proton Drive, mounts it at `~/ProtonDrive` with a patched rclone, and lets you free or keep the local cache one file at a time. It is independent and is not affiliated with or supported by Proton AG.
+Positron Drive is a community Linux AppImage that signs in to Proton Drive, mounts it at `~/ProtonDrive` with a patched rclone, and lets you free or keep the local cache one file at a time. It is independent and is not affiliated with or supported by Proton AG.
 
 | Document | Read it when you want to… |
 | --- | --- |
@@ -19,10 +19,10 @@ Contributors and coding agents should also read [`AGENTS.md`](../AGENTS.md), whi
 
 | Term | Meaning |
 | --- | --- |
-| **Remote** | The rclone configuration entry `protondrive-suite:` that points at the Proton Drive account. |
+| **Remote** | The rclone configuration entry `positron-drive:` that points at the Proton Drive account. |
 | **Mount** | The FUSE file system at `~/ProtonDrive`, served by `rclone-protondrive mount`. |
-| **VFS cache** | rclone's local disk copy of file content, under `~/.local/share/protondrive-suite/cache`. The suite always runs with `--vfs-cache-mode full`. |
+| **VFS cache** | rclone's local disk copy of file content, under `~/.local/share/positron-drive/cache`. The app always runs with `--vfs-cache-mode full`. |
 | **Evict / free cached space** | Delete the local copy of one clean, closed file. The remote file and its directory entry stay. |
 | **Pin / keep in cache** | Download a file completely and protect it from rclone's automatic cache cleanup, across remounts. |
-| **Controller** | `protondrive-suite-control`, the Bash script that every user interface calls to do real work. |
-| **Unit** | The systemd user service `protondrive-suite.service` that keeps the mount running. |
+| **Controller** | `positron-drive-control`, the Bash script that every user interface calls to do real work. |
+| **Unit** | The systemd user service `positron-drive.service` that keeps the mount running. |

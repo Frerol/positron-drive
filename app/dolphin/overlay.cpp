@@ -22,8 +22,8 @@ QString mountPath() { return QDir::homePath() + "/ProtonDrive"; }
 
 QString cachePath()
 {
-    const QString override = qEnvironmentVariable("PROTONDRIVE_SUITE_CACHE_DIR");
-    return override.isEmpty() ? QDir::homePath() + "/.local/share/protondrive-suite/cache"
+    const QString override = qEnvironmentVariable("POSITRON_DRIVE_CACHE_DIR");
+    return override.isEmpty() ? QDir::homePath() + "/.local/share/positron-drive/cache"
                               : override;
 }
 
@@ -34,7 +34,7 @@ QStringList icons(Status status)
     }
     const QString name = status == Status::Complete ? "complete.svg" : "incomplete.svg";
     return {QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-            + "/protondrive-dolphin/" + name};
+            + "/positron-drive-dolphin/" + name};
 }
 
 QByteArray mountId()
@@ -45,7 +45,7 @@ QByteArray mountId()
         return {};
     }
     const auto fields = findmnt.readAllStandardOutput().simplified().split(' ');
-    if (fields.size() != 3 || fields.at(0) != "protondrive-suite:" || fields.at(1) != "fuse.rclone") {
+    if (fields.size() != 3 || fields.at(0) != "positron-drive:" || fields.at(1) != "fuse.rclone") {
         return {};
     }
     return fields.at(2);
@@ -57,8 +57,8 @@ Status inspect(const QString &path, const QString &cache, qint64 size)
         return Status::Hidden;
     }
     const QString relative = path.mid(mountPath().size() + 1);
-    const QFileInfo data(cache + "/vfs/protondrive-suite/" + relative);
-    QFile metadata(cache + "/vfsMeta/protondrive-suite/" + relative);
+    const QFileInfo data(cache + "/vfs/positron-drive/" + relative);
+    QFile metadata(cache + "/vfsMeta/positron-drive/" + relative);
     if (!data.isFile() || data.size() != size || !metadata.open(QIODevice::ReadOnly)) {
         return Status::Incomplete;
     }
@@ -117,13 +117,13 @@ Results inspectPaths(Results paths)
 }
 }
 
-class ProtonDriveOverlay : public KOverlayIconPlugin
+class PositronDriveOverlay : public KOverlayIconPlugin
 {
     Q_OBJECT
-    Q_PLUGIN_METADATA(IID "org.kde.overlayicon.protondrive")
+    Q_PLUGIN_METADATA(IID "org.kde.overlayicon.positrondrive")
 
 public:
-    ProtonDriveOverlay()
+    PositronDriveOverlay()
     {
         refreshTimer.setInterval(3000);
         connect(&refreshTimer, &QTimer::timeout, this, [this] { refresh(true); });

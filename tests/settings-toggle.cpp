@@ -1,4 +1,4 @@
-#define main protondrive_application_main
+#define main positron_drive_application_main
 #include "../app/tray.cpp"
 #undef main
 
@@ -20,11 +20,11 @@ int main(int argc, char **argv)
     }
     qputenv("LANG", "C");
     QApplication application(argc, argv);
-    const QString bin = home.path() + "/.local/share/protondrive-suite/bin";
+    const QString bin = home.path() + "/.local/share/positron-drive/bin";
     if (!QDir().mkpath(bin)) {
         return 2;
     }
-    QFile controller(bin + "/protondrive-suite-control");
+    QFile controller(bin + "/positron-drive-control");
     if (!controller.open(QIODevice::WriteOnly)) {
         return 3;
     }
@@ -205,7 +205,7 @@ esac
 
     // Choosing a language translates the window at once and saves the choice for
     // the other components; "System default" removes it again.
-    const QString setting = home.path() + "/config/protondrive-suite/language";
+    const QString setting = home.path() + "/config/positron-drive/language";
     languageChoice->setCurrentIndex(languageChoice->findData("pt_BR"));
     QFile saved(setting);
     if (mount->text() != "Montar o Proton Drive" || !saved.open(QIODevice::ReadOnly)

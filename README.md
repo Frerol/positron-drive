@@ -1,6 +1,8 @@
-# Proton Drive Suite
+# Positron Drive
 
-A community Linux AppImage for signing in to Proton Drive, mounting it as a folder, and freeing cached space for individual files. The project is independent and is not affiliated with or supported by Proton AG.
+A community Linux AppImage for signing in to Proton Drive, mounting it as a folder, and freeing cached space for individual files. The project is independent and is not affiliated with or supported by Proton AG. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.
+
+Positron Drive was called *Proton Drive Suite* up to v0.3.0. The first start of a newer version moves an existing installation to the new name, see [Upgrading from Proton Drive Suite](docs/user-guide.md#upgrading-from-proton-drive-suite).
 
 **AI disclosure.** This project was developed with generative AI assistance. Codex and Claude Code helped write the interface, packaging scripts, rclone patches, tests, icon and documentation.
 
@@ -11,12 +13,12 @@ A community Linux AppImage for signing in to Proton Drive, mounting it as a fold
 Get the AppImage and its checksum from [Releases](../../releases). In the download directory, run:
 
 ```bash
-sha256sum -c ProtonDriveSuite-linux-x86_64.AppImage.sha256
-chmod +x ProtonDriveSuite-linux-x86_64.AppImage
-./ProtonDriveSuite-linux-x86_64.AppImage
+sha256sum -c PositronDrive-linux-x86_64.AppImage.sha256
+chmod +x PositronDrive-linux-x86_64.AppImage
+./PositronDrive-linux-x86_64.AppImage
 ```
 
-The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `fusermount3`. The setup window uses Qt 6 Widgets. KDialog or Zenity provides a menu on desktops without Qt. Browser login uses the host browser, a Secret Service provider such as a compatible desktop keyring, and `secret-tool`. The optional tray needs Qt 6 Widgets and a desktop that supports tray icons. If the AppImage runtime cannot mount its own image, try `./ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract-and-run`. Drive mounting itself still requires FUSE 3.
+The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `fusermount3`. The setup window uses Qt 6 Widgets. KDialog or Zenity provides a menu on desktops without Qt. Browser login uses the host browser, a Secret Service provider such as a compatible desktop keyring, and `secret-tool`. The optional tray needs Qt 6 Widgets and a desktop that supports tray icons. If the AppImage runtime cannot mount its own image, try `./PositronDrive-linux-x86_64.AppImage --appimage-extract-and-run`. Drive mounting itself still requires FUSE 3.
 
 ## Using the drive
 
@@ -41,9 +43,9 @@ The mount lists remote entries and downloads file content when applications read
 | Qt 6 tray helper | Shows whether the drive is mounted and provides setup and folder shortcuts |
 
 - Mount point: `~/ProtonDrive`.
-- Supporting files, dedicated rclone configuration, and disk cache: `~/.local/share/protondrive-suite`.
-- User service: `~/.config/systemd/user/protondrive-suite.service`, or the corresponding path under `XDG_CONFIG_HOME`.
-- Control socket: `${XDG_RUNTIME_DIR}/protondrive-suite/rc.sock`, inside a user-private runtime directory. The socket provides rclone's remote API, so keep the directory private.
+- Supporting files, dedicated rclone configuration, and disk cache: `~/.local/share/positron-drive`.
+- User service: `~/.config/systemd/user/positron-drive.service`, or the corresponding path under `XDG_CONFIG_HOME`.
+- Control socket: `${XDG_RUNTIME_DIR}/positron-drive/rc.sock`, inside a user-private runtime directory. The socket provides rclone's remote API, so keep the directory private.
 - Account configuration and cached content are local to the machine. The disk cache can contain readable file data. Keep the rclone config private, as it can contain session credentials.
 
 The app checks for a mount already using `~/ProtonDrive`. Stop another mount there before switching to this app. The service can run after the AppImage window exits because its supporting executables live in the user data directory.
@@ -53,10 +55,10 @@ The app checks for a mount already using `~/ProtonDrive`. Stop another mount the
 To update, finish pending transfers, unmount using the app, and launch the new AppImage. The package refreshes its supporting executables on launch. Mount again to start the new version. Keep an earlier AppImage if you need to revert, and only switch versions after unmounting.
 
 - **Browser login fails:** Check that your browser opens links from desktop applications, `secret-tool` is installed, and your desktop keyring is unlocked.
-- **Mounting fails:** Check FUSE 3, your network, and `journalctl --user -u protondrive-suite.service`. The service recovers a disconnected mount belonging to this app. If another mount is using the folder, unmount it through its own client.
+- **Mounting fails:** Check FUSE 3, your network, and `journalctl --user -u positron-drive.service`. The service recovers a disconnected mount belonging to this app. If another mount is using the folder, unmount it through its own client.
 - **A file's cached content stays in use:** Close the file and wait for any upload or the rclone handle grace period before retrying.
 - **No tray icon:** Check Qt 6 Widgets and whether your desktop session supports system tray icons. The settings window can run without a tray. KDialog or Zenity provides a fallback menu if Qt is unavailable.
-- **Stop automatic mounting or uninstall:** Finish transfers, then run `systemctl --user disable --now protondrive-suite.service`. Remove the AppImage and the user service file, then run `systemctl --user daemon-reload`. Remove the app's user-data directory only if you also want to discard its local credentials and cached file data. Remove any launcher you created separately.
+- **Stop automatic mounting or uninstall:** Finish transfers, then run `systemctl --user disable --now positron-drive.service`. Remove the AppImage and the user service file, then run `systemctl --user daemon-reload`. Remove the app's user-data directory only if you also want to discard its local credentials and cached file data. Remove any launcher you created separately.
 
 ## Build, test, and maintain
 
@@ -64,4 +66,4 @@ See [Building and releasing](docs/build.md) for pinned dependencies, the build c
 
 ## Licensing and publication
 
-Each bundled component retains its upstream license. The AppImage includes the rclone and official CLI license notices, the community wrapper's GPLv3 license and corresponding source, and the rclone patch and tray source. See [Building and releasing](docs/build.md) for upstream references. The app icon is derived from the rclone logo (see [The app icon](docs/build.md#the-app-icon)). Access to Proton's hosted service is governed by Proton's terms and integration guidelines. The current name uses Proton's mark for this private build. Review public naming, service integration requirements, and all component notices before public redistribution. [Proton Drive SDK guidelines](https://github.com/ProtonDriveApps/sdk#usage-guidelines-for-personal-projects) · [Proton terms](https://proton.me/legal/terms)
+Each bundled component retains its upstream license. The AppImage includes the rclone and official CLI license notices, the community wrapper's GPLv3 license and corresponding source, and the rclone patch and tray source. See [Building and releasing](docs/build.md) for upstream references. The app icon is derived from the rclone logo (see [The app icon](docs/build.md#the-app-icon)). Access to Proton's hosted service is governed by Proton's terms and integration guidelines. Review the service integration requirements and all component notices before public redistribution. [Proton Drive SDK guidelines](https://github.com/ProtonDriveApps/sdk#usage-guidelines-for-personal-projects) · [Proton terms](https://proton.me/legal/terms)

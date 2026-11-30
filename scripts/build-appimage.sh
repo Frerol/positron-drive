@@ -5,7 +5,7 @@ project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 out=${1:-"$project/dist"}
 mkdir -p -- "$out"
 out=$(cd -- "$out" && pwd)
-artifact=ProtonDriveSuite-linux-x86_64.AppImage
+artifact=PositronDrive-linux-x86_64.AppImage
 if [[ -e "$out/$artifact" || -e "$out/$artifact.sha256" ]]; then
     printf 'The output files already exist in %s. Use an empty build directory.\n' "$out" >&2
     exit 1
@@ -13,7 +13,7 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-app="$work/ProtonDriveSuite.AppDir"
+app="$work/PositronDrive.AppDir"
 go_cmd=${GO:-go}
 wrapper_commit=9f74ae53f47bd7a99304c2353f9d756e9cb91e78
 rclone_version=v1.76.0
@@ -40,7 +40,7 @@ git -C "$work/rclone" apply "$project/patches/vfs-offline.patch"
 (
     cd "$work/rclone"
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 "$go_cmd" build -trimpath \
-        -ldflags "-s -w -X github.com/rclone/rclone/fs.Version=$rclone_version-protondrive" \
+        -ldflags "-s -w -X github.com/rclone/rclone/fs.Version=$rclone_version-positron-drive" \
         -o "$app/usr/bin/rclone-protondrive" .
 )
 git init --quiet "$work/wrapper"
@@ -63,28 +63,28 @@ download https://raw.githubusercontent.com/ProtonDriveApps/sdk/cli/v0.9.0/LICENS
     0ce1c7dc272b2b5f86de58045d87dbfdec582fdce352a4a41cc8c56bff51c6f5
 
 install -m 0755 "$project/app/AppRun" "$app/AppRun"
-install -m 0755 "$project/app/protondrive-suite-control" "$app/usr/bin/"
-install -m 0644 "$project/app/protondrive-suite.service" "$app/usr/share/"
-install -m 0644 "$project/app/protondrive-suite.desktop" "$project/docs/appimage-guide.md" "$app/"
+install -m 0755 "$project/app/positron-drive-control" "$app/usr/bin/"
+install -m 0644 "$project/app/positron-drive.service" "$app/usr/share/"
+install -m 0644 "$project/app/positron-drive.desktop" "$project/docs/appimage-guide.md" "$app/"
 icons="$app/usr/share/icons/hicolor"
-install -D -m 0644 "$project/app/protondrive-suite.svg" "$icons/scalable/apps/protondrive-suite.svg"
+install -D -m 0644 "$project/app/positron-drive.svg" "$icons/scalable/apps/positron-drive.svg"
 for size in 16 22 24 32 48 64 128 256; do
     mkdir -p "$icons/${size}x${size}/apps"
-    rsvg-convert -w "$size" -h "$size" -o "$icons/${size}x${size}/apps/protondrive-suite.png" \
-        "$project/app/protondrive-suite.svg"
+    rsvg-convert -w "$size" -h "$size" -o "$icons/${size}x${size}/apps/positron-drive.png" \
+        "$project/app/positron-drive.svg"
 done
-install -m 0644 "$icons/256x256/apps/protondrive-suite.png" "$app/protondrive-suite.png"
+install -m 0644 "$icons/256x256/apps/positron-drive.png" "$app/positron-drive.png"
 install -m 0644 "$project/LICENSE" "$app/usr/share/licenses/rclone.txt"
 install -m 0644 "$work/wrapper/LICENSE" "$app/usr/share/licenses/protondrive.txt"
 install -m 0644 "$project/app/tray.cpp" "$project/patches/"vfs-{evict-file,pin-file,offline}.patch \
     "$app/usr/share/source/"
 git -C "$work/wrapper" archive --format=tar.gz --prefix=protondrive-source/ HEAD \
     > "$app/usr/share/source/protondrive-source.tar.gz"
-c++ -std=c++20 -Wall -Wextra -O2 -fPIC -o "$app/usr/bin/protondrive-suite-tray" \
+c++ -std=c++20 -Wall -Wextra -O2 -fPIC -o "$app/usr/bin/positron-drive-tray" \
     "$project/app/tray.cpp" $(pkg-config --cflags --libs Qt6Widgets)
-desktop-file-validate "$app/protondrive-suite.desktop"
+desktop-file-validate "$app/positron-drive.desktop"
 bash -n "$app/AppRun"
-bash -n "$app/usr/bin/protondrive-suite-control"
+bash -n "$app/usr/bin/positron-drive-control"
 
 download https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage \
     "$work/appimagetool" sha256 e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03

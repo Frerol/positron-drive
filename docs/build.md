@@ -18,19 +18,19 @@ The upstream continuous download URLs can change. If a digest differs, review th
 ```bash
 ./scripts/build-appimage.sh            # or: ./scripts/build-appimage.sh /some/empty/dir
 cd dist
-sha256sum -c ProtonDriveSuite-linux-x86_64.AppImage.sha256
-./ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract-and-run --versions
+sha256sum -c PositronDrive-linux-x86_64.AppImage.sha256
+./PositronDrive-linux-x86_64.AppImage --appimage-extract-and-run --versions
 ```
 
 The builder stages the AppDir in a temporary directory and writes the AppImage and checksum to `dist/` (or the directory given as the first argument). It refuses to replace an existing artifact, so move previous builds away first (the maintainer keeps them under `dist/vX.Y.Z/`). It does not install the app or connect to a Proton account.
 
 What the script does, in order:
 
-1. Clones rclone at the pinned tag, checks the commit, applies the three patches in order (`git apply --check` first) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.0-protondrive`).
+1. Clones rclone at the pinned tag, checks the commit, applies the three patches in order (`git apply --check` first) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.0-positron-drive`).
 2. Fetches the wrapper at the pinned commit and builds `protondrive`.
 3. Downloads the official Proton CLI and its license and verifies their digests.
 4. Copies `AppRun`, the controller, the unit, the desktop file and the short guide.
-5. Renders `app/protondrive-suite.svg` into `usr/share/icons/hicolor/{16,22,24,32,48,64,128,256}x…/apps/protondrive-suite.png`, installs the SVG as `scalable`, and copies the 256 px PNG to the AppDir root, where appimagetool expects the icon named in the desktop file.
+5. Renders `app/positron-drive.svg` into `usr/share/icons/hicolor/{16,22,24,32,48,64,128,256}x…/apps/positron-drive.png`, installs the SVG as `scalable`, and copies the 256 px PNG to the AppDir root, where appimagetool expects the icon named in the desktop file.
 6. Copies licenses and corresponding sources (`usr/share/licenses`, `usr/share/source`: tray source, patches, wrapper source archive).
 7. Compiles the tray against the host's Qt 6, validates the desktop file and syntax-checks the shell scripts.
 8. Downloads appimagetool and the runtime, verifies them, builds the AppImage and writes its SHA-256.
@@ -39,7 +39,7 @@ The tray binary is dynamically linked to the build host's Qt 6. On hosts without
 
 ## The app icon
 
-`app/protondrive-suite.svg` is the only source of the icon: the rclone logo mark turned upside down and recoloured in Proton purples (`#7B5CFF`→`#4A2DD1` background, `#FFFFFF`, `#D9CEFF` and `#B7A6FF` links). PNGs are generated at build time and are not committed. To change the icon, edit the SVG, preview it with `rsvg-convert -w 22 app/protondrive-suite.svg -o /tmp/icon.png` at tray size and at 256 px, and rebuild. The tray loads every size from the AppDir (see `appIcon()` in `app/tray.cpp`), so keep the size list in the build script and in `appIcon()` the same.
+`app/positron-drive.svg` is the only source of the icon: the rclone logo mark turned upside down and recoloured in greens (`#2FB679`→`#11704A` background, `#FFFFFF`, `#CDEFDD` and `#8ED9B4` links), a palette chosen to stay clear of Proton's purple identity. PNGs are generated at build time and are not committed. To change the icon, edit the SVG, preview it with `rsvg-convert -w 22 app/positron-drive.svg -o /tmp/icon.png` at tray size and at 256 px, and rebuild. The tray loads every size from the AppDir (see `appIcon()` in `app/tray.cpp`), so keep the size list in the build script and in `appIcon()` the same.
 
 ## Updating a pinned input
 
@@ -53,7 +53,7 @@ The tray binary is dynamically linked to the build host's Qt 6. On hosts without
 1. Update dependency pins with upstream sources and checksums.
 2. Check that the rclone patches apply to the selected release. Review changes in VFS cache locking, writeback and handle lifetime before adapting them.
 3. Rebuild, verify the checksum, and run the [automated tests and the manual checklist](testing.md).
-4. Ask the maintainer before tagging or publishing. Releases are published on GitHub as `vX.Y.Z` with the AppImage and its `.sha256` attached (`gh release create vX.Y.Z dist/ProtonDriveSuite-linux-x86_64.AppImage dist/ProtonDriveSuite-linux-x86_64.AppImage.sha256`).
+4. Ask the maintainer before tagging or publishing. Releases are published on GitHub as `vX.Y.Z` with the AppImage and its `.sha256` attached (`gh release create vX.Y.Z dist/PositronDrive-linux-x86_64.AppImage dist/PositronDrive-linux-x86_64.AppImage.sha256`).
 5. Document the pinned versions and which tests ran in the release notes. Keep user configuration, logs, cache data and credentials out of the repository and release assets.
 
 ## Standalone patched rclone

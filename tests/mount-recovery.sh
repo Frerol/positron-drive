@@ -8,7 +8,7 @@ export HOME="$root/home"
 export XDG_RUNTIME_DIR="$root/runtime"
 export TEST_LOG="$root/actions"
 export MOUNT_STATE="$root/state"
-bin="$HOME/.local/share/protondrive-suite/bin"
+bin="$HOME/.local/share/positron-drive/bin"
 mkdir -p "$root/mock" "$bin"
 mock="$root/mock/command"
 
@@ -20,7 +20,7 @@ state=$(cat "$MOUNT_STATE")
 case "$command" in
     findmnt)
         case "$state" in
-            stale|live) printf '%s\n' 'protondrive-suite:' ;;
+            stale|live) printf '%s\n' 'positron-drive:' ;;
             foreign) printf '%s\n' 'other:' ;;
             *) exit 1 ;;
         esac
@@ -42,7 +42,7 @@ case "$command" in
         /usr/bin/mkdir "$@"
         ;;
     rclone-protondrive)
-        [[ "$1" == mount && "$2" == protondrive-suite: && "$3" == "$HOME/ProtonDrive" ]]
+        [[ "$1" == mount && "$2" == positron-drive: && "$3" == "$HOME/ProtonDrive" ]]
         printf '%s\n' mount >> "$TEST_LOG"
         ;;
 esac
@@ -53,7 +53,7 @@ for command in findmnt stat fusermount3 mkdir; do
 done
 ln -s "$mock" "$bin/rclone-protondrive"
 export PATH="$root/mock:$PATH"
-control="$project/app/protondrive-suite-control"
+control="$project/app/positron-drive-control"
 
 printf '%s\n' stale > "$MOUNT_STATE"
 "$control" serve

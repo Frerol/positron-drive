@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Proton Drive Suite
+Name=Positron Drive
 Comment=Configure and mount Proton Drive
 Comment[pt_BR]=Configure e monte o Proton Drive
-Exec=protondrive-suite
-Icon=protondrive-suite
+Exec=positron-drive
+Icon=positron-drive
 Categories=Utility;
 Terminal=false

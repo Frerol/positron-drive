@@ -7,7 +7,7 @@ This guide covers everything a user of the AppImage needs. For how it works insi
 | Need | Why | How to check |
 | --- | --- | --- |
 | Linux **x86-64** desktop session | The bundled binaries are x86-64 only | `uname -m` prints `x86_64` |
-| **systemd user session** | The mount runs as the user service `protondrive-suite.service` | `systemctl --user status` works |
+| **systemd user session** | The mount runs as the user service `positron-drive.service` | `systemctl --user status` works |
 | **FUSE 3** with `fusermount3` | rclone mounts the drive through FUSE | `command -v fusermount3` |
 | **Secret Service** keyring (KWallet, GNOME Keyring, KeePassXC…) and `secret-tool` | The official Proton CLI stores its session there during sign-in | `command -v secret-tool`, keyring unlocked |
 | A **web browser** that opens links from desktop apps | Sign-in happens on Proton's website | `xdg-open https://proton.me` |
@@ -19,17 +19,17 @@ The official Proton CLI is linked against the host glibc, so very old distributi
 
 ## 2. Download and start
 
-Download `ProtonDriveSuite-linux-x86_64.AppImage` and its `.sha256` file from the project's Releases page, then in the download folder:
+Download `PositronDrive-linux-x86_64.AppImage` and its `.sha256` file from the project's Releases page, then in the download folder:
 
 ```bash
-sha256sum -c ProtonDriveSuite-linux-x86_64.AppImage.sha256
-chmod +x ProtonDriveSuite-linux-x86_64.AppImage
-./ProtonDriveSuite-linux-x86_64.AppImage
+sha256sum -c PositronDrive-linux-x86_64.AppImage.sha256
+chmod +x PositronDrive-linux-x86_64.AppImage
+./PositronDrive-linux-x86_64.AppImage
 ```
 
 If the AppImage runtime cannot mount itself (common in containers or when `libfuse2` is missing), run it with `--appimage-extract-and-run`. Mounting the drive still needs FUSE 3.
 
-On every start the AppImage copies its helper programs to `~/.local/share/protondrive-suite/bin` and the user service to `~/.config/systemd/user/` (only files that changed are replaced), then reloads systemd. This is what lets the mount keep running after you close the app.
+On every start the AppImage copies its helper programs to `~/.local/share/positron-drive/bin` and the user service to `~/.config/systemd/user/` (only files that changed are replaced), then reloads systemd. This is what lets the mount keep running after you close the app.
 
 Other command-line options:
 
@@ -43,7 +43,7 @@ Other command-line options:
 1. Make sure the drive is **not** mounted (sign-in is disabled while it is).
 2. Choose **Sign in and configure**. Your browser opens Proton's sign-in page through the official Proton Drive CLI.
 3. Finish signing in, including two-factor authentication if you use it.
-4. The app imports the session into its own rclone configuration as the remote `protondrive-suite:`. The window shows *Sign-in and drive configuration completed.*
+4. The app imports the session into its own rclone configuration as the remote `positron-drive:`. The window shows *Sign-in and drive configuration completed.*
 
 Run sign-in again whenever the session expires or you want to switch accounts. Unmount first.
 
@@ -62,7 +62,7 @@ The window re-reads the real state every 3 seconds, so it also reflects changes 
 
 ## 5. System tray
 
-When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Proton Drive Suite icon in the tray.
+When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Positron Drive icon in the tray.
 
 - **Left-click** the icon to open the settings window.
 - **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder** and **Quit tray**.
@@ -87,7 +87,7 @@ Choose the language in the **Language** (*Idioma*) list of the settings window, 
 | **English** | Always English. |
 | **Português (Brasil)** | Always Brazilian Portuguese. |
 
-The window and tray menu change immediately. Dolphin uses the new language the next time you open a context menu. The choice is saved in `~/.config/protondrive-suite/language` (or under `$XDG_CONFIG_HOME`), and choosing **System default** deletes that file.
+The window and tray menu change immediately. Dolphin uses the new language the next time you open a context menu. The choice is saved in `~/.config/positron-drive/language` (or under `$XDG_CONFIG_HOME`), and choosing **System default** deletes that file.
 
 ## 7. Working with the mounted drive
 
@@ -150,21 +150,31 @@ When a kept file changes on another device, the app downloads the new version by
 ## 9. Updating
 
 1. Let uploads finish, then turn **Mount Proton Drive** off.
-2. Launch the new AppImage. It refreshes the helper programs in `~/.local/share/protondrive-suite/bin`.
+2. Launch the new AppImage. It refreshes the helper programs in `~/.local/share/positron-drive/bin`.
 3. Turn **Mount Proton Drive** on to run the new version.
 
 Keep the previous AppImage if you may want to go back, and only switch versions while unmounted. Your sign-in, cache and pins are kept.
+
+### Upgrading from Proton Drive Suite
+
+Positron Drive was called *Proton Drive Suite* up to v0.3.0. Quit the old app (**Quit tray**) and start the new AppImage. On its first start it:
+
+1. Stops and disables `protondrive-suite.service`. Files waiting to be uploaded stay in the cache and are uploaded at the next mount. If the old drive is still mounted after that, the app stops and asks you to unmount it.
+2. Moves `~/.local/share/protondrive-suite` (sign-in, cache, kept files) to `~/.local/share/positron-drive` and the language setting to `~/.config/positron-drive`, and renames the rclone remote and its cache folders to `positron-drive`.
+3. Removes the old unit file, installs `positron-drive.service` and turns it on and mounts the drive again if the old one was on.
+
+The drive stays at `~/ProtonDrive`, and you do not need to sign in again. If both `~/.local/share/protondrive-suite` and `~/.local/share/positron-drive` exist, the app does not start; move one of them elsewhere first. If you use the [Dolphin integration](dolphin-integration.md), run `./scripts/install-dolphin.sh` again from an updated checkout: it replaces the old plugins and launcher. Remove the old AppImage, and its menu entry if you added one, yourself.
 
 ## 10. Troubleshooting
 
 | Problem | What to check |
 | --- | --- |
 | Sign-in fails | The browser opens links from apps; `secret-tool` is installed; the keyring is unlocked; the drive is unmounted. |
-| *Sign in and configure Proton Drive first.* | No `protondrive-suite:` remote exists yet. Sign in. |
+| *Sign in and configure Proton Drive first.* | No `positron-drive:` remote exists yet. Sign in. |
 | *Your Proton session has expired* (red dot) | Choose **Sign in and configure**. The app stops the failing mount, signs you in and mounts again. |
 | *No connection to Proton Drive* (amber dot) | Nothing to do: the drive mounts by itself when the connection returns. Check your network if it takes long. |
-| Mount switch turns itself off | Read the service log: `journalctl --user -u protondrive-suite.service -e`. Common causes: no network, expired session (sign in again), missing `fusermount3`. |
-| *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The suite never takes over a foreign mount. |
+| Mount switch turns itself off | Read the service log: `journalctl --user -u positron-drive.service -e`. Common causes: no network, expired session (sign in again), missing `fusermount3`. |
+| *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The app never takes over a foreign mount. |
 | *Transport endpoint is not connected* in the file manager | A previous rclone process died. Turn the mount on again; the service detaches the stale mount of this app automatically. |
 | No tray icon | Qt 6 Widgets installed? Does the desktop show tray icons (GNOME needs an AppIndicator extension)? The window still works without a tray. |
 | A file cannot be freed | It is open, being uploaded, inside rclone's short hold-open period, or pinned. Close it, wait a little, turn **Keep in cache** off if needed. |
@@ -174,17 +184,17 @@ Keep the previous AppImage if you may want to go back, and only switch versions 
 Useful commands:
 
 ```bash
-systemctl --user status protondrive-suite.service      # is the mount service running?
-journalctl --user -u protondrive-suite.service -e      # mount log
+systemctl --user status positron-drive.service      # is the mount service running?
+journalctl --user -u positron-drive.service -e      # mount log
 findmnt ~/ProtonDrive                                  # what is mounted there
-~/.local/share/protondrive-suite/bin/protondrive-suite-control status   # what the app sees
+~/.local/share/positron-drive/bin/positron-drive-control status   # what the app sees
 ```
 
 ## 11. Uninstalling
 
 1. Let uploads finish.
-2. Stop and disable the mount: `systemctl --user disable --now protondrive-suite.service`.
-3. Delete the AppImage and `~/.config/systemd/user/protondrive-suite.service`, then run `systemctl --user daemon-reload`.
+2. Stop and disable the mount: `systemctl --user disable --now positron-drive.service`.
+3. Delete the AppImage and `~/.config/systemd/user/positron-drive.service`, then run `systemctl --user daemon-reload`.
 4. If you installed the Dolphin integration, remove it as described in [Dolphin integration § Removal](dolphin-integration.md#removal).
-5. Optional: delete `~/.config/protondrive-suite` (the language choice) and `~/.local/share/protondrive-suite` to discard the helper programs, the rclone configuration (which contains session credentials), the cache and the pins. Do this only after uploads have finished, because un-uploaded changes live in that cache.
+5. Optional: delete `~/.config/positron-drive` (the language choice) and `~/.local/share/positron-drive` to discard the helper programs, the rclone configuration (which contains session credentials), the cache and the pins. Do this only after uploads have finished, because un-uploaded changes live in that cache.
 6. Optional: remove the Proton CLI session from your keyring with your keyring manager, and delete the empty `~/ProtonDrive` folder.

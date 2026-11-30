@@ -14,7 +14,7 @@ def portuguese():
     if not os.path.isabs(config):
         config = str(Path.home() / ".config")
     try:
-        choice = Path(config, "protondrive-suite", "language").read_text().split("\n")[0].strip()
+        choice = Path(config, "positron-drive", "language").read_text().split("\n")[0].strip()
     except OSError:
         choice = ""
     if choice in {"en", "pt_BR"}:
@@ -41,15 +41,15 @@ def change_pin(action, filename):
     if not path.is_relative_to(mount) or not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError(text("Select a file inside ~/ProtonDrive.", "Selecione um arquivo dentro de ~/ProtonDrive."))
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
-    suite = home / ".local/share/protondrive-suite"
+    data = home / ".local/share/positron-drive"
     pin = action == "pin"
     if pin:
         notify(text("Downloading the file to keep it in the cache…",
                     "Baixando o arquivo para mantê-lo no cache…"))
     answer = subprocess.run(
-        [str(suite / "bin/rclone-protondrive"), "rc", "--unix-socket",
-         str(runtime / "protondrive-suite/rc.sock"), "--timeout", "1h",
-         "vfs/pin-file", "fs=protondrive-suite:", f"file={path.relative_to(mount)}",
+        [str(data / "bin/rclone-protondrive"), "rc", "--unix-socket",
+         str(runtime / "positron-drive/rc.sock"), "--timeout", "1h",
+         "vfs/pin-file", "fs=positron-drive:", f"file={path.relative_to(mount)}",
          f"pinned={str(pin).lower()}"],
         capture_output=True, text=True, timeout=3600, check=False,
     )

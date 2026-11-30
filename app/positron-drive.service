@@ -1,11 +1,11 @@
 [Unit]
-Description=Mount Proton Drive Suite during the graphical session
+Description=Mount Positron Drive during the graphical session
 PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart="%h/.local/share/protondrive-suite/bin/protondrive-suite-control" serve
-RuntimeDirectory=protondrive-suite
+ExecStart="%h/.local/share/positron-drive/bin/positron-drive-control" serve
+RuntimeDirectory=positron-drive
 RuntimeDirectoryMode=0700
 Restart=on-failure
 RestartSec=10s

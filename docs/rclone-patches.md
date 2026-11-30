@@ -1,6 +1,6 @@
 # rclone patches
 
-The suite builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with three patches, applied in this order:
+The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with three patches, applied in this order:
 
 | Patch | Adds |
 | --- | --- |
@@ -8,17 +8,17 @@ The suite builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d96
 | [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, and pin checks in cleanup and eviction. Depends on the first patch |
 | [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: last known listings, fingerprint tolerance and the pin refresher. Depends on the second patch |
 
-The resulting binary reports its version as `v1.76.0-protondrive`.
+The resulting binary reports its version as `v1.76.0-positron-drive`.
 
 ## Remote-control API
 
-Both calls follow rclone's usual VFS conventions: pass `fs=<remote>:` to pick the VFS when more than one exists. The suite always passes `fs=protondrive-suite:`. `file` is a path relative to the mount root, with `/` separators. `.`, absolute paths and paths with `..` are rejected with *expected a file path relative to the mount root*. Both calls fail with *disk cache is disabled* when the mount has no VFS cache.
+Both calls follow rclone's usual VFS conventions: pass `fs=<remote>:` to pick the VFS when more than one exists. The app always passes `fs=positron-drive:`. `file` is a path relative to the mount root, with `/` separators. `.`, absolute paths and paths with `..` are rejected with *expected a file path relative to the mount root*. Both calls fail with *disk cache is disabled* when the mount has no VFS cache.
 
 ### `vfs/evict-file`
 
 ```bash
-rclone-protondrive rc --unix-socket "$XDG_RUNTIME_DIR/protondrive-suite/rc.sock" \
-    vfs/evict-file fs=protondrive-suite: file="Folder/report.pdf"
+rclone-protondrive rc --unix-socket "$XDG_RUNTIME_DIR/positron-drive/rc.sock" \
+    vfs/evict-file fs=positron-drive: file="Folder/report.pdf"
 ```
 
 | Result | Meaning |
@@ -35,8 +35,8 @@ Implementation (`vfs/vfscache/evict_file.go`): takes the cache lock and then the
 ### `vfs/pin-file`
 
 ```bash
-rclone-protondrive rc --unix-socket "$XDG_RUNTIME_DIR/protondrive-suite/rc.sock" --timeout 1h \
-    vfs/pin-file fs=protondrive-suite: file="Folder/report.pdf" pinned=true
+rclone-protondrive rc --unix-socket "$XDG_RUNTIME_DIR/positron-drive/rc.sock" --timeout 1h \
+    vfs/pin-file fs=positron-drive: file="Folder/report.pdf" pinned=true
 ```
 
 Returns `{"pinned": <the requested value>}`.
@@ -48,7 +48,7 @@ Returns `{"pinned": <the requested value>}`.
 Implementation (`vfs/vfscache/pin_file.go` and changes to `cache.go`):
 
 - Pins are a `map[string]bool` keyed by cache path and protected by the cache mutex.
-- They are stored in `<cache dir>/vfsPins/<remote name>/<remote root>.json` (for the suite: `vfsPins/protondrive-suite.json`), mirroring the `vfs/` and `vfsMeta/` trees, so each remote has its own set and other tools such as the Dolphin plugin can find it. Writes go to a temporary file, are synced, then renamed. If saving fails, the in-memory state is rolled back.
+- They are stored in `<cache dir>/vfsPins/<remote name>/<remote root>.json` (for the app: `vfsPins/positron-drive.json`), mirroring the `vfs/` and `vfsMeta/` trees, so each remote has its own set and other tools such as the Dolphin plugin can find it. Writes go to a temporary file, are synced, then renamed. If saving fails, the in-memory state is rolled back.
 - Pins are loaded when the cache is created, before it reloads its items, so a remount keeps them. A pin file saved by earlier builds under `vfsPins/<sha256 of the metadata root>.json` is migrated. An unreadable pin file is renamed to `….json.corrupt-<unix time>` and logged, and the cache starts with no pins. (Without this, rclone disables the whole disk cache when the cache fails to load.)
 - `Cache.Rename` and `Cache.DirRename` move pins with renamed files and folders; `Cache.Remove` (a delete through the mount) drops the pin.
 - `removeNotInUse` (age and size cleanup), `retryFailedResets` (out-of-space recovery) and `purgeClean` skip pinned items. `Evict` refuses them.

@@ -6,10 +6,10 @@ set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-control="$project/app/protondrive-suite-control"
+control="$project/app/positron-drive-control"
 export HOME="$root/home" XDG_CONFIG_HOME="$root/config" XDG_RUNTIME_DIR="$root/runtime"
 unset LANGUAGE LC_ALL LC_MESSAGES
-setting="$XDG_CONFIG_HOME/protondrive-suite/language"
+setting="$XDG_CONFIG_HOME/positron-drive/language"
 mkdir -p "$HOME"
 
 expect() { # expect VALUE COMMAND...

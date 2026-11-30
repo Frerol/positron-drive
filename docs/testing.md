@@ -8,6 +8,7 @@ None of the automated tests need a Proton account or network access to Proton. T
 | --- | --- | --- | --- |
 | `tests/mount-recovery.sh` | `control serve`: detaches a stale mount of this app before recreating the folder; refuses foreign and live mounts without touching them | Bash only (commands are mocked) | `./tests/mount-recovery.sh` |
 | `tests/service-state.sh` | Controller: `none`/`offline`/`signin`/`failed` from the unit state and journal, and `login` stopping, signing in and restarting a failing mount | Bash only (commands are mocked) | `./tests/service-state.sh` |
+| `tests/migration.sh` | Controller: `migrate` moves an installation made under the old name (data directory, remote in `rclone.conf`, cache folders and pin file, language setting, old unit file and controller), restores the unit's enabled and running state once the new unit exists, survives an interruption, detaches a stale old mount, and refuses with a live old mount or two installations | Bash only (commands are mocked) | `./tests/migration.sh` |
 | `tests/uploads.sh` | Controller: pending-upload count in `status` and `unmount` refusing with exit 5 unless `--force` | Bash only (commands are mocked) | `./tests/uploads.sh` |
 | `tests/settings-toggle.cpp` | Qt settings window against a fake controller: both switches, their independence, that a failed action puts the switch back to the real state, pending uploads shown and the unmount question (*Keep mounted* / *Unmount anyway*), problems shown and announced once, recovery and unexpected drops announced but not the user's own unmount, and the language list (instant translation, saved file, system default, Portuguese locale fallback) | Qt 6 Widgets and Qt 6 Test | see below |
 | `tests/language.sh` | Controller language rules: saved choice over locale, locale precedence, `set-language` and its validation, translated messages | Bash only | `./tests/language.sh` |
@@ -18,9 +19,9 @@ None of the automated tests need a Proton account or network access to Proton. T
 Settings test:
 
 ```bash
-c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/protondrive-settings-test \
+c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/positron-drive-settings-test \
     tests/settings-toggle.cpp $(pkg-config --cflags --libs Qt6Widgets Qt6Test)
-QT_QPA_PLATFORM=offscreen /tmp/protondrive-settings-test && echo passed
+QT_QPA_PLATFORM=offscreen /tmp/positron-drive-settings-test && echo passed
 ```
 
 It includes `app/tray.cpp` directly (renaming its `main`). A non-zero exit code identifies the step that failed (see the `return` values in the test).
@@ -29,7 +30,7 @@ FUSE tests against the binary inside a built AppImage:
 
 ```bash
 cd "$(mktemp -d)"
-/path/to/ProtonDriveSuite-linux-x86_64.AppImage --appimage-extract >/dev/null
+/path/to/PositronDrive-linux-x86_64.AppImage --appimage-extract >/dev/null
 /path/to/repo/tests/mount-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
 /path/to/repo/tests/pin-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
 /path/to/repo/tests/offline-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
@@ -50,20 +51,21 @@ Shell scripts should also pass `bash -n`. The build script runs it on `AppRun` a
 
 Run in a test desktop profile or a throwaway user when possible.
 
-1. `--appimage-extract-and-run --versions` prints rclone `v1.76.0-protondrive`, Proton CLI 0.9.0 and the wrapper help.
+1. `--appimage-extract-and-run --versions` prints rclone `v1.76.0-positron-drive`, Proton CLI 0.9.0 and the wrapper help.
 2. `sha256sum -c` passes for the AppImage.
 3. Launch: the settings window opens and the **icon** appears in the window decoration and in the system tray, sharp at the tray's size.
 4. Copy a large file into the drive: the window and tray show *Uploading 1 file…*. Turning **Mount Proton Drive** off asks first; *Keep mounted* leaves it on. Repeat in the KDialog/Zenity menu (see the fallback step below).
-5. With the drive mounted, disconnect the network and run `systemctl --user restart protondrive-suite.service`: the tray gets an amber dot and a notification, and the window explains it. Reconnect: the drive mounts and the tray says so.
+5. With the drive mounted, disconnect the network and run `systemctl --user restart positron-drive.service`: the tray gets an amber dot and a notification, and the window explains it. Reconnect: the drive mounts and the tray says so.
 6. Switch **Language** to Português (Brasil) and back: the window and the tray menu change at once.
 7. Close the window: the tray stays. Left-click reopens it. The menu status matches the real mount state. **Quit tray** leaves the mount running. A second launch while the tray runs does not start a second tray.
 8. Sign in with an account you control. The success message appears.
 9. Mount, open the folder from the window and from the tray. Upload a temporary file and confirm it on the web.
 10. **Free cached space** for a closed, uploaded file: *Cached content removed.*; for an open file: the busy message.
-11. Toggle **Mount at login** on and off and check `systemctl --user is-enabled protondrive-suite.service` after each change. With it on, log out and back in and confirm the drive mounts.
-12. Kill rclone (`systemctl --user kill protondrive-suite.service`) and confirm the service restarts and the mount recovers.
+11. Toggle **Mount at login** on and off and check `systemctl --user is-enabled positron-drive.service` after each change. With it on, log out and back in and confirm the drive mounts.
+12. Kill rclone (`systemctl --user kill positron-drive.service`) and confirm the service restarts and the mount recovers.
 13. With the Dolphin integration: badges change from outline to filled after reading a file; turning **Keep in cache** on shows it checked the next time the menu opens, and **Free cached space** then gives the turn-off message; turning it off and freeing succeeds.
 14. Without Qt (for example `--appimage-extract` and run `AppRun` with `QT_QPA_PLATFORM=invalid`), the KDialog or Zenity menu appears and works.
-15. Clean up the test files on the drive.
+15. Upgrade from v0.3.0 (Proton Drive Suite): with the old version signed in, mounted, **Mount at login** on, a kept file and Português (Brasil) chosen, quit it and launch the new AppImage. The drive mounts again at `~/ProtonDrive` without signing in, **Mount at login** is on, the language is kept, the kept file is still kept, and `~/.local/share/protondrive-suite` and `protondrive-suite.service` are gone.
+16. Clean up the test files on the drive.
 
 Write down in the release notes which steps ran, on which distribution and desktop, and which did not.

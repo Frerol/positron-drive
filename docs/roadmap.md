@@ -9,7 +9,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 1 | Offline use of cached and pinned files | Done (`1ffc0d0`) |
 | 2 | Warn about pending uploads before unmounting | Done (`d4fc4b3`) |
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
-| 4 | **Prepare for a public release** (Proton's third-party rules) | Planned, **top priority** |
+| 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (step 1 done), **top priority** |
 | 5 | Disk space limits for the cache | Planned |
 | 6 | Continuous integration | Planned |
 | 7 | Session-wide loading of the Dolphin plugins | Planned |
@@ -46,9 +46,9 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 **Plan:**
 
-1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). Rename the app and every identifier, keeping one spelling per kind:
+1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). **Done**, together with a green icon (the maintainer's choice on 2026-11-30), except renaming the GitHub repository, which the maintainer does. The controller's `migrate` command moves existing installs, guarded by `tests/migration.sh`. Rename the app and every identifier, keeping one spelling per kind:
 
-   | What | Today | New |
+   | What | Before | New |
    | --- | --- | --- |
    | Product name in UI and docs | Proton Drive Suite | Positron Drive |
    | Repository | `Frerol/protondrive-suite` | `Frerol/positron-drive` |
@@ -61,7 +61,7 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
    | rclone build version | `v1.76.0-protondrive` | `v1.76.0-positron-drive` |
 
    Text may still say what the app works with ("for Proton Drive"); the product name may not use Proton's mark. The mount point stays `~/ProtonDrive` (maintainer's decision, 2026-11-29): it names the service the files come from, not the app, so existing users, shortcuts and the Dolphin integration keep working. Migrate existing installs on first run: stop and disable the old unit, move the data directory (rclone config, cache, pins) and the language setting, rename the remote in the rclone config and the cache directories that carry its name, and remove the old unit file. Posit PBC publishes a code editor called *Positron*. The README and the AppImage guide must say, next to the Proton notice: *Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.*
-2. **Icon away from Proton's identity.** Keep the rclone mark if wanted, but recolour it with a palette that does not imitate Proton's products. Check the rclone logo's terms before publishing.
+2. **Icon away from Proton's identity.** The rclone mark is now green (done with step 1). Still to do: check the rclone logo's terms before publishing.
 3. **Identify the app to Proton.** Set rclone's `app_version` to `external-drive-positron-drive@<version>-stable` in the remote the app configures. Today rclone falls back to `external-drive-rclone@1.0.0-stable` because the build's version suffix is not semver-compatible: valid, but it does not name this app.
 4. **Third-party notice in the app.** Next to **Sign in and configure**, and in the README, state: *This is a third-party application not officially supported by Proton.* (*Este é um aplicativo de terceiros, sem suporte oficial do Proton.*)
 5. **Gentler API use.** The guidelines ask not to poll the API or traverse the file tree often. Directory listings are refreshed when used after `--dir-cache-time` (5 min), and the pin refresher (item 1) re-checks the folders of pinned files every 5 min. Make the refresher interval longer (for example 30 min, configurable) and document the API use. Revisit when rclone's Proton Drive backend supports change events.
@@ -108,15 +108,15 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 ### 11. The drive is mounted only while the app is open
 
-**Why:** today systemd keeps the drive mounted on its own: quitting the tray, closing the window or killing the app leaves it mounted, with no visible app. The mount should last exactly as long as Proton Drive Suite is open, however the app ends: **Quit** in the tray, closing the window when there is no tray, logging out, or the process being killed (for example from the system monitor, even with `SIGKILL`).
+**Why:** today systemd keeps the drive mounted on its own: quitting the tray, closing the window or killing the app leaves it mounted, with no visible app. The mount should last exactly as long as Positron Drive is open, however the app ends: **Quit** in the tray, closing the window when there is no tray, logging out, or the process being killed (for example from the system monitor, even with `SIGKILL`).
 
 **Plan:**
 
-- **Tie the mount to the app process with systemd.** `AppRun` re-runs itself inside a transient scope, `systemd-run --user --scope --unit=protondrive-suite-app`, which holds the tray (or the KDialog/Zenity menu). The mount unit gets `BindsTo=protondrive-suite-app.scope` and `After=protondrive-suite-app.scope`. Verified on the maintainer's machine with transient units: killing the scope's process with `kill -9` makes systemd stop the bound service at once, and the service cannot be started while the scope does not exist. systemd stops rclone with `SIGTERM`, so it unmounts cleanly; a crash of rclone itself is still recovered by `control serve`.
+- **Tie the mount to the app process with systemd.** `AppRun` re-runs itself inside a transient scope, `systemd-run --user --scope --unit=positron-drive-app`, which holds the tray (or the KDialog/Zenity menu). The mount unit gets `BindsTo=positron-drive-app.scope` and `After=positron-drive-app.scope`. Verified on the maintainer's machine with transient units: killing the scope's process with `kill -9` makes systemd stop the bound service at once, and the service cannot be started while the scope does not exist. systemd stops rclone with `SIGTERM`, so it unmounts cleanly; a crash of rclone itself is still recovered by `control serve`.
 - **One instance.** The scope name is unique: a second launch that cannot create it shows the running app's window instead of starting another (this replaces the tray's lock file).
-- **Quit from the tray.** Rename **Quit tray** to **Quit** (*Sair*). When the drive is mounted, ask first that quitting unmounts Proton Drive: **Quit and unmount** (*Sair e desmontar*) or **Cancel** (*Cancelar*). With uploads pending, show the item 2 question first; *Keep mounted* cancels the quit. If unmounting fails, keep the app open and show the error. When the drive is not mounted, quit without asking.
+- **Quit from the tray.** Rename **Quit tray** to **Quit** (*Sair*). When the drive is mounted, ask first that quitting unmounts the drive: **Quit and unmount** (*Sair e desmontar*) or **Cancel** (*Cancelar*). With uploads pending, show the item 2 question first; *Keep mounted* cancels the quit. If unmounting fails, keep the app open and show the error. When the drive is not mounted, quit without asking.
 - **Ending without asking.** Killing the app, logging out or shutting down cannot ask; the drive is unmounted anyway and pending uploads resume at the next mount, as they do today.
-- **Mount at login becomes Open at login** (*Abrir ao iniciar a sessão*). The unit can no longer start by itself, so the switch installs an XDG autostart entry (`~/.config/autostart/protondrive-suite.desktop`) that starts the AppImage (its path from `$APPIMAGE`) with `--autostart`: the app opens in the tray without showing the window and mounts the drive. The unit loses its `[Install]` section; on first run, the new version disables a unit enabled by older versions and turns the switch on instead, so users keep mounting at login.
+- **Mount at login becomes Open at login** (*Abrir ao iniciar a sessão*). The unit can no longer start by itself, so the switch installs an XDG autostart entry (`~/.config/autostart/positron-drive.desktop`) that starts the AppImage (its path from `$APPIMAGE`) with `--autostart`: the app opens in the tray without showing the window and mounts the drive. The unit loses its `[Install]` section; on first run, the new version disables a unit enabled by older versions and turns the switch on instead, so users keep mounting at login.
 - **Opening the app does not mount by itself**, except with `--autostart`. The controller's `mount` fails with a clear message when the app is not running.
 - **Without a system tray** the window is the app: closing it asks the same question and unmounts.
 - **Docs and tests:** update the user guide, architecture (lifetime of the mount, autostart), the `status`/`auto-on`/`auto-off` descriptions, the settings test (quit question, autostart switch) and the manual checklist (kill the app from the system monitor and check that `~/ProtonDrive` is unmounted).

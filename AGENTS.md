@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for every coding agent working on Proton Drive Suite (OpenAI Codex, Claude Code and others), and for people too.
+Instructions for every coding agent working on Positron Drive (OpenAI Codex, Claude Code and others), and for people too.
 This is the **only** copy of the rules: `CLAUDE.md` just imports this file. Change rules here, never in `CLAUDE.md`.
 
 ## 0. How these rules work
@@ -23,17 +23,17 @@ If you depart from a SHOULD, say so in your report or PR and why. Elsewhere in t
 - [docs/rclone-patches.md](docs/rclone-patches.md): before touching `patches/` or porting to a new rclone.
 
 ## 1. Project in one minute
-Proton Drive Suite is a community **Linux x86-64 AppImage** (MIT, like rclone) that signs in to Proton Drive through the **official Proton Drive CLI**, turns that session into an rclone remote
+Positron Drive is a community **Linux x86-64 AppImage** (MIT, like rclone) that signs in to Proton Drive through the **official Proton Drive CLI**, turns that session into an rclone remote
 with a **community wrapper**, and mounts the drive at `~/ProtonDrive` with a **patched rclone** run by a **systemd user service**. A Qt 6 settings window and tray icon (with a KDialog/Zenity
 fallback) drive everything through one Bash controller. The rclone patches add per-file cache **eviction** (`vfs/evict-file`) and **pinning** (`vfs/pin-file`). An optional KDE **Dolphin
 integration** shows cache badges and pin actions. The project is independent and not affiliated with Proton AG.
 
 - Docs index: [docs/README.md](docs/README.md). User-facing behaviour: [docs/user-guide.md](docs/user-guide.md). Build and release: [docs/build.md](docs/build.md).
 - The maintainer (GitHub `Frerol`) speaks **Brazilian Portuguese**. Talk to them in pt-BR. Code, comments, docs, commits and test data are in **English**. The **interface** is bilingual (English and pt-BR), see §7.
-- Repository: `Frerol/protondrive-suite` (private), default branch `main`. Releases `v0.1.0`–`v0.3.0` are on GitHub Releases; local copies of the artifacts live in `dist/vX.Y.Z/` (git-ignored).
+- Repository: `Frerol/positron-drive` (private), default branch `main`. Releases `v0.1.0`–`v0.3.0` are on GitHub Releases; local copies of the artifacts live in `dist/vX.Y.Z/` (git-ignored).
 
 ## 2. Current status
-- Latest release: **v0.3.0** (2026-11-29). Check `git log` and `gh release list --repo Frerol/protondrive-suite` for what changed since.
+- Latest release: **v0.3.0** (2026-11-29). Check `git log` and `gh release list --repo Frerol/positron-drive` for what changed since.
 - There is no CI and no issue tracker workflow yet. Checks run locally (see §5).
 - Planned improvements, their order and known limitations: [docs/roadmap.md](docs/roadmap.md). Mark an item done there (with its commit) when it ships.
 - Update this section only when a release ships or the plan changes. Do not track individual tasks here.
@@ -42,11 +42,11 @@ integration** shows cache badges and pin actions. The project is independent and
 | Path | What | Tests |
 |---|---|---|
 | `app/AppRun` | AppImage entry point: installs components, reloads systemd, runs the tray, KDialog/Zenity fallback menu | manual checklist |
-| `app/protondrive-suite-control` | **The controller.** Every action (`status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `language`, `set-language`) | `tests/mount-recovery.sh`, `tests/language.sh` |
+| `app/positron-drive-control` | **The controller.** Every action (`status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/migration.sh` |
 | `app/tray.cpp` | Qt 6 settings window (`Settings`, `Toggle`), tray icon, `appIcon()` | `tests/settings-toggle.cpp` |
-| `app/protondrive-suite.service` | systemd user unit (runs `control serve`) | manual checklist |
-| `app/protondrive-suite.svg` | **Only source of the icon.** PNGs are rendered at build time, never committed | visual check |
-| `app/protondrive-suite.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
+| `app/positron-drive.service` | systemd user unit (runs `control serve`) | manual checklist |
+| `app/positron-drive.svg` | **Only source of the icon.** PNGs are rendered at build time, never committed | visual check |
+| `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
 | `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, Python pin helper, badge SVGs | `tests/pin-cache.sh` (rclone side), manual |
 | `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/...` |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
@@ -58,8 +58,9 @@ integration** shows cache badges and pin actions. The project is independent and
 ## 4. Environment (maintainer's machine)
 - CachyOS (Arch-based), **KDE Plasma 6 on Wayland**, Qt 6, zsh/fish. `rsvg-convert`, `magick`, `desktop-file-validate`, `qmake6` and a C++20 compiler are installed.
 - **Go is not on `PATH`.** If a task needs a Go build (`build-appimage.sh`, `update-rclone.sh`), stop and ask the maintainer how to provide it (`GO=/path/to/go`). Never download a toolchain on your own.
-- **The suite is installed and in daily use here:** `protondrive-suite.service` is active and enabled, `~/ProtonDrive` holds the maintainer's real files, and the Dolphin integration is installed.
-  You MUST NOT start, stop, restart, enable or disable that service, run `login`, evict or pin real files, delete anything under `~/.local/share/protondrive-suite`, or replace the
+- **The app is installed and in daily use here:** its service is active and enabled, `~/ProtonDrive` holds the maintainer's real files, and the Dolphin integration is installed.
+  Until the maintainer upgrades, it is v0.3.0 under the old name (`protondrive-suite.service`, `~/.local/share/protondrive-suite`); afterwards it uses the `positron-drive` names. Never run `control migrate` here yourself.
+  You MUST NOT start, stop, restart, enable or disable that service, run `login`, evict or pin real files, delete anything under either data directory, or replace the
   installed binaries (`AppRun` and `--install-components` do that) without asking. Tests that need a mount use their own `mktemp -d` folders (§5).
 - You cannot see the screen. For anything visual (tray icon, window, Dolphin badges), ask the maintainer to look and describe it. Never take screenshots without asking.
   Offscreen Qt (`QT_QPA_PLATFORM=offscreen`) is fine for automated checks.
@@ -71,17 +72,18 @@ integration** shows cache badges and pin actions. The project is independent and
 ./tests/language.sh                                         # controller language rules (safe anywhere)
 ./tests/uploads.sh                                          # pending uploads in status and the unmount guard (mocked)
 ./tests/service-state.sh                                    # service problems in status and signing in while failing (mocked)
-c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/protondrive-settings-test tests/settings-toggle.cpp \
-    $(pkg-config --cflags --libs Qt6Widgets Qt6Test) && QT_QPA_PLATFORM=offscreen /tmp/protondrive-settings-test   # Qt window
+./tests/migration.sh                                        # moving an install made under the old name, Proton Drive Suite (mocked)
+c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/positron-drive-settings-test tests/settings-toggle.cpp \
+    $(pkg-config --cflags --libs Qt6Widgets Qt6Test) && QT_QPA_PLATFORM=offscreen /tmp/positron-drive-settings-test   # Qt window
 ./tests/mount-cache.sh PATH/TO/rclone-protondrive           # eviction on a temporary local FUSE mount
 ./tests/pin-cache.sh PATH/TO/rclone-protondrive             # pinning on a temporary local FUSE mount
 ./tests/offline-cache.sh PATH/TO/rclone-protondrive         # offline use: localhost SFTP server that the test stops
-for f in app/AppRun app/protondrive-suite-control scripts/*.sh tests/*.sh; do bash -n "$f"; done   # syntax
-desktop-file-validate app/protondrive-suite.desktop
+for f in app/AppRun app/positron-drive-control scripts/*.sh tests/*.sh; do bash -n "$f"; done   # syntax
+desktop-file-validate app/positron-drive.desktop
 ./scripts/update-rclone.sh v1.76.0 --test-only              # patched rclone build + both FUSE tests (needs Go)
 ./scripts/build-appimage.sh                                 # full AppImage into dist/ (needs Go and network; refuses to overwrite)
 ```
-Run every test the change could affect before reporting. The FUSE tests MAY use the rclone in `~/.local/share/protondrive-suite/bin/rclone-protondrive` read-only; they never touch `~/ProtonDrive`.
+Run every test the change could affect before reporting. The FUSE tests MAY use the rclone in `~/.local/share/positron-drive/bin/rclone-protondrive` read-only; they never touch `~/ProtonDrive`.
 
 ## 6. Git, commits and releases
 - Commits SHOULD be small and focused. The existing style is a short imperative subject in sentence case without a type prefix
@@ -104,10 +106,10 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - The controller is the **only** place that does work. UIs call it; they never call rclone, systemd or the Proton CLI themselves (the Dolphin helper's rc call is the one existing exception).
 - Its interface is a contract shared by `app/tray.cpp`, the fallback menu in `app/AppRun`, `tests/` and the docs: the `status` output (`mounted|unmounted enabled|disabled UPLOADS none|offline|signin|failed`),
   the `release` exit codes (**3** busy, **4** pinned, 2 usage, 1 other) and `unmount`'s **5** (uploads pending; `--force` overrides). Change them everywhere at once, and update `docs/architecture.md` §4.
-- Never act on a mount whose source is not exactly `protondrive-suite:`. Only detach our own mount when `stat` reports *Transport endpoint is not connected*.
-- The rc API runs with `--rc-no-auth`, which is only safe because it listens on `unix://$XDG_RUNTIME_DIR/protondrive-suite/rc.sock` in a 0700 runtime directory. **Never** expose it on TCP.
-- Keep `umask 077` and the `RCLONE_CONFIG`/`RCLONE_CACHE_DIR` exports, so the suite never touches the user's own rclone config or cache.
-- The unit's `ExecStart` MUST point at the copy in `~/.local/share/protondrive-suite/bin`, never into the AppImage: the AppImage mount disappears when it exits.
+- Never act on a mount whose source is not exactly `positron-drive:`. Only detach our own mount when `stat` reports *Transport endpoint is not connected*.
+- The rc API runs with `--rc-no-auth`, which is only safe because it listens on `unix://$XDG_RUNTIME_DIR/positron-drive/rc.sock` in a 0700 runtime directory. **Never** expose it on TCP.
+- Keep `umask 077` and the `RCLONE_CONFIG`/`RCLONE_CACHE_DIR` exports, so the app never touches the user's own rclone config or cache.
+- The unit's `ExecStart` MUST point at the copy in `~/.local/share/positron-drive/bin`, never into the AppImage: the AppImage mount disappears when it exits.
 - `AppRun` replaces binaries with `install` to a `.name.new` file then `mv -fT`, because the running service may be executing them. Keep that pattern for any file it installs.
 - `login` requires the drive to be unmounted; `mount` and `auto-on` require the remote to exist. Keep those guards in the controller, not only in the UI.
 
@@ -142,6 +144,6 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - Badges read cache files directly and MUST NOT call rclone or the network.
 
 ## 8. When to stop and ask the maintainer
-You MUST stop and ask before: anything that touches the installed suite, the running service or the real `~/ProtonDrive`; visual or UX choices (window layout, wording, icon);
+You MUST stop and ask before: anything that touches the installed app, the running service or the real `~/ProtonDrive`; visual or UX choices (window layout, wording, icon);
 new dependencies or pinned-input updates; licensing, naming or branding questions; anything needing a Proton account or a Go toolchain you do not have; tagging, releasing or pushing;
 and any destructive git operation.
