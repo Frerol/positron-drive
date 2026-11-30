@@ -126,7 +126,8 @@ choose() {
         login "$(t 'Sign in and configure' 'Entrar e configurar')" \
         open "$(t 'Open mounted folder' 'Abrir pasta montada')" \
         release "$(t 'Free cached space' 'Liberar espaço do cache')" \
-        language "$(t 'Language' 'Idioma')"
+        language "$(t 'Language' 'Idioma')" \
+        about "$(t 'About' 'Sobre')"
 }
 
 choose_language() {
@@ -214,6 +215,21 @@ while :; do
         release)
             file=$(pick_file) || continue
             run_task release "$file"
+            ;;
+        about)
+            message "Positron Drive
+
+$(t 'Mounts Proton Drive as a folder and lets you free or keep its cache one file at a time.' \
+    'Monta o Proton Drive como uma pasta e permite liberar ou manter o cache um arquivo por vez.')
+
+$(t 'This is a third-party application not officially supported by Proton. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.' \
+    'Este é um aplicativo de terceiros, sem suporte oficial do Proton. O Positron Drive é um projeto independente, sem vínculo, endosso ou relação com a Posit PBC ou com o editor de código Positron.')
+
+$(t 'Free software under the MIT license. The icon is based on the rclone logo.' \
+    'Software livre sob a licença MIT. O ícone é baseado no logotipo do rclone.')
+
+$(t 'If Positron Drive is useful to you, you can support it on Ko-fi:' \
+    'Se o Positron Drive for útil para você, apoie o projeto no Ko-fi:') https://ko-fi.com/P2S82BD7LL"
             ;;
         language)
             choice=$(choose_language) || continue

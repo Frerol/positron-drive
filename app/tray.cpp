@@ -170,8 +170,8 @@ QString ui(const char *english)
          "For mount details, run journalctl --user -u positron-drive.service.",
          "A ação falhou. Verifique a configuração, o FUSE e a conexão. "
          "Para detalhes da montagem, execute journalctl --user -u positron-drive.service."},
-        {"Could not start the Proton Drive controller.", "Não foi possível iniciar o controlador do Proton Drive."},
-        {"Could not check the Proton Drive settings.", "Não foi possível verificar as configurações do Proton Drive."},
+        {"Could not start the Positron Drive controller.", "Não foi possível iniciar o controlador do Positron Drive."},
+        {"Could not check the Positron Drive settings.", "Não foi possível verificar as configurações do Positron Drive."},
         {"Could not save the language setting.", "Não foi possível salvar a preferência de idioma."},
         {"Complete sign-in in your browser.", "Conclua o login no navegador."},
         {"Updating…", "Atualizando…"},
@@ -208,6 +208,20 @@ QString ui(const char *english)
         {"Quit tray", "Sair da bandeja"},
         {"Positron Drive — mounted", "Positron Drive — montado"},
         {"Positron Drive — unmounted", "Positron Drive — desmontado"},
+        {"About", "Sobre"},
+        {"About Positron Drive", "Sobre o Positron Drive"},
+        {"Mounts Proton Drive as a folder and lets you free or keep its cache one file at a time.",
+         "Monta o Proton Drive como uma pasta e permite liberar ou manter o cache um arquivo por vez."},
+        {"This is a third-party application not officially supported by Proton. "
+         "Positron Drive is an independent project. It is not affiliated with, endorsed by or related to "
+         "Posit PBC or its Positron code editor.",
+         "Este é um aplicativo de terceiros, sem suporte oficial do Proton. "
+         "O Positron Drive é um projeto independente, sem vínculo, endosso ou relação com a "
+         "Posit PBC ou com o editor de código Positron."},
+        {"Free software under the MIT license. The icon is based on the rclone logo.",
+         "Software livre sob a licença MIT. O ícone é baseado no logotipo do rclone."},
+        {"If Positron Drive is useful to you, you can support it on Ko-fi:",
+         "Se o Positron Drive for útil para você, apoie o projeto no Ko-fi:"},
     };
     const QString key = QString::fromUtf8(english);
     return language::current == "pt_BR" ? portuguese.value(key, key) : key;
@@ -233,6 +247,29 @@ QString problemText(const QString &problem)
     return {};
 }
 
+const char *const supportUrl = "https://ko-fi.com/P2S82BD7LL";
+
+// Shows what the app is, its notices and where to support it.
+void showAbout(QWidget *parent, const QIcon &icon)
+{
+    QMessageBox about(parent);
+    about.setObjectName("about");
+    about.setWindowTitle(ui("About Positron Drive"));
+    about.setIconPixmap(icon.pixmap(64, 64));
+    about.setTextFormat(Qt::RichText);
+    about.setText(QString("<h3>Positron Drive</h3><p>%1</p><p>%2</p><p>%3</p><p>%4<br><a href=\"%5\">%5</a></p>")
+                      .arg(ui("Mounts Proton Drive as a folder and lets you free or keep its cache one file at a time."),
+                           ui("This is a third-party application not officially supported by Proton. "
+                              "Positron Drive is an independent project. It is not affiliated with, endorsed by "
+                              "or related to Posit PBC or its Positron code editor."),
+                           ui("Free software under the MIT license. The icon is based on the rclone logo."),
+                           ui("If Positron Drive is useful to you, you can support it on Ko-fi:"),
+                           QString(supportUrl)));
+    about.setTextInteractionFlags(Qt::TextBrowserInteraction);
+    about.setStandardButtons(QMessageBox::Close);
+    about.exec();
+}
+
 // The app icon with a dot in the corner: amber while offline, red for errors.
 QIcon withBadge(const QIcon &icon, const QColor &color)
 {
@@ -255,7 +292,7 @@ QIcon withBadge(const QIcon &icon, const QColor &color)
 class Settings final : public QDialog
 {
 public:
-    explicit Settings(const QIcon &icon)
+    explicit Settings(const QIcon &icon) : icon(icon)
     {
         language::current = language::effective(language::saved());
         setWindowTitle("Positron Drive");
@@ -285,6 +322,11 @@ public:
         languageRow->addWidget(&languageLabel);
         languageRow->addWidget(&languageChoice, 1);
         layout->addLayout(languageRow);
+        about.setObjectName("about");
+        auto *aboutRow = new QHBoxLayout;
+        aboutRow->addStretch(1);
+        aboutRow->addWidget(&about);
+        layout->addLayout(aboutRow);
         feedback.setWordWrap(true);
         feedback.setVisible(false);
         layout->addWidget(&feedback);
@@ -319,6 +361,7 @@ public:
         });
         connect(&login, &QPushButton::clicked, this, [this] { run("login"); });
         connect(&open, &QPushButton::clicked, this, [this] { openFolder(); });
+        connect(&about, &QPushButton::clicked, this, [this] { showAbout(this, this->icon); });
         connect(&release, &QPushButton::clicked, this, [this] {
             const QString file = QFileDialog::getOpenFileName(this, ui("Choose a file to free from the cache"),
                                                              mountPath);
@@ -365,7 +408,7 @@ public:
         connect(&task, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
                 action.clear();
-                showFeedback(ui("Could not start the Proton Drive controller."));
+                showFeedback(ui("Could not start the Positron Drive controller."));
                 refresh();
             }
         });
@@ -395,7 +438,7 @@ public:
         connect(&probe, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
                 known = false;
-                showFeedback(ui("Could not check the Proton Drive settings."));
+                showFeedback(ui("Could not check the Positron Drive settings."));
                 updateControls();
             }
         });
@@ -475,6 +518,7 @@ private:
         release.setText(ui("Free cached space"));
         languageLabel.setText(ui("Language"));
         languageChoice.setItemText(0, ui("System default"));
+        about.setText(ui("About"));
     }
 
     void refresh()
@@ -523,6 +567,8 @@ private:
     QPushButton login;
     QPushButton open;
     QPushButton release;
+    QPushButton about;
+    const QIcon icon;
     QLabel languageLabel;
     QComboBox languageChoice;
     QLabel uploadStatus;
@@ -572,6 +618,7 @@ int main(int argc, char **argv)
     QAction *open = menu.addAction(QString{});
     open->setEnabled(false);
     menu.addSeparator();
+    QAction *about = menu.addAction(QString{});
     QAction *quit = menu.addAction(QString{});
     tray.setContextMenu(&menu);
 
@@ -603,6 +650,7 @@ int main(int argc, char **argv)
         }
         settings->setText(ui("Settings"));
         open->setText(ui("Open mounted folder"));
+        about->setText(ui("About"));
         quit->setText(ui("Quit tray"));
     };
     retranslate();
@@ -620,6 +668,7 @@ int main(int argc, char **argv)
         }
     });
     QObject::connect(open, &QAction::triggered, &window, &Settings::openFolder);
+    QObject::connect(about, &QAction::triggered, &app, [&] { showAbout(nullptr, icon); });
     QObject::connect(quit, &QAction::triggered, &app, &QApplication::quit);
     window.onStatus = [&](bool mounted, int pending, const QString &current) {
         mountState = mounted ? 1 : 0;

@@ -66,6 +66,10 @@ esac
         || languageChoice->currentData() != "system") {
         return 5;
     }
+    auto *aboutButton = window.findChild<QPushButton *>("about");
+    if (!aboutButton || aboutButton->text() != "About" || !aboutButton->isEnabled()) {
+        return 26;
+    }
 
     const auto waitState = [&](bool mounted, bool enabled) {
         for (int elapsed = 0; elapsed < 5000; elapsed += 20) {
@@ -223,6 +227,26 @@ esac
     Settings portuguese(QIcon{});
     if (portuguese.findChild<QCheckBox *>("mount")->text() != "Montar o Proton Drive") {
         return 16;
+    }
+
+    // About opens a box with the notices and the Ko-fi link, in the interface language.
+    auto *portugueseAbout = portuguese.findChild<QPushButton *>("about");
+    if (!portugueseAbout || portugueseAbout->text() != "Sobre") {
+        return 27;
+    }
+    QString aboutTitle, aboutText;
+    QTimer::singleShot(50, [&] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            box && box->objectName() == "about") {
+            aboutTitle = box->windowTitle();
+            aboutText = box->text();
+            box->close();
+        }
+    });
+    portugueseAbout->click();
+    if (aboutTitle != "Sobre o Positron Drive" || !aboutText.contains("https://ko-fi.com/P2S82BD7LL")
+        || !aboutText.contains("sem suporte oficial do Proton") || !aboutText.contains("Posit PBC")) {
+        return 28;
     }
     return 0;
 }

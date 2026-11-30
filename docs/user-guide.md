@@ -57,6 +57,7 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 | **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
 | **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |
 | **Language** | **System default**, **English** or **Português (Brasil)**. See [Language](#6-language). |
+| **About** | What the app is, its notices (third-party app, not affiliated with Proton or Posit), its licence, and the [Ko-fi page](https://ko-fi.com/P2S82BD7LL) where you can support the project. |
 
 The window re-reads the real state every 3 seconds, so it also reflects changes made from the tray, the command line or another session. While an action runs, all controls are disabled and a message such as *Updating…* is shown. If an action fails, the switch returns to the real state and an explanation appears under the buttons.
 
@@ -65,7 +66,7 @@ The window re-reads the real state every 3 seconds, so it also reflects changes 
 When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Positron Drive icon in the tray.
 
 - **Left-click** the icon to open the settings window.
-- **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder** and **Quit tray**.
+- **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder**, **About** and **Quit tray**.
 - Hover to see the status in the tooltip.
 - A **dot on the icon** means the drive is not running as it should: **amber** when there is no connection (it mounts by itself when the connection returns), **red** when the session expired or another error stopped it. The menu, the tooltip and the settings window say which.
 - The tray shows a **notification** when such a problem appears, when the drive mounts again after one, and when the drive stops being mounted without you turning it off in the window. Click it to open the settings.

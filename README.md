@@ -1,4 +1,8 @@
-# Positron Drive
+<p align="center"><img src="app/positron-drive.svg" alt="Positron Drive icon" width="128" height="128"></p>
+
+<h1 align="center">Positron Drive</h1>
+
+<p align="center"><a href="https://ko-fi.com/P2S82BD7LL"><img src="https://img.shields.io/badge/Ko--fi-Support%20the%20project-FF5E5B?logo=ko-fi&amp;logoColor=white" alt="Support the project on Ko-fi"></a></p>
 
 A community Linux AppImage for signing in to Proton Drive, mounting it as a folder, and freeing cached space for individual files. The project is independent and is not affiliated with or supported by Proton AG. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.
 
@@ -63,6 +67,10 @@ To update, finish pending transfers, unmount using the app, and launch the new A
 ## Build, test, and maintain
 
 See [Building and releasing](docs/build.md) for pinned dependencies, the build command and how to update a dependency, and [Testing](docs/testing.md) for the automated tests and the release checklist. Contributors and coding agents follow [AGENTS.md](AGENTS.md). The [rclone patches](docs/rclone-patches.md) add `vfs/evict-file` (frees one closed, uploaded file and refuses busy ones), `vfs/pin-file` (keeps a file in the cache) and offline use of cached files (last known listings, no cache loss on a missing hash, and automatic download of kept files that changed elsewhere).
+
+## Support
+
+Positron Drive is free and maintained in spare time. If it is useful to you, you can support it on [Ko-fi](https://ko-fi.com/P2S82BD7LL). The app links there from **About** in the settings window and the tray menu.
 
 ## Licensing and publication
 
