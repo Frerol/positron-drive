@@ -13,7 +13,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 5 | Disk space limits for the cache | Done |
 | 6 | Continuous integration | Planned |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Planned |
-| 8 | Version information and updates | Planned |
+| 8 | Version information and updates | Version information done. Updates planned |
 | 9 | One check for the interface language rule | Planned |
 | 10 | A "kept" badge in Dolphin | Planned |
 | 11 | The drive is mounted only while the app is open | Planned |
@@ -89,9 +89,9 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 ### 8. Version information and updates
 
-**Why:** the desktop file has no version, so Gear Lever cannot show one (and appends a hash to the name unless integrated with `--replace`), and the app has no "About".
+**Done.** The AppImage desktop entry carries `X-AppImage-Version`, the Qt and fallback About boxes show the version, and `--versions` prints it first. All use the release version set in the controller.
 
-**Plan:** `X-AppImage-Version` in the desktop file, a version in the settings window and in `--versions`, and AppImage update information (zsync on GitHub Releases) so Gear Lever can update the app. Updates from a private repository need a token, so this may wait until the repository is public. **Effort:** small.
+**Planned.** Add AppImage update information (zsync on GitHub Releases) so Gear Lever can update the app. Updates from a private repository need a token, so this may wait until the repository is public. **Effort:** small.
 
 ### 9. One check for the interface language rule
 

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+version=$(bash "$project/app/positron-drive-control" version)
 out=${1:-"$project/dist"}
 mkdir -p -- "$out"
 out=$(cd -- "$out" && pwd)
@@ -66,6 +67,7 @@ install -m 0755 "$project/app/AppRun" "$app/AppRun"
 install -m 0755 "$project/app/positron-drive-control" "$app/usr/bin/"
 install -m 0644 "$project/app/positron-drive.service" "$app/usr/share/"
 install -m 0644 "$project/app/positron-drive.desktop" "$project/docs/appimage-guide.md" "$app/"
+printf 'X-AppImage-Version=%s\n' "$version" >> "$app/positron-drive.desktop"
 icons="$app/usr/share/icons/hicolor"
 install -D -m 0644 "$project/app/positron-drive.svg" "$icons/scalable/apps/positron-drive.svg"
 # The colour app icon, and the monochrome tray icons for light and dark colour
@@ -85,7 +87,7 @@ install -m 0644 "$project/app/tray.cpp" "$project/patches/"vfs-{evict-file,pin-f
 git -C "$work/wrapper" archive --format=tar.gz --prefix=protondrive-source/ HEAD \
     > "$app/usr/share/source/protondrive-source.tar.gz"
 c++ -std=c++20 -Wall -Wextra -O2 -fPIC -o "$app/usr/bin/positron-drive-tray" \
-    "$project/app/tray.cpp" $(pkg-config --cflags --libs Qt6Widgets)
+    -DPOSITRON_DRIVE_VERSION="\"$version\"" "$project/app/tray.cpp" $(pkg-config --cflags --libs Qt6Widgets)
 desktop-file-validate "$app/positron-drive.desktop"
 bash -n "$app/AppRun"
 bash -n "$app/usr/bin/positron-drive-control"

@@ -35,7 +35,7 @@ Other command-line options:
 
 | Option | Effect |
 | --- | --- |
-| `--versions` | Prints the versions of the bundled rclone, Proton CLI and wrapper, then exits |
+| `--versions` | Prints the Positron Drive version first, followed by the bundled rclone and Proton CLI versions and the wrapper help |
 | `--install-components` | Only installs or refreshes the helper programs and the user service, then exits |
 
 ## 3. First sign-in
@@ -60,7 +60,7 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 | **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |
 | **Cache limit** | **No limit** (default), **5 GB**, **10 GB**, **20 GB** or **50 GB**. Below it, while mounted: how much space the cache uses and how much of it is kept files. See [Cache size](#cache-size). |
 | **Language** | **System default**, **English** or **Português (Brasil)**. See [Language](#6-language). |
-| **About** | What the app is, its notices (third-party app, not affiliated with Proton or Posit), its licence, and the [Ko-fi page](https://ko-fi.com/P2S82BD7LL) where you can support the project. |
+| **About** | The Positron Drive version, what the app is, its notices (third-party app, not affiliated with Proton or Posit), its licence, and the [Ko-fi page](https://ko-fi.com/P2S82BD7LL) where you can support the project. |
 
 The window re-reads the real state every 3 seconds, so it also reflects changes made from the tray, the command line or another session. While an action runs, all controls are disabled and a message such as *Updating…* is shown. If an action fails, the switch returns to the real state and an explanation appears under the buttons.
 
