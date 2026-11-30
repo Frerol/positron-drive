@@ -75,4 +75,10 @@ printf '%s\n' 'inactive dead' > "$SERVICE_STATE"
 test "$(cat "$TEST_LOG")" = "$(printf '%s\n' 'proton-drive auth' 'protondrive --rclone-bin')"
 printf '%s\n' 'active running' > "$SERVICE_STATE"
 if "$control" login 2>/dev/null; then exit 1; fi
-printf '%s\n' 'Service problems are classified and signing in recovers a failing mount.'
+# Stopping the unit ends rclone with SIGTERM (exit 143). The unit must count
+# that as success, or every unmount leaves it "failed" and shows an error.
+unit="$project/app/positron-drive.service"
+awk '/^\[/ { section = $0 } section == "[Service]" && /^SuccessExitStatus=/ { print }' "$unit" |
+    grep -Eq '(=|[[:space:]])143([[:space:]]|$)' ||
+    { printf '%s\n' 'The unit does not treat exit 143 (stopped by SIGTERM) as success.' >&2; exit 1; }
+printf '%s\n' 'Service problems are classified, signing in recovers a failing mount, and a stopped unit is not failed.'

@@ -8,6 +8,9 @@ ExecStart="%h/.local/share/positron-drive/bin/positron-drive-control" serve
 RuntimeDirectory=positron-drive
 RuntimeDirectoryMode=0700
 Restart=on-failure
+# Stopping the unit sends SIGTERM; rclone then unmounts and exits with 143.
+# That is a clean stop, not a failure.
+SuccessExitStatus=143
 RestartSec=10s
 TimeoutStopSec=75s
 

@@ -116,7 +116,7 @@ While an action runs, the window kills any running status probe, ignores probe r
 
 ### Mount and unmount
 
-`mount` → `systemctl --user start` → unit runs `control serve` → stale-mount recovery → `rclone mount`. The unit has `Restart=on-failure` with a 10 s delay. `unmount` stops the unit; systemd sends SIGTERM and rclone flushes what it can within `TimeoutStopSec=75s`.
+`mount` → `systemctl --user start` → unit runs `control serve` → stale-mount recovery → `rclone mount`. The unit has `Restart=on-failure` with a 10 s delay. `unmount` stops the unit; systemd sends SIGTERM and rclone flushes what it can within `TimeoutStopSec=75s`. rclone then exits with 143, which the unit lists in `SuccessExitStatus`, so a stopped drive is `inactive`, not `failed`, and shows no error.
 
 ### Service problems
 
