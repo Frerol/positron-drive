@@ -2,6 +2,8 @@
 
 Instructions for every coding agent working on Positron Drive (OpenAI Codex, Claude Code and others), and for people too.
 This is the **only** copy of the rules: `CLAUDE.md` just imports this file. Change rules here, never in `CLAUDE.md`.
+If an `AGENTS.local.md` file exists next to this one, read it too. It is git-ignored and describes the machine you work on and its developer's preferences
+(language, toolchain paths, an installed copy of the app). It may add constraints but never relaxes a MUST in this file. Never commit it or copy its contents into tracked files.
 
 ## 0. How these rules work
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119 and RFC 8174. A MUST has no exceptions.
@@ -29,8 +31,8 @@ fallback) drive everything through one Bash controller. The rclone patches add p
 integration** shows cache badges and pin actions. The project is independent and not affiliated with Proton AG.
 
 - Docs index: [docs/README.md](docs/README.md). User-facing behaviour: [docs/user-guide.md](docs/user-guide.md). Build and release: [docs/build.md](docs/build.md).
-- The maintainer (GitHub `Frerol`) speaks **Brazilian Portuguese**. Talk to them in pt-BR. Code, comments, docs, commits and test data are in **English**. The **interface** is bilingual (English and pt-BR), see §7.
-- Repository: `Frerol/positron-drive` (private), default branch `main`. Releases `v0.1.0`–`v0.3.0` are on GitHub Releases; local copies of the artifacts live in `dist/vX.Y.Z/` (git-ignored).
+- Code, comments, docs, commits and test data are in **English**. Talk to the developer in the language `AGENTS.local.md` names, otherwise in English. The **interface** is bilingual (English and pt-BR), see §7.
+- Repository: `Frerol/positron-drive`, default branch `main`. Releases `v0.1.0`–`v0.3.0` are on GitHub Releases; local copies of the artifacts live in `dist/vX.Y.Z/` (git-ignored).
 
 ## 2. Current status
 - Latest release: **v0.3.0** (2026-11-29). Check `git log` and `gh release list --repo Frerol/positron-drive` for what changed since.
@@ -55,17 +57,17 @@ integration** shows cache badges and pin actions. The project is independent and
 | `tests/` | See [docs/testing.md](docs/testing.md) | — |
 | `docs/` | Documentation. `docs/appimage-guide.md` is shipped inside the AppImage | — |
 
-## 4. Environment (maintainer's machine)
-- CachyOS (Arch-based), **KDE Plasma 6 on Wayland**, Qt 6, zsh/fish. `rsvg-convert`, `magick`, `desktop-file-validate`, `qmake6` and a C++20 compiler are installed.
-- **Go** comes from the distribution's `go` package: `/usr/lib/go/bin/go`, linked as `/usr/bin/go` and on `PATH`. Use it for Go builds (`build-appimage.sh`, `update-rclone.sh`).
-  If it is missing, stop and ask the maintainer. Never download a toolchain on your own.
-- **The app is installed and in daily use here:** its service is active and enabled, `~/ProtonDrive` holds the maintainer's real files, and the Dolphin integration is installed.
-  Until the maintainer upgrades, it is v0.3.0 under the old names (the unit and data directory that `control migrate` moves); afterwards it uses the `positron-drive` names. Never run `control migrate` here yourself.
-  You MUST NOT start, stop, restart, enable or disable that service, run `login`, evict or pin real files, delete anything under either data directory, or replace the
-  installed binaries (`AppRun` and `--install-components` do that) without asking. Tests that need a mount use their own `mktemp -d` folders (§5).
-- You cannot see the screen. For anything visual (tray icon, window, Dolphin badges), ask the maintainer to look and describe it. Never take screenshots without asking.
+## 4. Environment
+- Development happens on Linux x86-64 with a systemd user session, FUSE (`fusermount3`), Qt 6 and, for the Dolphin integration, KDE Plasma 6 and KF6.
+  The checks in §5 need `rsvg-convert`, ImageMagick (`magick`), `desktop-file-validate`, `qmake6`, `pkg-config`, a C++20 compiler and, for Go builds (`build-appimage.sh`, `update-rclone.sh`),
+  Go on `PATH` or given as `GO=/path/to/go`. If a tool is missing, stop and ask. Never download a toolchain on your own.
+- **The app may be installed and in daily use on the machine you work on** (`AGENTS.local.md` says so when it is). Treat that installation as the user's:
+  you MUST NOT start, stop, restart, enable or disable `positron-drive.service`, run `login` or `migrate`, evict or pin real files, touch the real `~/ProtonDrive`, delete anything under
+  `~/.local/share/positron-drive` or `~/.config/positron-drive`, or replace the installed binaries (`AppRun` and `--install-components` do that) without asking.
+  Reading its state (`systemctl --user status`, `journalctl --user`) is fine. Tests that need a mount use their own `mktemp -d` folders (§5).
+- You cannot see the screen. For anything visual (tray icon, window, Dolphin badges), ask the developer to look and describe it. Never take screenshots without asking.
   Offscreen Qt (`QT_QPA_PLATFORM=offscreen`) is fine for automated checks.
-- `/tmp` is a RAM-backed tmpfs. Do not put SDKs, Go caches or repo copies there to get around a sandbox restriction: if a command is blocked, stop and report which and why. Clean up temporary files.
+- Do not put SDKs, Go caches or repo copies in `/tmp` (often RAM-backed) to get around a sandbox restriction: if a command is blocked, stop and report which and why. Clean up temporary files.
 
 ## 5. Commands
 ```sh
@@ -119,7 +121,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - Every user-visible string MUST exist in English and Brazilian Portuguese, added in the same change: `ui()` table in `tray.cpp`, `say` in the controller, `t` in `AppRun`,
   `portuguese()` in the Dolphin plugin and helper. Ask the maintainer to review new Portuguese wording if unsure.
 - The language resolution rule is implemented four times (tray, controller, Dolphin plugin, Dolphin helper). Change all of them together; `tests/language.sh` and `tests/settings-toggle.cpp` guard two of them.
-- Tests MUST pin the language (`LANG=C`, a temporary `XDG_CONFIG_HOME`), because the maintainer's machine runs in `pt_BR`.
+- Tests MUST pin the language (`LANG=C`, a temporary `XDG_CONFIG_HOME`), because a developer's machine may run in any locale.
 - Write Portuguese in natural pt-BR, with accents, and use the app's existing terms (*montar*, *drive*, *cache*, *Manter no cache*).
 
 **Qt tray and window (`app/tray.cpp`)**
