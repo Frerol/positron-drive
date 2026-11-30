@@ -9,7 +9,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
-#include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
 #include <QtConcurrentRun>
@@ -33,8 +32,7 @@ QStringList icons(Status status)
         return {};
     }
     const QString name = status == Status::Complete ? "complete.svg" : "incomplete.svg";
-    return {QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-            + "/positron-drive-dolphin/" + name};
+    return {QDir::homePath() + "/.local/share/positron-drive/dolphin/" + name};
 }
 
 QByteArray mountId()

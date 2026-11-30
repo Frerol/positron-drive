@@ -28,7 +28,7 @@
 
 Design principles:
 
-- **One controller.** Every interface (Qt window, tray, KDialog/Zenity menu, tests) calls the Bash controller. No UI talks to rclone or systemd directly, except the Dolphin pin helper (which calls the rc socket).
+- **One controller.** Every interface (Qt window, tray, KDialog/Zenity menu, tests) calls the Bash controller. No UI talks to rclone or systemd directly; the Dolphin plugin's **Keep in cache** action runs `control pin`/`unpin` too.
 - **The drive is mounted exactly while the app is open.** `AppRun` runs the app in a transient systemd scope, `positron-drive-app.scope`, and the mount unit is bound to it (`BindsTo=`, `After=`). However the app ends (**Quit**, closing the window without a tray, logging out, or the process being killed, even with `SIGKILL`), systemd stops the unit, and rclone unmounts cleanly on `SIGTERM`. The unit cannot start without the scope. systemd still owns the rclone process, and the executables it needs are copied out of the AppImage, so replacing the AppImage file does not break a running mount.
 - **State is read, not remembered.** The UI never stores whether the drive is mounted. It asks `control status` every 3 seconds, so external changes are reflected.
 - **Never take over a foreign mount.** The app only touches a mount whose source is `positron-drive:`.
@@ -47,7 +47,7 @@ Design principles:
 | Community wrapper | `danslabs/protondrive-for-linux`, pinned commit | `bin/protondrive` | Turns the Proton CLI session into an rclone remote |
 | Icon | `app/positron-drive.svg`; tray: `app/positron-drive-tray-light.svg` and `-dark.svg` | `usr/share/icons/hicolor/*/apps/` and `positron-drive.png` in the AppImage | Colour icon for the app, window and notifications; the tray shows the monochrome icon that matches the colour scheme (`darkScheme()`: Qt's colour scheme, else the palette) and switches when the scheme changes |
 | Desktop entry | `app/positron-drive.desktop` | AppImage root | Metadata for AppImage integrators |
-| Dolphin integration | `app/dolphin/`, `scripts/install-dolphin.sh` | `~/.local/share/positron-drive-dolphin/`, `~/.local/bin/` | Cache badges and pin actions. Not part of the AppImage. See [Dolphin integration](dolphin-integration.md) |
+| Dolphin integration | `app/dolphin/`, built by `scripts/build-dolphin-plugins.sh` | `usr/lib/positron-drive/dolphin/` in the AppImage; installed by the controller to `~/.local/share/positron-drive/dolphin/`, loaded through `~/.config/environment.d/positron-drive.conf` | Cache badges and the **Keep in cache** action. See [Dolphin integration](dolphin-integration.md) |
 
 ## 3. Files and paths
 
@@ -64,6 +64,9 @@ Design principles:
 | `$XDG_RUNTIME_DIR/positron-drive-app/show` | A request from a second launch to show the running app's window; the tray watches the folder and deletes the file | `AppRun` |
 | `$XDG_CONFIG_HOME/autostart/positron-drive.desktop` | **Open at login**: an XDG autostart entry, `Exec="$APPIMAGE" --autostart` | Settings window or `control auto-on` |
 | `$XDG_CONFIG_HOME/positron-drive/cache-limit` | Cache size limit in GiB (a whole number). Absent means "no limit" | Settings window or `control set-cache-limit` |
+| `~/.local/share/positron-drive/dolphin/` | Dolphin plugins and badge images, when the integration is on | `control dolphin-sync` |
+| `$XDG_CONFIG_HOME/environment.d/positron-drive.conf` | Adds the Dolphin plugins to `QT_PLUGIN_PATH` for the session, when the integration is on | `control dolphin-sync` |
+| `$XDG_CONFIG_HOME/positron-drive/dolphin` | Dolphin integration choice: `on` or `off`. Absent means on | Settings window or `control set-dolphin` |
 | `$XDG_CONFIG_HOME/positron-drive/language` | Interface language choice: `en` or `pt_BR`. Absent means "system default" | Settings window or `control set-language` |
 
 `AppRun` and the controller run with `umask 077`, so everything they create is private to the user. The controller exports `RCLONE_CONFIG` and `RCLONE_CACHE_DIR`, so the app never reads or writes your personal `~/.config/rclone/rclone.conf` or default cache. It also exports `RCLONE_PROTONDRIVE_APP_VERSION=external-drive-positron_drive@<version>-stable` (the `version` set at the top of the controller), so every Proton Drive API request rclone makes for the app, including those of the wrapper's `configure`, names Positron Drive as the client, as Proton asks third-party clients to do. The environment variable takes precedence over `app_version` in `rclone.conf`, so existing remotes need no change.
@@ -83,6 +86,10 @@ Design principles:
 | `auto-on` | Requires the remote and `$APPIMAGE` (set by the AppImage runtime). Writes the autostart entry atomically, quoting the path as the Desktop Entry rules ask | 0, or 1 with a message when the remote or `$APPIMAGE` is missing |
 | `auto-off` | Deletes the autostart entry | 0 |
 | `release FILE` | `FILE` must be a regular file under `~/ProtonDrive/`. Calls `vfs/evict-file` with its relative path | 0 and *Cached content removed.* or *The file already has no cached content.*; **3** if busy; **4** if pinned; 1 for other errors |
+| `pin\|unpin [--notify] FILE` | `FILE` must be a regular file under `~/ProtonDrive/`. `pin` downloads it whole and pins it (`vfs/pin-file`, one-hour timeout); `unpin` returns it to normal cleanup. With `--notify` it also shows each message as a desktop notification (the Dolphin action uses it) | 0 with the result message; **4** when kept files would exceed the cache limit; 1 for other errors; 2 usage |
+| `dolphin` | The Dolphin integration state | `absent` (no `dolphin` command), `on` (the default) or `off`. Always 0 |
+| `set-dolphin on\|off` | Saves the choice atomically, then runs `dolphin-sync` | As `dolphin-sync`; **2** for another value |
+| `dolphin-sync` | With Dolphin present: removes the old `install-dolphin.sh` setup when it is ours; when on, copies the plugins and badges from `$APPDIR/usr/lib/positron-drive/dolphin` (`.new` + `mv -fT`) and writes `~/.config/environment.d/positron-drive.conf`, printing *Log out and back in once…* the first time; when off, removes both. `AppRun` runs it at every start | 0; 1 with a message when on and `$APPDIR` has no plugins |
 | `cache` | Reads the cache limit and, while mounted, the cache use from `vfs/stats` | Prints `LIMIT USED PINNED`: `LIMIT` is `off` or the limit in GiB; `USED` and `PINNED` are the bytes in the cache and those of kept files, or `-` while unmounted or when rclone does not answer. Always 0 |
 | `set-cache-limit off\|GIB` | Saves the limit atomically (`off` deletes the file). While mounted, refuses a limit smaller than the kept files, which cleanup could never meet. The limit applies at the next mount | 0 (while mounted, with *The new limit applies the next time the drive is mounted.*); **4** when kept files exceed it; **2** for an invalid value |
 | `language` | Prints the effective interface language | `en` or `pt_BR`. Always 0 |
@@ -146,7 +153,7 @@ The tray shows the problem in its menu and tooltip and adds a dot to its icon (a
 
 ### Pin and unpin
 
-Dolphin switch (state read from `vfsPins/positron-drive.json`) → `~/.local/bin/positron-drive-pin pin|unpin PATH` → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notification. See [Dolphin integration](dolphin-integration.md).
+Dolphin switch (state read from `vfsPins/positron-drive.json`) → `positron-drive-control pin|unpin --notify PATH`, detached → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notifications. See [Dolphin integration](dolphin-integration.md).
 
 ### Cache limits
 
@@ -174,10 +181,10 @@ Every user-visible string exists in English and Brazilian Portuguese. There is n
 | `app/tray.cpp` | `ui("English text")` looks the text up in a Portuguese table; a missing entry falls back to English. `Settings::retranslate()` and the tray's `retranslate` lambda re-apply all texts when the choice changes |
 | Controller | `say 'English' 'Português'` |
 | `AppRun` fallback menu | `t 'English' 'Português'`, with the language read from `control language` |
-| Dolphin actions plugin and pin helper | `portuguese()` chooses between two literals |
+| Dolphin actions plugin | `portuguese()` chooses between two literals |
 | Desktop entry | `Comment[pt_BR]` |
 
-**Resolution rule** (implemented identically in `language::effective()` in `tray.cpp`, `ui_language` in the controller, `portuguese()` in `offline-actions.cpp` and `portuguese()` in `positron-drive-pin`):
+**Resolution rule** (implemented identically in `language::effective()` in `tray.cpp`, `ui_language` in the controller and `portuguese()` in `offline-actions.cpp`; `tests/language-rule.sh` runs all three against one table):
 
 1. If `${XDG_CONFIG_HOME:-~/.config}/positron-drive/language` has `en` or `pt_BR` on its first line after trimming spaces and tabs from both ends, use it. A relative `XDG_CONFIG_HOME` is ignored.
 2. Otherwise take the first non-empty of `LANGUAGE` (its first entry), `LC_ALL`, `LC_MESSAGES`, `LANG`. If it starts with `pt`, use `pt_BR`.
@@ -199,6 +206,6 @@ Each component reads the file whenever it needs the language, so a change applie
 - Linux x86-64 only. No Flatpak or Snap packaging.
 - One account and one mount point (`~/ProtonDrive`), both fixed.
 - Offline, only folders opened since the mount started and files already cached are available, and the mount cannot start without a connection. See [rclone patches § Offline behaviour](rclone-patches.md#offline-behaviour-vfs-offlinepatch).
-- The Dolphin integration is not inside the AppImage and is built on the user's machine.
+- The Dolphin plugins are built against the build host's Qt 6 and KF6, so they need a host Qt and KF6 at least as new. Turning the integration on needs one log out and back in.
 - The tray reads the state by polling every 3 s, so changes from elsewhere appear with a short delay.
 - Only English and Brazilian Portuguese. Adding a language means adding a text to every pair listed in §6, so a translation framework would be worth it first.

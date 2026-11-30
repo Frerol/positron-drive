@@ -79,9 +79,11 @@ public:
         auto *action = new QAction(portuguese() ? "Manter no cache" : "Keep in cache", parent);
         action->setCheckable(true);
         action->setChecked(pinned(path.mid(mount.size())));
+        // The controller does the work and shows the result as a notification;
+        // it runs detached so Dolphin never waits for the download.
         connect(action, &QAction::triggered, action, [path](bool keep) {
-            QProcess::startDetached(QDir::homePath() + "/.local/bin/positron-drive-pin",
-                                    {keep ? "pin" : "unpin", path});
+            QProcess::startDetached(QDir::homePath() + "/.local/share/positron-drive/bin/positron-drive-control",
+                                    {keep ? "pin" : "unpin", "--notify", path});
         });
         return {action};
     }

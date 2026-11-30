@@ -23,6 +23,12 @@ language_file="${XDG_CONFIG_HOME:-$HOME/.config}/positron-drive/language"
 [[ "$language_file" == /* ]] || language_file="$HOME/.config/positron-drive/language"
 cache_limit_file="${language_file%/language}/cache-limit"
 autostart_file="${language_file%/positron-drive/language}/autostart/positron-drive.desktop"
+# The Dolphin integration: the user's choice, where its plugins and badges are
+# installed, and the environment.d file that adds them to QT_PLUGIN_PATH for the
+# whole session, so Dolphin loads them however it is started.
+dolphin_file="${language_file%/language}/dolphin"
+dolphin_dir="$root/dolphin"
+dolphin_env="${language_file%/positron-drive/language}/environment.d/positron-drive.conf"
 # rclone removes unused files that are not kept from the cache while the disk
 # has less free space than this.
 min_free_space=5G
@@ -159,6 +165,81 @@ convert_enabled_unit() {
     systemctl --user disable "$unit" 2>/dev/null || :
     rm -f -- "$wants"
     write_autostart 2>/dev/null || :
+}
+
+# Prints the Dolphin integration state: absent (Dolphin is not installed), on
+# (the default) or off.
+dolphin_state() {
+    local choice=
+    if ! command -v dolphin >/dev/null; then printf '%s\n' absent; return; fi
+    if [[ -r "$dolphin_file" ]]; then read -r choice < "$dolphin_file" || :; fi
+    if [[ "$choice" == off ]]; then printf '%s\n' off; else printf '%s\n' on; fi
+}
+
+# Removes what scripts/install-dolphin.sh installed before the app did it:
+# the launcher, the Dolphin desktop entry pointing at it, the Python pin
+# helper and the plugin folder. Each is removed only when it is ours.
+remove_old_dolphin_setup() {
+    local data="${XDG_DATA_HOME:-$HOME/.local/share}" launcher="$HOME/.local/bin/dolphin-positron-drive"
+    local entry="$data/applications/org.kde.dolphin.desktop"
+    if [[ -f "$entry" ]] && grep -Fxq "Exec=$launcher %u" "$entry"; then
+        rm -f -- "$entry"
+        if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6 >/dev/null 2>&1 || :; fi
+    fi
+    if [[ -f "$launcher" ]] && grep -Fq 'positron-drive-dolphin/plugins' "$launcher"; then rm -f -- "$launcher"; fi
+    if [[ -f "$HOME/.local/bin/positron-drive-pin" ]] &&
+       grep -Fq 'Send a pin or unpin request' "$HOME/.local/bin/positron-drive-pin"; then
+        rm -f -- "$HOME/.local/bin/positron-drive-pin"
+    fi
+    rm -rf -- "$data/positron-drive-dolphin"
+}
+
+# Installs or removes the Dolphin integration to match the user's choice.
+# Installing copies the plugins and badges from the AppImage ($APPDIR) with the
+# .new + mv pattern, as they may be loaded, and writes the environment.d file.
+# Prints a message when the user must log out and back in once.
+sync_dolphin() {
+    local state file target
+    state=$(dolphin_state)
+    [[ "$state" != absent ]] || return 0
+    remove_old_dolphin_setup
+    if [[ "$state" == off ]]; then
+        rm -rf -- "$dolphin_dir"
+        rm -f -- "$dolphin_env"
+        return 0
+    fi
+    local source="${APPDIR:-}/usr/lib/positron-drive/dolphin"
+    if [[ -z "${APPDIR:-}" || ! -d "$source" ]]; then
+        say 'Start Positron Drive from its AppImage to install the Dolphin integration.' \
+            'Abra o Positron Drive pela AppImage para instalar a integração com o Dolphin.' >&2
+        return 1
+    fi
+    while IFS= read -r -d '' file; do
+        target="$dolphin_dir/${file#"$source/"}"
+        if ! cmp -s "$file" "$target"; then
+            mkdir -p -- "${target%/*}"
+            install -m 0644 "$file" "$target.new"
+            mv -fT -- "$target.new" "$target"
+        fi
+    done < <(find "$source" -type f -print0)
+    local line="QT_PLUGIN_PATH=$dolphin_dir/plugins\${QT_PLUGIN_PATH:+:\$QT_PLUGIN_PATH}"
+    if [[ ! -f "$dolphin_env" ]] || ! grep -Fxq -- "$line" "$dolphin_env"; then
+        mkdir -p -- "${dolphin_env%/*}"
+        printf '%s\n' '# Written by Positron Drive: loads its Dolphin integration in every Dolphin window.' \
+            "$line" > "$dolphin_env.new"
+        mv -fT -- "$dolphin_env.new" "$dolphin_env"
+        say 'Log out and back in once so that Dolphin loads the Positron Drive integration.' \
+            'Saia e entre na sessão uma vez para que o Dolphin carregue a integração do Positron Drive.'
+    fi
+}
+
+# Prints MESSAGE, and also shows it as a desktop notification when NOTIFY is
+# "--notify" (the Dolphin action has no window to show it in).
+tell() {
+    printf '%s\n' "$2"
+    if [[ "$1" == --notify ]] && command -v notify-send >/dev/null; then
+        notify-send --app-name='Positron Drive' 'Positron Drive' "$2" 2>/dev/null || :
+    fi
 }
 
 wrapper() {
@@ -340,6 +421,63 @@ case "${1:-}" in
                 'O novo limite vale a partir da próxima vez que o drive for montado.'
         fi
         ;;
+    pin|unpin)
+        # pin|unpin [--notify] FILE: keeps a file in the cache (downloading it
+        # whole first) or returns it to normal cleanup. Used by the Dolphin action.
+        action=$1
+        notify=
+        if [[ ${2:-} == --notify ]]; then notify=--notify; shift; fi
+        file=${2:-}
+        if [[ -z "$file" ]]; then
+            printf 'Usage: %s %s [--notify] FILE\n' "$0" "$action" >&2
+            exit 2
+        fi
+        if [[ "$file" != "$mount/"* || -L "$file" || ! -f "$file" ]]; then
+            tell "$notify" "$(say 'Select a file inside ~/ProtonDrive.' 'Selecione um arquivo dentro de ~/ProtonDrive.')" >&2
+            exit 1
+        fi
+        pinned=false
+        if [[ "$action" == pin ]]; then
+            pinned=true
+            tell "$notify" "$(say 'Downloading the file to keep it in the cache…' 'Baixando o arquivo para mantê-lo no cache…')"
+        fi
+        if ! result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" --timeout 1h \
+            vfs/pin-file "fs=$remote:" "file=${file#"$mount/"}" "pinned=$pinned" 2>&1); then
+            if [[ "$result" == *'pinned files would exceed the cache size limit'* ]]; then
+                tell "$notify" "$(say 'Kept files would use more space than the cache limit. Raise the limit in the Positron Drive window, or stop keeping other files.' \
+                    'Os arquivos mantidos ocupariam mais espaço que o limite do cache. Aumente o limite na janela do Positron Drive ou deixe de manter outros arquivos.')" >&2
+                exit 4
+            fi
+            result=
+        fi
+        if [[ ! "$result" =~ \"pinned\"[[:space:]]*:[[:space:]]*$pinned ]]; then
+            tell "$notify" "$(say 'Could not update the cache. Check the connection and free disk space.' \
+                'Não foi possível atualizar o cache. Verifique a conexão e o espaço livre em disco.')" >&2
+            exit 1
+        fi
+        if [[ "$action" == pin ]]; then
+            tell "$notify" "$(say 'The file is fully cached and protected from cache cleanup.' 'O arquivo está completo no cache e protegido da limpeza.')"
+        else
+            tell "$notify" "$(say 'The file follows the normal cache cleanup rules again.' 'O arquivo voltou às regras normais de limpeza do cache.')"
+        fi
+        ;;
+    dolphin)
+        dolphin_state
+        ;;
+    set-dolphin)
+        case "${2:-}" in
+            on|off)
+                mkdir -p -- "${dolphin_file%/*}"
+                printf '%s\n' "$2" > "$dolphin_file.new"
+                mv -fT -- "$dolphin_file.new" "$dolphin_file"
+                ;;
+            *) printf 'Usage: %s set-dolphin {on|off}\n' "$0" >&2; exit 2 ;;
+        esac
+        sync_dolphin
+        ;;
+    dolphin-sync)
+        sync_dolphin
+        ;;
     language)
         ui_language
         ;;
@@ -429,7 +567,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|cache|set-cache-limit off|GIB|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
+        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|pin|unpin [--notify] FILE|cache|set-cache-limit off|GIB|dolphin|set-dolphin on|off|dolphin-sync|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
         exit 2
         ;;
 esac

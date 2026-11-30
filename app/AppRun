@@ -2,6 +2,8 @@
 set -euo pipefail
 umask 077
 appdir=$(cd -- "$(dirname -- "$0")" && pwd)
+# The controller installs the Dolphin plugins from here (set-dolphin, dolphin-sync).
+export APPDIR="$appdir"
 root="$HOME/.local/share/positron-drive"
 unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 unit=positron-drive.service
@@ -86,6 +88,8 @@ if ! systemctl --user daemon-reload; then
 fi
 # Restores the old unit's enabled and running state on the new unit.
 "$control" migrate || :
+# Installs or updates the Dolphin integration to match this AppImage.
+"$control" dolphin-sync >/dev/null 2>&1 || :
 status=0
 "$appdir/usr/bin/positron-drive-tray" "$appdir" ${autostart:+"$autostart"} || status=$?
 # The fallback menu only replaces a tray that could not start: 127 when the
@@ -135,11 +139,17 @@ menu() {
 }
 
 choose() {
-    local question=$1 current_mount=$2 current_auto=$3 current_limit=$4
+    local question=$1 current_mount=$2 current_auto=$3 current_limit=$4 current_dolphin=$5
     local on off
     on=$(t on ligado)
     off=$(t off desligado)
     local mount_action=mount mount_state=$off auto_action=auto-on auto_state=$off
+    local dolphin_items=()
+    if [[ "$current_dolphin" == on ]]; then
+        dolphin_items=(dolphin-off "$(t 'Dolphin integration' 'Integração com o Dolphin') ($on)")
+    elif [[ "$current_dolphin" == off ]]; then
+        dolphin_items=(dolphin-on "$(t 'Dolphin integration' 'Integração com o Dolphin') ($off)")
+    fi
     local limit_state=$(t 'no limit' 'sem limite')
     if [[ "$current_limit" != off ]]; then limit_state="$current_limit GB"; fi
     if [[ "$current_mount" == mounted ]]; then
@@ -159,6 +169,7 @@ choose() {
         open "$(t 'Open mounted folder' 'Abrir pasta montada')" \
         release "$(t 'Free cached space' 'Liberar espaço do cache')" \
         cache-limit "$(t 'Cache limit' 'Limite do cache') ($limit_state)" \
+        "${dolphin_items[@]}" \
         language "$(t 'Language' 'Idioma')" \
         about "$(t 'About' 'Sobre')"
 }
@@ -200,7 +211,7 @@ run_task() {
             auto-off) message "$(t 'Positron Drive will no longer open at login.' \
                 'O Positron Drive não vai mais abrir ao iniciar a sessão.')" ;;
             release) message "$result" ;;
-            set-cache-limit) if [[ -n "$result" ]]; then message "$result"; fi ;;
+            set-cache-limit|set-dolphin) if [[ -n "$result" ]]; then message "$result"; fi ;;
         esac
     else
         code=$?
@@ -279,8 +290,9 @@ while :; do
             "O drive parou por causa de um erro. Para ver os detalhes, execute journalctl --user -u $unit.") ;;
     esac
     read -r cache_limit _ < <("$control" cache) || cache_limit=off
+    dolphin=$("$control" dolphin 2>/dev/null) || dolphin=absent
     # Closing the menu quits the app.
-    action=$(choose "$question" "$mounted" "$automatic" "${cache_limit:-off}") || { quit_app "$mounted"; continue; }
+    action=$(choose "$question" "$mounted" "$automatic" "${cache_limit:-off}" "$dolphin") || { quit_app "$mounted"; continue; }
     case "$action" in
         open)
             if [[ "$mounted" == mounted ]]; then xdg-open "$mount" >/dev/null 2>&1 &
@@ -309,6 +321,9 @@ $(t 'If Positron Drive is useful to you, you can support it on Ko-fi:' \
         cache-limit)
             choice=$(choose_cache_limit) || continue
             run_task set-cache-limit "$choice"
+            ;;
+        dolphin-on|dolphin-off)
+            run_task set-dolphin "${action#dolphin-}"
             ;;
         language)
             choice=$(choose_language) || continue

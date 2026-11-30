@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run the same language cases against all four production implementations.
+# Run the same language cases against the three implementations of the rule:
+# the controller, the tray and the Dolphin plugin.
 set -euo pipefail
 export LANG=C
 unset LANGUAGE LC_ALL LC_MESSAGES
@@ -57,17 +58,6 @@ CPP
         $widgets -lKF6KIOWidgets -lKF6KIOCore -lKF6CoreAddons
 fi
 
-cat > pin-probe.py <<'PY'
-from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_loader
-import sys
-
-loader = SourceFileLoader("positron_drive_pin", sys.argv[1])
-module = module_from_spec(spec_from_loader(loader.name, loader))
-loader.exec_module(module)
-print("pt_BR" if module.portuguese() else "en")
-PY
-
 variables=(LANGUAGE LC_ALL LC_MESSAGES LANG)
 failed=0
 cases=0
@@ -115,7 +105,6 @@ while IFS='|' read -r name expected config saved language all messages lang; do
     expect controller "$project/app/positron-drive-control" language
     expect tray ./tray-probe
     if (( dolphin )); then expect Dolphin ./dolphin-probe; fi
-    expect 'Python helper' python3 -I -B pin-probe.py "$project/app/dolphin/positron-drive-pin"
 done <<'CASES'
 all-unset|en|absolute|-|-|-|-|-
 all-empty|en|absolute|||||
@@ -149,4 +138,4 @@ empty-config|pt_BR|empty|pt_BR\n|-|-|-|C
 CASES
 
 if (( failed )); then exit 1; fi
-printf 'Interface language rule verified in %s cases across %s implementations.\n' "$cases" "$((3 + dolphin))"
+printf 'Interface language rule verified in %s cases across %s implementations.\n' "$cases" "$((2 + dolphin))"

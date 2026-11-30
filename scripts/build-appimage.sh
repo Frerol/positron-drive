@@ -91,12 +91,16 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GO="$go_cmd" "$project/scripts/go-licenses
     "$work/rclone" . "$app/usr/share/licenses/rclone-modules"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GO="$go_cmd" "$project/scripts/go-licenses.sh" \
     "$work/wrapper" ./cmd/protondrive "$app/usr/share/licenses/protondrive-modules"
-install -m 0644 "$project/app/tray.cpp" "$project/patches/"{vfs-evict-file,vfs-pin-file,vfs-offline,protondrive-keep-session}.patch \
+install -m 0644 "$project/app/tray.cpp" "$project/app/dolphin/"{overlay.cpp,offline-actions.cpp,offline-actions.json} \
+    "$project/patches/"{vfs-evict-file,vfs-pin-file,vfs-offline,protondrive-keep-session}.patch \
     "$app/usr/share/source/"
 git -C "$work/wrapper" archive --format=tar.gz --prefix=protondrive-source/ HEAD \
     > "$app/usr/share/source/protondrive-source.tar.gz"
 c++ -std=c++20 -Wall -Wextra -O2 -fPIC -o "$app/usr/bin/positron-drive-tray" \
     -DPOSITRON_DRIVE_VERSION="\"$version\"" "$project/app/tray.cpp" $(pkg-config --cflags --libs Qt6Widgets)
+# The Dolphin integration, built against the host's Qt 6 and KF6 like the tray;
+# the controller installs it from the AppImage (dolphin-sync).
+"$project/scripts/build-dolphin-plugins.sh" "$app"
 desktop-file-validate "$app/positron-drive.desktop"
 bash -n "$app/AppRun"
 bash -n "$app/usr/bin/positron-drive-control"

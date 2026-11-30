@@ -12,7 +12,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (steps 1 to 6 done; step 7 before publishing), **top priority** |
 | 5 | Disk space limits for the cache | Done |
 | 6 | Continuous integration | Planned |
-| 7 | Dolphin integration installed by the app and loaded session-wide | Planned |
+| 7 | Dolphin integration installed by the app and loaded session-wide | Done |
 | 8 | Version information and updates | Version information done. Updates planned |
 | 9 | One check for the interface language rule | Planned |
 | 10 | A "kept" badge in Dolphin | Planned |
@@ -78,6 +78,8 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 **Plan:** a GitHub Actions workflow with `bash -n` and shellcheck, the Qt tests offscreen, the controller tests, the patched rclone build with `go test ./vfs/...`, and the three FUSE tests. A weekly job checks whether the patches apply to the latest rclone release. **Effort:** medium.
 
 ### 7. Dolphin integration installed by the app and loaded session-wide
+
+**Done** (build dependency approved by the maintainer on 2026-11-30): the AppImage carries the plugins (`scripts/build-dolphin-plugins.sh`), `control dolphin-sync` installs them at every start, `environment.d` loads them in every Dolphin, `control pin`/`unpin` replace the Python helper, and the window has a **Dolphin integration** switch. `scripts/install-dolphin.sh` is retired; its old setup is removed when it is ours. Guarded by `tests/dolphin.sh`, `tests/language-rule.sh` and `tests/settings-toggle.cpp`. See [Dolphin integration](dolphin-integration.md).
 
 **Why:** the integration is installed separately, by running `scripts/install-dolphin.sh` from a checkout, which compiles the plugins on the user's machine and needs a compiler, KF6 development headers and `qmake6`. Most users cannot do that. It is also not updated with the app: after the rename to Positron Drive (2026-11-30), the old plugins kept looking for the old mount and cache and showed no badges until the script was run again. And the plugins only load when Dolphin is started through the app's own launcher. Dolphin opened from a terminal, `xdg-open` or another app shows no badges or switch.
 

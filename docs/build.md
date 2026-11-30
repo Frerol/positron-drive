@@ -73,4 +73,4 @@ Set `RCLONE_PROTONDRIVE_BIN_DIR` to install elsewhere. The new binary takes effe
 
 ## Dolphin integration
 
-Built separately with `./scripts/install-dolphin.sh`. See [Dolphin integration](dolphin-integration.md).
+`scripts/build-appimage.sh` runs `scripts/build-dolphin-plugins.sh`, which builds the overlay and context-menu plugins against the build host's Qt 6 and KF6 into the AppDir. Build dependencies: the KF6 KIO and KCoreAddons development files and Qt 6 Concurrent, besides what the tray needs. Like the tray, the plugins need a host Qt and KF6 at least as new as the build host's, so build on the oldest base you want to support. See [Dolphin integration](dolphin-integration.md).

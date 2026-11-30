@@ -1,6 +1,6 @@
 # Dolphin integration
 
-An optional add-on for **KDE Plasma 6 / Dolphin** that shows how much of each file in `~/ProtonDrive` is in the local cache and lets you keep files in the cache. It is not part of the AppImage: you build and install it from a checkout of this repository.
+An optional part of the app for **KDE Plasma 6 / Dolphin** that shows how much of each file in `~/ProtonDrive` is in the local cache and lets you keep files in the cache. It ships inside the AppImage, and the app installs and updates it for the current user.
 
 ## What it adds
 
@@ -11,28 +11,26 @@ An optional add-on for **KDE Plasma 6 / Dolphin** that shows how much of each fi
 
 The switch appears in the context menu of a **single regular file** under `~/ProtonDrive`. Desktop notifications report progress and the result. Labels and notifications follow the app's [language setting](user-guide.md#6-language), read each time a menu opens. Turn the switch off before using **Free cached space** on a pinned file. Pins follow files renamed or moved inside the mount, and are dropped when the file is deleted through the mount.
 
-## Install
+## Turning it on and off
 
-Requirements: Qt 6 (Core, Widgets, Concurrent) and KDE Frameworks 6 KIO and KCoreAddons development files, `qmake6` (to find `moc`), `pkg-config`, a C++20 compiler, Python 3 and `notify-send`. On Arch-based systems that is roughly `qt6-base kio kcoreaddons libnotify python`.
+When Dolphin is installed, the settings window shows a **Dolphin integration** (*Integração com o Dolphin*) switch, on by default; the KDialog/Zenity menu has the same item. Without Dolphin the switch is hidden and nothing is installed.
 
-```bash
-./scripts/install-dolphin.sh
-```
+- **On:** every time the app starts it installs or updates the plugins from the AppImage, so they always match the installed app, and writes `~/.config/environment.d/positron-drive.conf`, which adds the plugin folder to `QT_PLUGIN_PATH` for the whole session. Dolphin then loads the integration however it is started: from the menu, a terminal, `xdg-open` or another app. **The first time, log out and back in once**: only a new session reads `environment.d`. The window says so until then. After an update, the new plugins take effect when Dolphin restarts.
+- **Off:** removes the plugins and the `environment.d` file. Dolphin windows already open keep the integration until they close; after the next login it is gone.
 
-Set `KF6_INCLUDE_DIR` if your KF6 headers are not in `/usr/include/KF6`. Then close Dolphin and **reopen it from the application menu**.
-
-The script installs, for the current user only:
+The app installs, for the current user only:
 
 | Path | What |
 | --- | --- |
-| `~/.local/share/positron-drive-dolphin/plugins/kf6/overlayicon/positron-drive-overlay.so` | Badge plugin |
-| `~/.local/share/positron-drive-dolphin/plugins/kf6/kfileitemaction/positron-drive-offline-actions.so` | Context-menu plugin |
-| `~/.local/share/positron-drive-dolphin/{complete,incomplete}.svg` | Badge images (plus a copy of `overlay.cpp`) |
-| `~/.local/bin/positron-drive-pin` | Python helper that runs the pin and unpin requests |
-| `~/.local/bin/dolphin-positron-drive` | Launcher that adds the plugin folder to `QT_PLUGIN_PATH` and runs `/usr/bin/dolphin` |
-| `~/.local/share/applications/org.kde.dolphin.desktop` | A copy of Dolphin's desktop entry pointing at that launcher |
+| `~/.local/share/positron-drive/dolphin/plugins/kf6/overlayicon/positron-drive-overlay.so` | Badge plugin |
+| `~/.local/share/positron-drive/dolphin/plugins/kf6/kfileitemaction/positron-drive-offline-actions.so` | Context-menu plugin |
+| `~/.local/share/positron-drive/dolphin/{complete,incomplete}.svg` | Badge images |
+| `~/.config/environment.d/positron-drive.conf` | `QT_PLUGIN_PATH=…/positron-drive/dolphin/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}` |
+| `~/.config/positron-drive/dolphin` | The choice, `on` or `off`. Absent means on |
 
-Because the plugins live outside the system plugin folders, Dolphin only loads them when started through the launcher, which is why it must be reopened from the menu. The script refuses to run if you already have a custom `org.kde.dolphin.desktop` that it did not create. Running it again rebuilds and replaces the plugins. It also removes an integration installed by v0.3.0 and earlier, so run it again after upgrading from those versions.
+It also removes what `scripts/install-dolphin.sh` installed in earlier versions (the `dolphin-positron-drive` launcher, the copy of Dolphin's desktop entry pointing at it, the Python `positron-drive-pin` helper and `~/.local/share/positron-drive-dolphin`), each only when its content shows it is ours.
+
+The plugins are built at AppImage build time against the build host's Qt 6 and KF6, like the tray, so they need a host Qt and KF6 at least as new as the build host's.
 
 ## How it works
 
@@ -45,30 +43,25 @@ Because the plugins live outside the system plugin folders, Dolphin only loads t
 
 It reads cache files directly and never calls rclone, so badges cost no network traffic. Set `POSITRON_DRIVE_CACHE_DIR` in Dolphin's environment to point it at a different cache directory.
 
-**Switch** (`app/dolphin/offline-actions.cpp`, a `KAbstractFileItemActionPlugin`) reads the pin list `cache/vfsPins/positron-drive.json` when the menu opens to show the current state, and starts `positron-drive-pin pin|unpin PATH` as a detached process when toggled, so Dolphin never waits for a download.
-
-**Helper** (`app/dolphin/positron-drive-pin`) checks that the path is a regular file under `~/ProtonDrive`, calls `vfs/pin-file` on the app's rc socket with a one-hour timeout, and checks that the answer's `pinned` matches the request. See [rclone patches](rclone-patches.md#vfspin-file) for what the call does.
+**Switch** (`app/dolphin/offline-actions.cpp`, a `KAbstractFileItemActionPlugin`) reads the pin list `cache/vfsPins/positron-drive.json` when the menu opens to show the current state, and starts `positron-drive-control pin|unpin --notify PATH` as a detached process when toggled, so Dolphin never waits for a download. The controller checks that the path is a regular file under `~/ProtonDrive`, calls `vfs/pin-file` on the app's rc socket with a one-hour timeout, checks that the answer's `pinned` matches the request, and reports each step as a desktop notification. See [rclone patches](rclone-patches.md#vfspin-file) for what the call does.
 
 ## Troubleshooting
 
 | Problem | Check |
 | --- | --- |
-| No badges or actions | Was Dolphin reopened from the menu (not from a terminal running `dolphin`)? Is `~/ProtonDrive` mounted by the app? `tr '\0' '\n' < /proc/$(pidof -s dolphin)/environ \| grep QT_PLUGIN_PATH` must include `positron-drive-dolphin/plugins`. |
-| Build fails with missing headers | Install the KF6 KIO/KCoreAddons development packages or set `KF6_INCLUDE_DIR`. |
+| No badges or actions | Is **Dolphin integration** on, and did you log out and back in once since turning it on? Is `~/ProtonDrive` mounted by the app? `tr '\0' '\n' < /proc/$(pidof -s dolphin)/environ \| grep QT_PLUGIN_PATH` must include `positron-drive/dolphin/plugins`. |
 | *Could not update the cache* (*Não foi possível atualizar o cache*) | No connection, not enough disk space, the mount is not running, or the download took more than an hour. |
+| *Kept files would use more space than the cache limit* | Raise **Cache limit** in the window, or turn **Keep in cache** off for other files. |
 | A pinned file lost its badge after renaming | Pins follow the path. Pin it again under the new name. |
 
 ## Removal
 
-```bash
-rm -rf ~/.local/share/positron-drive-dolphin
-rm -f ~/.local/bin/positron-drive-pin ~/.local/bin/dolphin-positron-drive
-rm -f ~/.local/share/applications/org.kde.dolphin.desktop   # only if the installer created it
-kbuildsycoca6
-```
+Turn **Dolphin integration** off in the window. Turn **Keep in cache** off first if you want the cache to clean those files up normally; otherwise the pins stay in `~/.local/share/positron-drive/cache/vfsPins/` and keep protecting them.
 
-Turn **Keep in cache** off first if you want the cache to clean them up normally; otherwise the pins stay in `~/.local/share/positron-drive/cache/vfsPins/` and keep protecting those files.
+## Development
+
+`scripts/build-dolphin-plugins.sh DIR` builds the plugins into `DIR/usr/lib/positron-drive/dolphin`, the layout the AppImage has. To try a change without building an AppImage, run `APPDIR=DIR ~/.local/share/positron-drive/bin/positron-drive-control dolphin-sync` and restart Dolphin. It needs Qt 6 (Core, Widgets, Concurrent) and KDE Frameworks 6 KIO and KCoreAddons development files, `qmake6` (to find `moc`), `pkg-config` and a C++20 compiler; set `KF6_INCLUDE_DIR` if the KF6 headers are not in `/usr/include/KF6`.
 
 ## Testing
 
-`./tests/pin-cache.sh /path/to/rclone-protondrive` checks the rclone side of pinning. The plugins themselves are checked by hand: see [Testing](testing.md#manual-release-checklist).
+`./tests/dolphin.sh` checks the controller side (state, install, update, removal, cleanup of the old setup, pin and unpin). `./tests/pin-cache.sh /path/to/rclone-protondrive` checks the rclone side of pinning, and `./tests/language-rule.sh` the plugin's language rule. The plugins in Dolphin are checked by hand: see [Testing](testing.md#manual-release-checklist).

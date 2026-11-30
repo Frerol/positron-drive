@@ -58,6 +58,8 @@ case "$1" in
         printf '%s - -\n' "$2" > "$HOME/cache"
         printf '%s\n' 'Saved.'
         ;;
+    dolphin) if [[ -f "$HOME/dolphin-state" ]]; then cat "$HOME/dolphin-state"; else printf '%s\n' absent; fi ;;
+    set-dolphin) printf '%s\n' "$2" > "$HOME/dolphin-state" ;;
     auto-on) touch "$HOME/automatic" ;;
     auto-off)
         if [[ -f "$HOME/fail" ]]; then exit 1; fi
@@ -277,6 +279,29 @@ esac
     if (!QFile::remove(home.path() + "/cache") || !QFile::remove(home.path() + "/mounted")
         || !waitState(false, false)) {
         return 39;
+    }
+
+    // The Dolphin switch is hidden without Dolphin, follows the controller, and
+    // asks for a new session while this one has not loaded the integration.
+    qunsetenv("QT_PLUGIN_PATH");
+    auto *dolphinSwitch = window.findChild<QCheckBox *>("dolphin");
+    auto *dolphinHint = window.findChild<QLabel *>("dolphinHint");
+    if (!dolphinSwitch || !dolphinHint || dolphinSwitch->isVisible() || dolphinSwitch->text() != "Dolphin integration") {
+        return 57;
+    }
+    if (!writeFile("dolphin-state", "on\n")
+        || !waitFor([&] { return dolphinSwitch->isVisible() && dolphinSwitch->isChecked() && dolphinHint->isVisible(); })) {
+        return 58;
+    }
+    QTest::mouseClick(dolphinSwitch, Qt::LeftButton);
+    QFile dolphinChoice(home.path() + "/dolphin-state");
+    if (!waitFor([&] { return dolphinSwitch->isEnabled() && !dolphinSwitch->isChecked() && !dolphinHint->isVisible(); })
+        || !dolphinChoice.open(QIODevice::ReadOnly) || dolphinChoice.readAll() != "off\n") {
+        return 59;
+    }
+    dolphinChoice.close();
+    if (!QFile::remove(home.path() + "/dolphin-state") || !waitFor([&] { return !dolphinSwitch->isVisible(); })) {
+        return 60;
     }
 
     // Quitting ends the app only once the drive is unmounted: not mounted, it

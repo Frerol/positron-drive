@@ -58,6 +58,7 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 | **Sign in and configure** | Runs the sign-in flow. Only available while unmounted. |
 | **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
 | **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |
+| **Dolphin integration** (switch) | Shown only when Dolphin is installed; on by default. Adds cache badges and a **Keep in cache** switch to Dolphin (see [Dolphin integration](dolphin-integration.md)). The first time, log out and back in once; the window says so until then. Off removes it. |
 | **Cache limit** | **No limit** (default), **5 GB**, **10 GB**, **20 GB** or **50 GB**. Below it, while mounted: how much space the cache uses and how much of it is kept files. See [Cache size](#cache-size). |
 | **Language** | **System default**, **English** or **Português (Brasil)**. See [Language](#6-language). |
 | **About** | The Positron Drive version, what the app is, its notices (third-party app, not affiliated with Proton or Posit), its licence, and the [Ko-fi page](https://ko-fi.com/P2S82BD7LL) where you can support the project. |
@@ -122,7 +123,7 @@ Only single files can be freed, not folders.
 
 ### Keep a file in the cache (KDE Dolphin)
 
-With the optional [Dolphin integration](dolphin-integration.md) installed, right-click a file in `~/ProtonDrive` and use the **Keep in cache** (*Manter no cache*) switch. It is checked while the file is kept:
+With the [Dolphin integration](dolphin-integration.md) on (the **Dolphin integration** switch in the settings window, on by default when Dolphin is installed; log out and back in once after turning it on), right-click a file in `~/ProtonDrive` and use the **Keep in cache** (*Manter no cache*) switch. It is checked while the file is kept:
 
 - Turning it **on** downloads the whole file and protects it from rclone's automatic cleanup, including after a remount or reboot.
 - Turning it **off** returns the file to normal cleanup.
@@ -197,8 +198,8 @@ findmnt ~/ProtonDrive                                  # what is mounted there
 ## 11. Uninstalling
 
 1. Let uploads finish.
-2. Stop and disable the mount: `systemctl --user disable --now positron-drive.service`.
+2. In the settings window, turn **Open at login** off, then **Quit** (this unmounts the drive).
 3. Delete the AppImage and `~/.config/systemd/user/positron-drive.service`, then run `systemctl --user daemon-reload`.
-4. If you installed the Dolphin integration, remove it as described in [Dolphin integration § Removal](dolphin-integration.md#removal).
+4. Turn **Dolphin integration** off in the window before deleting the AppImage, or delete `~/.local/share/positron-drive/dolphin` and `~/.config/environment.d/positron-drive.conf` yourself.
 5. Optional: delete `~/.config/positron-drive` (the language and cache limit choices) and `~/.local/share/positron-drive` to discard the helper programs, the rclone configuration (which contains session credentials), the cache and the pins. Do this only after uploads have finished, because un-uploaded changes live in that cache.
 6. Optional: remove the Proton CLI session from your keyring with your keyring manager, and delete the empty `~/ProtonDrive` folder.

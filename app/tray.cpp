@@ -190,6 +190,9 @@ QString ui(const char *english)
     static const QHash<QString, QString> portuguese{
         {"Mount Proton Drive", "Montar o Proton Drive"},
         {"Open at login", "Abrir ao iniciar a sessão"},
+        {"Dolphin integration", "Integração com o Dolphin"},
+        {"Log out and back in once so that Dolphin loads the Positron Drive integration.",
+         "Saia e entre na sessão uma vez para que o Dolphin carregue a integração do Positron Drive."},
         {"Sign in and configure", "Entrar e configurar"},
         {"This is a third-party application not officially supported by Proton.",
          "Este é um aplicativo de terceiros, sem suporte oficial do Proton."},
@@ -357,6 +360,13 @@ public:
         layout->setSpacing(10);
         layout->addWidget(&mounted);
         layout->addWidget(&automatic);
+        dolphin.setObjectName("dolphin");
+        dolphin.setVisible(false);
+        layout->addWidget(&dolphin);
+        dolphinHint.setObjectName("dolphinHint");
+        dolphinHint.setWordWrap(true);
+        dolphinHint.setVisible(false);
+        layout->addWidget(&dolphinHint);
         uploadStatus.setVisible(false);
         layout->addWidget(&uploadStatus);
         problemStatus.setObjectName("problem");
@@ -432,6 +442,9 @@ public:
         connect(&mounted, &QCheckBox::toggled, this, [this](bool on) {
             run(on ? "mount" : "unmount");
         });
+        connect(&dolphin, &QCheckBox::toggled, this, [this](bool on) {
+            run("set-dolphin", {on ? "on" : "off"});
+        });
         connect(&automatic, &QCheckBox::toggled, this, [this](bool on) {
             run(on ? "auto-on" : "auto-off");
         });
@@ -464,7 +477,7 @@ public:
                 return;
             }
             if (code == 0 && status == QProcess::NormalExit) {
-                if (action == "release" || action == "set-cache-limit") {
+                if (action == "release" || action == "set-cache-limit" || action == "set-dolphin") {
                     showFeedback(output); // already in the interface language
                 } else if (action == "login") {
                     showFeedback(ui("Sign-in and drive configuration completed."));
@@ -555,6 +568,20 @@ public:
             pinnedBytes = cache.at(2).toLongLong(&pinned);
             usageKnown = used && pinned;
             showCacheUsage();
+            if (dolphinProbe.state() == QProcess::NotRunning) {
+                dolphinProbe.start(controller, {"dolphin"});
+            }
+        });
+        // "absent" (no Dolphin: the switch is hidden), "on" or "off".
+        connect(&dolphinProbe, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+            const QString state = QString::fromUtf8(dolphinProbe.readAllStandardOutput()).trimmed();
+            if (!action.isEmpty() || code != 0) {
+                return;
+            }
+            dolphinState = state == "on" || state == "off" ? state : QString("absent");
+            const QSignalBlocker blocker(&dolphin);
+            dolphin.setChecked(dolphinState == "on");
+            showDolphin();
         });
         connect(&probe, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
@@ -690,6 +717,16 @@ private:
         cacheUsage.setVisible(usageKnown && mounted.isChecked());
     }
 
+    void showDolphin()
+    {
+        dolphin.setVisible(dolphinState != "absent");
+        // The integration loads through QT_PLUGIN_PATH from environment.d,
+        // which only a new session reads; this app inherited the session's.
+        const QString plugins = QDir::homePath() + "/.local/share/positron-drive/dolphin/plugins";
+        const bool loaded = qEnvironmentVariable("QT_PLUGIN_PATH").split(':').contains(plugins);
+        dolphinHint.setVisible(dolphinState == "on" && !loaded);
+    }
+
     void showUploads()
     {
         uploadStatus.setText(ui("Uploading 1 file…", "Uploading %1 files…", uploads));
@@ -702,6 +739,8 @@ private:
         showProblem();
         mounted.setText(ui("Mount Proton Drive"));
         automatic.setText(ui("Open at login"));
+        dolphin.setText(ui("Dolphin integration"));
+        dolphinHint.setText(ui("Log out and back in once so that Dolphin loads the Positron Drive integration."));
         login.setText(ui("Sign in and configure"));
         thirdParty.setText(ui("This is a third-party application not officially supported by Proton."));
         open.setText(ui("Open mounted folder"));
@@ -734,6 +773,9 @@ private:
         if (cacheProbe.state() != QProcess::NotRunning) {
             cacheProbe.kill();
         }
+        if (dolphinProbe.state() != QProcess::NotRunning) {
+            dolphinProbe.kill();
+        }
         updateControls();
         showFeedback(name == "login" ? ui("Complete sign-in in your browser.") : ui("Updating…"));
         task.start(controller, QStringList{name} + arguments);
@@ -748,6 +790,7 @@ private:
         open.setEnabled(idle && mounted.isChecked());
         release.setEnabled(idle && mounted.isChecked());
         cacheLimit.setEnabled(idle);
+        dolphin.setEnabled(idle);
     }
 
     void showFeedback(const QString &text)
@@ -761,6 +804,8 @@ private:
         + "/.local/share/positron-drive/bin/positron-drive-control";
     Toggle mounted{QString{}};
     Toggle automatic{QString{}};
+    Toggle dolphin{QString{}};
+    QLabel dolphinHint;
     QPushButton login;
     QLabel thirdParty;
     QPushButton open;
@@ -778,6 +823,7 @@ private:
     QProcess task;
     QProcess probe;
     QProcess cacheProbe;
+    QProcess dolphinProbe;
     QTimer timer;
     QString action;
     bool known = false;
@@ -785,6 +831,7 @@ private:
     qint64 usedBytes = 0;
     qint64 pinnedBytes = 0;
     bool usageKnown = false;
+    QString dolphinState = "absent";
     QString problem = "none";
     int lastMounted = -1; // -1 unknown, 0 unmounted, 1 mounted
     bool unmountRequested = false;

@@ -50,10 +50,10 @@ integration** shows cache badges and pin actions. The project is independent and
 | `app/positron-drive.service` | systemd user unit (runs `control serve`), bound to the app's scope `positron-drive-app.scope` | `tests/service-state.sh`, `tests/app-lifetime.sh`, manual checklist |
 | `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
-| `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, Python pin helper, badge SVGs | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, manual |
+| `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, badge SVGs; built into the AppImage, installed by `control dolphin-sync` | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, `tests/dolphin.sh`, manual |
 | `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` (backend only), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/` |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
-| `scripts/install-dolphin.sh` | Builds and installs the Dolphin integration for the current user | — |
+| `scripts/build-dolphin-plugins.sh` | Builds the Dolphin plugins into an AppDir (used by the AppImage build; for development with `APPDIR=… control dolphin-sync`) | compile check in `tests/language-rule.sh` |
 | `scripts/update-rclone.sh` | Standalone patched rclone build/test/install/rollback | runs both FUSE tests |
 | `tests/` | See [docs/testing.md](docs/testing.md) | — |
 | `docs/` | Documentation. `docs/appimage-guide.md` is shipped inside the AppImage | — |
@@ -63,7 +63,7 @@ integration** shows cache badges and pin actions. The project is independent and
   The checks in §5 need `rsvg-convert`, ImageMagick (`magick`), `desktop-file-validate`, `qmake6`, `pkg-config`, a C++20 compiler and, for Go builds (`build-appimage.sh`, `update-rclone.sh`),
   Go on `PATH` or given as `GO=/path/to/go`. If a tool is missing, stop and ask. Never download a toolchain on your own.
 - **The app may be installed and in daily use on the machine you work on** (`AGENTS.local.md` says so when it is). Treat that installation as the user's:
-  you MUST NOT start, stop, restart, enable or disable `positron-drive.service`, run `login` or `migrate`, evict or pin real files, touch the real `~/ProtonDrive`, delete anything under
+  you MUST NOT start, stop, restart, enable or disable `positron-drive.service`, run `login`, `migrate`, `set-dolphin` or `dolphin-sync` (they change the session's `environment.d`), evict or pin real files, touch the real `~/ProtonDrive`, delete anything under
   `~/.local/share/positron-drive` or `~/.config/positron-drive`, or replace the installed binaries (`AppRun` and `--install-components` do that) without asking.
   Reading its state (`systemctl --user status`, `journalctl --user`) is fine. Tests that need a mount use their own `mktemp -d` folders (§5).
 - You cannot see the screen. For anything visual (tray icon, window, Dolphin badges), ask the developer to look and describe it. Never take screenshots without asking.
@@ -74,7 +74,8 @@ integration** shows cache badges and pin actions. The project is independent and
 ```sh
 ./tests/mount-recovery.sh                                   # controller serve/recovery logic (mocked, safe anywhere)
 ./tests/language.sh                                         # controller language rules (safe anywhere)
-./tests/language-rule.sh                                    # shared interface language cases (Qt 6, KF6, Python 3)
+./tests/language-rule.sh                                    # shared interface language cases (Qt 6, KF6)
+./tests/dolphin.sh                                          # Dolphin integration install/removal, pin and unpin (mocked)
 ./tests/uploads.sh                                          # pending uploads in status and the unmount guard (mocked)
 ./tests/service-state.sh                                    # service problems in status and signing in while failing (mocked)
 ./tests/migration.sh                                        # moving an install made by v0.3.0 and earlier (mocked)
@@ -110,7 +111,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
   when it can be reproduced without a Proton account. You MUST NOT delete, weaken or skip a test to make it pass.
 
 **Controller and service**
-- The controller is the **only** place that does work. UIs call it; they never call rclone, systemd or the Proton CLI themselves (the Dolphin helper's rc call is the one existing exception).
+- The controller is the **only** place that does work. UIs call it; they never call rclone, systemd or the Proton CLI themselves. The Dolphin action runs `control pin`/`unpin` too.
 - Its interface is a contract shared by `app/tray.cpp`, the fallback menu in `app/AppRun`, `tests/` and the docs: the `status` output (`mounted|unmounted enabled|disabled UPLOADS none|offline|signin|failed`),
   the `release` exit codes (**3** busy, **4** pinned, 2 usage, 1 other), `set-cache-limit`'s **4** (kept files exceed the limit), the `cache` output (`LIMIT USED PINNED`) and `unmount`'s **5** (uploads pending; `--force` overrides). Change them everywhere at once, and update `docs/architecture.md` §4.
 - Never act on a mount whose source is not exactly `positron-drive:`. Only detach our own mount when `stat` reports *Transport endpoint is not connected*.
@@ -122,8 +123,8 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 
 **Interface language** ([docs/architecture.md §6](docs/architecture.md#6-interface-language))
 - Every user-visible string MUST exist in English and Brazilian Portuguese, added in the same change: `ui()` table in `tray.cpp`, `say` in the controller, `t` in `AppRun`,
-  `portuguese()` in the Dolphin plugin and helper. Ask the maintainer to review new Portuguese wording if unsure.
-- The language resolution rule is implemented four times (tray, controller, Dolphin plugin, Dolphin helper). Change all of them together; `tests/language-rule.sh` checks all four against the same cases.
+  `portuguese()` in the Dolphin plugin. Ask the maintainer to review new Portuguese wording if unsure.
+- The language resolution rule is implemented three times (tray, controller, Dolphin plugin). Change all of them together; `tests/language-rule.sh` checks all three against the same cases.
 - Tests MUST pin the language (`LANG=C`, a temporary `XDG_CONFIG_HOME`), because a developer's machine may run in any locale.
 - Write Portuguese in natural pt-BR, with accents, and use the app's existing terms (*montar*, *drive*, *cache*, *Manter no cache*).
 
@@ -146,7 +147,8 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - The `local` backend turns listing errors into empty listings, so offline behaviour MUST be tested against a backend that reports errors (`tests/offline-cache.sh` uses `rclone serve sftp`).
 
 **Dolphin integration**
-- It is not part of the AppImage and is built on the user's machine against KF6. It must keep working when the mount is absent (no badges, no actions on errors) and must never block
+- It ships in the AppImage (`scripts/build-dolphin-plugins.sh`, against the build host's KF6) and `control dolphin-sync` installs it, with the `.new` + `mv -fT` pattern,
+  and loads it session-wide through `~/.config/environment.d/positron-drive.conf`. Remove only files whose content shows they are ours. It must keep working when the mount is absent (no badges, no actions on errors) and must never block
   Dolphin's UI thread: file inspection runs in `QtConcurrent`, actions start a detached process.
 - Badges read cache files directly and MUST NOT call rclone or the network.
 
