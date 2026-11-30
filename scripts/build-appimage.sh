@@ -115,9 +115,12 @@ download https://github.com/AppImage/type2-runtime/releases/download/continuous/
     "$work/runtime" sha256 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
 chmod 0755 "$work/appimagetool"
 # With update information, appimagetool also writes $artifact.zsync, using the
-# zsyncmake it bundles.
-ARCH=x86_64 "$work/appimagetool" --appimage-extract-and-run --runtime-file "$work/runtime" \
-    -u "$update_information" "$app" "$work/$artifact"
+# zsyncmake it bundles, into the current directory: run it in $work.
+(
+    cd "$work"
+    ARCH=x86_64 "$work/appimagetool" --appimage-extract-and-run --runtime-file "$work/runtime" \
+        -u "$update_information" "$app" "$work/$artifact"
+)
 test -s "$work/$artifact.zsync"
 
 (
