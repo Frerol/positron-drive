@@ -57,6 +57,8 @@ for command in findmnt stat fusermount3 mkdir; do
 done
 ln -s "$mock" "$bin/rclone-protondrive"
 export PATH="$root/mock:$PATH"
+printf '%s\n' '[positron-drive]' 'type = protondrive' 'client_uid = u' 'client_access_token = a' \
+    'client_refresh_token = r' 'client_salted_key_pass = s' > "$HOME/.local/share/positron-drive/rclone.conf"
 control="$project/app/positron-drive-control"
 
 printf '%s\n' stale > "$MOUNT_STATE"

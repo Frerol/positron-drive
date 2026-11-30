@@ -58,11 +58,30 @@ pending_uploads() {
     printf '%s\n' $((progress + queued))
 }
 
+# Succeeds when rclone.conf holds a saved Proton session for the remote. The
+# Proton Drive backend clears it when it cannot use it, and then tries a
+# password login; the app never stores the password (signing in through the
+# official CLI leaves a placeholder), so without a session only signing in
+# again helps.
+session_saved() {
+    [[ -r "$RCLONE_CONFIG" ]] || return 1
+    awk -v section="[$remote]" '
+        /^\[/ { inside = ($0 == section) }
+        inside && /^[[:space:]]*client_(uid|access_token|refresh_token|salted_key_pass)[[:space:]]*=/ {
+            value = $0
+            sub(/^[^=]*=[[:space:]]*/, "", value)
+            if (value != "") found++
+        }
+        END { exit !(found == 4) }' "$RCLONE_CONFIG"
+}
+
 # Prints why the mount service is not running as it should:
 #   none     it is running, stopped on purpose, or starting normally
 #   offline  it keeps failing to start because Proton Drive cannot be reached
-#   signin   it keeps failing to start because the saved session is no longer accepted
-#   failed   it stopped or keeps restarting because of another error
+#   signin   the saved session is missing or Proton no longer accepts it
+#   failed   it stopped or keeps restarting because of another error,
+#            including Proton refusing requests for other reasons (for
+#            example too many requests)
 service_problem() {
     local active= sub= log line
     while IFS= read -r line; do
@@ -75,13 +94,17 @@ service_problem() {
         printf '%s\n' none
         return
     fi
+    if ! session_saved; then
+        printf '%s\n' signin
+        return
+    fi
     log=$(journalctl --user -u "$unit" -n 30 -o cat --no-pager 2>/dev/null || :)
-    if [[ "$log" == *"couldn't initialize a new proton drive instance"* ]]; then
-        if grep -Eqi 'dial tcp|no such host|connection refused|network is unreachable|i/o timeout|handshake timeout|deadline exceeded|name resolution' <<< "$log"; then
-            printf '%s\n' offline
-        else
-            printf '%s\n' signin
-        fi
+    if [[ "$log" != *"couldn't initialize a new proton drive instance"* ]]; then
+        printf '%s\n' failed
+    elif grep -Eqi 'dial tcp|no such host|connection refused|network is unreachable|i/o timeout|handshake timeout|deadline exceeded|name resolution' <<< "$log"; then
+        printf '%s\n' offline
+    elif grep -Eqi 'incorrect login credentials|invalid refresh token|unauthori[sz]ed|Status=401|Code=8002|Code=10013' <<< "$log"; then
+        printf '%s\n' signin
     else
         printf '%s\n' failed
     fi
@@ -154,6 +177,14 @@ case "${1:-}" in
         ;;
     serve)
         command -v fusermount3 >/dev/null
+        # Without a saved session the backend would try a password login with
+        # the placeholder on every restart. Exit 6 tells systemd not to restart
+        # (RestartPreventExitStatus=6 in the unit); status then says "signin".
+        if ! session_saved; then
+            say 'The saved Proton session is missing. Choose Sign in and configure to sign in again.' \
+                'A sessão salva do Proton não existe mais. Use Entrar e configurar para entrar novamente.' >&2
+            exit 6
+        fi
         source=$(findmnt -nr -o SOURCE --mountpoint "$mount" || :)
         if [[ "$source" == "$remote:" ]] &&
            [[ $(LC_ALL=C stat -- "$mount" 2>&1 || :) == *'Transport endpoint is not connected'* ]]; then

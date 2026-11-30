@@ -38,6 +38,8 @@ chmod 0755 "$mock"
 ln -s "$mock" "$root/mock/findmnt"
 ln -s "$mock" "$bin/rclone-protondrive"
 export PATH="$root/mock:$PATH"
+printf '%s\n' '[positron-drive]' 'type = protondrive' 'client_uid = u' 'client_access_token = a' \
+    'client_refresh_token = r' 'client_salted_key_pass = s' > "$HOME/.local/share/positron-drive/rclone.conf"
 control="$project/app/positron-drive-control"
 limit_file="$XDG_CONFIG_HOME/positron-drive/cache-limit"
 fail() { printf '%s\n' "$1" >&2; exit 1; }

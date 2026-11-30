@@ -11,7 +11,14 @@ Restart=on-failure
 # Stopping the unit sends SIGTERM; rclone then unmounts and exits with 143.
 # That is a clean stop, not a failure.
 SuccessExitStatus=143
+# Wait longer after each failed start, from 10 s up to 15 min, so a problem
+# that does not go away (Proton refusing requests, for example) does not
+# become a request every 10 s.
 RestartSec=10s
+RestartSteps=6
+RestartMaxDelaySec=15min
+# 6: no saved session; only signing in again helps, so do not retry.
+RestartPreventExitStatus=6
 TimeoutStopSec=75s
 
 [Install]

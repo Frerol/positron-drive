@@ -42,6 +42,9 @@ chmod 0755 "$root/mock/command"
 for name in findmnt systemctl journalctl secret-tool; do ln -s "$root/mock/command" "$root/mock/$name"; done
 for name in proton-drive protondrive; do ln -s "$root/mock/command" "$bin/$name"; done
 export PATH="$root/mock:$PATH"
+# A saved session, as signing in leaves it.
+printf '%s\n' '[positron-drive]' 'type = protondrive' 'client_uid = u' 'client_access_token = a' \
+    'client_refresh_token = r' 'client_salted_key_pass = s' > "$HOME/.local/share/positron-drive/rclone.conf"
 
 expect_problem() { # expect_problem PROBLEM ACTIVE SUB LOG
     printf '%s %s\n' "$2" "$3" > "$SERVICE_STATE"
@@ -60,6 +63,28 @@ expect_problem offline activating auto-restart "$init Get \"https://mail.proton.
 expect_problem signin activating auto-restart "$init 422 Unprocessable Entity: Incorrect login credentials"
 expect_problem signin failed failed "$init invalid refresh token"
 expect_problem failed failed failed 'The mount folder is already in use.'
+# Proton refusing requests for other reasons is not a reason to sign in again.
+expect_problem failed activating auto-restart "$init 429 POST https://drive-api.proton.me/auth/v4: The system has received too many requests recently. (Code=2011, Status=429)"
+expect_problem failed activating auto-restart "$init 400 POST https://drive-api.proton.me/auth/v4/info: Invalid section name (Code=2064, Status=400)"
+
+# Without a saved session (the backend clears it when it cannot use it), status
+# asks to sign in whatever the log says, and serve exits 6 without starting rclone.
+config="$HOME/.local/share/positron-drive/rclone.conf"
+cp "$config" "$root/session"
+printf '%s\n' '[positron-drive]' 'type = protondrive' 'password = placeholder' 'client_uid =' 'client_access_token =' \
+    'client_refresh_token =' 'client_salted_key_pass =' > "$config"
+expect_problem signin failed failed "$init dial tcp: lookup drive-api.proton.me: no such host"
+printf '%s\n' '#!/usr/bin/env bash' 'printf rclone >> "$TEST_LOG"' > "$bin/rclone-protondrive"
+chmod 0755 "$bin/rclone-protondrive"
+: > "$TEST_LOG"
+status=0
+message=$("$control" serve 2>&1) || status=$?
+[[ "$status" == 6 && "$message" == *'Sign in and configure'* && ! -s "$TEST_LOG" ]] ||
+    { printf 'serve without a session exited %s and logged "%s".\n' "$status" "$(cat "$TEST_LOG")" >&2; exit 1; }
+rm -f "$config"
+expect_problem signin failed failed 'anything'
+mv "$root/session" "$config"
+: > "$TEST_LOG"
 
 # Signing in while the mount keeps failing stops it, signs in and starts it again.
 printf '%s\n' 'activating auto-restart' > "$SERVICE_STATE"
@@ -81,4 +106,8 @@ unit="$project/app/positron-drive.service"
 awk '/^\[/ { section = $0 } section == "[Service]" && /^SuccessExitStatus=/ { print }' "$unit" |
     grep -Eq '(=|[[:space:]])143([[:space:]]|$)' ||
     { printf '%s\n' 'The unit does not treat exit 143 (stopped by SIGTERM) as success.' >&2; exit 1; }
-printf '%s\n' 'Service problems are classified, signing in recovers a failing mount, and a stopped unit is not failed.'
+# Exit 6 (no session) is not retried, and retries slow down up to 15 minutes.
+grep -Eq '^RestartPreventExitStatus=(.*[[:space:]])?6([[:space:]]|$)' "$unit" &&
+    grep -Eq '^RestartSteps=[1-9]' "$unit" && grep -Eq '^RestartMaxDelaySec=15min$' "$unit" ||
+    { printf '%s\n' 'The unit retries without backoff or retries a missing session.' >&2; exit 1; }
+printf '%s\n' 'Service problems are classified, signing in recovers a failing mount, and a stopped unit is not failed, and retries back off.'
