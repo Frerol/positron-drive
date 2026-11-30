@@ -31,7 +31,7 @@ def text(english, portuguese_text):
 
 
 def notify(message):
-    subprocess.run(["notify-send", "Proton Drive", message], check=False)
+    subprocess.run(["notify-send", "--app-name=Positron Drive", "Positron Drive", message], check=False)
 
 
 def change_pin(action, filename):
