@@ -20,7 +20,7 @@ None of the automated tests need a Proton account or network access to Proton. T
 | `tests/offline-cache.sh` | `vfs-offline.patch` on a mount of an SFTP remote served by rclone on localhost, stopped to cut the connection: pinned files stay listed and readable, the cached copy survives a missing hash, and changed small and large files are downloaded again once back online | Same as above | `./tests/offline-cache.sh PATH/TO/rclone-protondrive` |
 | `tests/pin-cache.sh` | `vfs/pin-file`: pinned file survives age-based cleanup and a remount, eviction refuses it, unpinning restores cleanup, remote file untouched, pins follow file and folder renames and are dropped on delete, the pin file path, a corrupt pin file does not stop the mount, and with `--vfs-cache-max-size` pinning past the limit is refused and `vfs/stats` reports `bytesPinned` | Same as above | `./tests/pin-cache.sh PATH/TO/rclone-protondrive` |
 
-If KF6 headers are unavailable, `SKIP_KF6=1 ./tests/language-rule.sh` explicitly opts out of the Dolphin plugin probe. The test reports the skip and checks the other three implementations.
+If KF6 headers are unavailable, `SKIP_KF6=1 ./tests/language-rule.sh` explicitly opts out of the Dolphin plugin probe. The test reports the skip and checks the other two implementations.
 
 Settings test:
 
@@ -47,6 +47,16 @@ cd "$(mktemp -d)"
 `scripts/update-rclone.sh vX.Y.Z --test-only` builds a patched rclone from a tag and runs the three FUSE tests. In a patched rclone tree, `go test ./vfs/...` runs rclone's own VFS tests plus `TestSameFingerprint`.
 
 Shell scripts should also pass `bash -n`. The build script runs it on `AppRun` and the controller, and validates the desktop file with `desktop-file-validate`.
+
+## Continuous integration
+
+GitHub Actions runs [CI](../.github/workflows/ci.yml) on every push and pull request.
+
+- Ubuntu 24.04 checks Bash syntax and the desktop entry and runs the eight mocked controller tests with `LANG=C`.
+- An Arch Linux container provides Qt 6.5+ and KF6 development headers. It runs the settings test offscreen with and without version `0.0.0`, then runs the interface language probes of the controller, tray and Dolphin plugin, and builds the Dolphin plugins with `scripts/build-dolphin-plugins.sh`.
+- An Ubuntu 24.04 VM runs the rclone job directly for access to `/dev/fuse`. It verifies the AppImage's rclone tag and commit, selects Go from that checkout's `go.mod`, applies all four patches, runs `go test ./vfs/... ./backend/protondrive/`, builds rclone and runs the three FUSE tests.
+
+The [latest rclone workflow](../.github/workflows/rclone-latest.yml) runs on Mondays at 05:23 UTC and can also be started manually. It checks and applies each patch in order in a temporary checkout of the latest GitHub release. The first GitHub run is pending.
 
 ## Writing tests
 

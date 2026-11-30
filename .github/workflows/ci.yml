@@ -1,0 +1,105 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+env:
+  LANG: C
+
+jobs:
+  shell:
+    name: Syntax and controller tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install desktop-file validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils
+      - name: Check syntax and desktop entry
+        run: |
+          for script in app/AppRun app/positron-drive-control scripts/*.sh tests/*.sh .github/workflows/*.sh; do
+            bash -n "$script"
+          done
+          desktop-file-validate app/positron-drive.desktop
+      - name: Run controller tests
+        run: |
+          for test in mount-recovery language uploads service-state migration cache-limit app-lifetime dolphin; do
+            "./tests/$test.sh"
+          done
+
+  qt:
+    name: Qt settings and interface language
+    runs-on: ubuntu-24.04
+    # Arch supplies Qt 6.5+ and KF6 headers in its regular packages.
+    # Ubuntu 24.04 ships Qt 6.4 and lacks KF6 development packages.
+    container: archlinux:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install compiler, Qt and KF6
+        run: pacman -Syu --noconfirm --needed git gcc pkgconf qt6-base kio kcoreaddons
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run both Qt settings builds offscreen
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          binary="$RUNNER_TEMP/positron-drive-settings-test"
+          c++ -std=c++20 -Wall -Wextra -fPIC -o "$binary" \
+            tests/settings-toggle.cpp $(pkg-config --cflags --libs Qt6Widgets Qt6Test)
+          "$binary"
+          c++ -std=c++20 -Wall -Wextra -fPIC -DPOSITRON_DRIVE_VERSION='"0.0.0"' -o "$binary" \
+            tests/settings-toggle.cpp $(pkg-config --cflags --libs Qt6Widgets Qt6Test)
+          "$binary"
+      - name: Run the shared language tests
+        run: ./tests/language-rule.sh
+      - name: Build the Dolphin plugins
+        run: ./scripts/build-dolphin-plugins.sh "$RUNNER_TEMP/appdir"
+
+  rclone:
+    name: Patched rclone and FUSE tests
+    # Use the VM directly so fusermount3 can access the host's /dev/fuse.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install FUSE
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fuse3
+          test -c /dev/fuse
+      - name: Fetch and verify the AppImage's rclone pin
+        run: |
+          tag=$(sed -nE 's/^rclone_version=(v[0-9]+\.[0-9]+\.[0-9]+)$/\1/p' scripts/build-appimage.sh)
+          commit=$(sed -nE 's/^rclone_commit=([a-f0-9]{40})$/\1/p' scripts/build-appimage.sh)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$commit" =~ ^[a-f0-9]{40}$ ]]
+          git clone --depth 1 --branch "$tag" https://github.com/rclone/rclone.git "$RUNNER_TEMP/rclone"
+          actual=$(git -C "$RUNNER_TEMP/rclone" rev-parse HEAD)
+          if [[ "$actual" != "$commit" ]]; then
+            printf 'rclone %s resolved to %s, expected %s\n' "$tag" "$actual" "$commit" >&2
+            exit 1
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ runner.temp }}/rclone/go.mod
+          cache: false
+      - name: Check and apply the patches
+        run: bash .github/workflows/apply-rclone-patches.sh "$RUNNER_TEMP/rclone"
+      - name: Test and build rclone
+        run: |
+          cd "$RUNNER_TEMP/rclone"
+          go test ./vfs/... ./backend/protondrive/
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/rclone-protondrive" .
+      - name: Run the FUSE tests
+        run: |
+          for test in mount-cache pin-cache offline-cache; do
+            "./tests/$test.sh" "$RUNNER_TEMP/rclone-protondrive"
+          done

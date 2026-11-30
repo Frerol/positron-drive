@@ -37,7 +37,7 @@ integration** shows cache badges and pin actions. The project is independent and
 
 ## 2. Current status
 - Latest release: **v0.3.0** (2026-11-29). Check `git log` and `gh release list --repo Frerol/positron-drive` for what changed since.
-- There is no CI and no issue tracker workflow yet. Checks run locally (see §5).
+- GitHub Actions defines checks for pushes and pull requests and a weekly rclone patch check. The first GitHub run is pending. There is no issue tracker workflow yet.
 - Planned improvements, their order and known limitations: [docs/roadmap.md](docs/roadmap.md). Mark an item done there (with its commit) when it ships.
 - Update this section only when a release ships or the plan changes. Do not track individual tasks here.
 
@@ -55,6 +55,7 @@ integration** shows cache badges and pin actions. The project is independent and
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/build-dolphin-plugins.sh` | Builds the Dolphin plugins into an AppDir (used by the AppImage build; for development with `APPDIR=… control dolphin-sync`) | compile check in `tests/language-rule.sh` |
 | `scripts/update-rclone.sh` | Standalone patched rclone build/test/install/rollback | runs both FUSE tests |
+| `.github/workflows/` | Push and pull request checks and a weekly rclone patch check | [CI jobs](docs/testing.md#continuous-integration) |
 | `tests/` | See [docs/testing.md](docs/testing.md) | — |
 | `docs/` | Documentation. `docs/appimage-guide.md` is shipped inside the AppImage | — |
 
@@ -71,6 +72,9 @@ integration** shows cache badges and pin actions. The project is independent and
 - Do not put SDKs, Go caches or repo copies in `/tmp` (often RAM-backed) to get around a sandbox restriction: if a command is blocked, stop and report which and why. Clean up temporary files.
 
 ## 5. Commands
+
+See [Continuous integration](docs/testing.md#continuous-integration) for the checks GitHub Actions runs.
+
 ```sh
 ./tests/mount-recovery.sh                                   # controller serve/recovery logic (mocked, safe anywhere)
 ./tests/language.sh                                         # controller language rules (safe anywhere)
