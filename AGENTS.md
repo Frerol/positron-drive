@@ -45,12 +45,12 @@ integration** shows cache badges and pin actions. The project is independent and
 | Path | What | Tests |
 |---|---|---|
 | `app/AppRun` | AppImage entry point: installs components, reloads systemd, runs the tray, KDialog/Zenity fallback menu | manual checklist |
-| `app/positron-drive-control` | **The controller.** Every action (`version`, `status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `cache`, `set-cache-limit`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/migration.sh`, `tests/cache-limit.sh` |
-| `app/tray.cpp` | Qt 6 settings window (`Settings`, `Toggle`), tray icon, `appIcon()` | `tests/settings-toggle.cpp` |
+| `app/positron-drive-control` | **The controller.** Every action (`version`, `status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `cache`, `set-cache-limit`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/language-rule.sh`, `tests/migration.sh`, `tests/cache-limit.sh` |
+| `app/tray.cpp` | Qt 6 settings window (`Settings`, `Toggle`), tray icon, `appIcon()` | `tests/settings-toggle.cpp`, `tests/language-rule.sh` |
 | `app/positron-drive.service` | systemd user unit (runs `control serve`) | manual checklist |
 | `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
-| `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, Python pin helper, badge SVGs | `tests/pin-cache.sh` (rclone side), manual |
+| `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, Python pin helper, badge SVGs | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, manual |
 | `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` (backend only), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/` |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/install-dolphin.sh` | Builds and installs the Dolphin integration for the current user | — |
@@ -74,6 +74,7 @@ integration** shows cache badges and pin actions. The project is independent and
 ```sh
 ./tests/mount-recovery.sh                                   # controller serve/recovery logic (mocked, safe anywhere)
 ./tests/language.sh                                         # controller language rules (safe anywhere)
+./tests/language-rule.sh                                    # shared interface language cases (Qt 6, KF6, Python 3)
 ./tests/uploads.sh                                          # pending uploads in status and the unmount guard (mocked)
 ./tests/service-state.sh                                    # service problems in status and signing in while failing (mocked)
 ./tests/migration.sh                                        # moving an install made by v0.3.0 and earlier (mocked)
@@ -121,7 +122,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 **Interface language** ([docs/architecture.md §6](docs/architecture.md#6-interface-language))
 - Every user-visible string MUST exist in English and Brazilian Portuguese, added in the same change: `ui()` table in `tray.cpp`, `say` in the controller, `t` in `AppRun`,
   `portuguese()` in the Dolphin plugin and helper. Ask the maintainer to review new Portuguese wording if unsure.
-- The language resolution rule is implemented four times (tray, controller, Dolphin plugin, Dolphin helper). Change all of them together; `tests/language.sh` and `tests/settings-toggle.cpp` guard two of them.
+- The language resolution rule is implemented four times (tray, controller, Dolphin plugin, Dolphin helper). Change all of them together; `tests/language-rule.sh` checks all four against the same cases.
 - Tests MUST pin the language (`LANG=C`, a temporary `XDG_CONFIG_HOME`), because a developer's machine may run in any locale.
 - Write Portuguese in natural pt-BR, with accents, and use the app's existing terms (*montar*, *drive*, *cache*, *Manter no cache*).
 

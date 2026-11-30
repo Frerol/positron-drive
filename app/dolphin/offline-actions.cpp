@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QUrl>
 #include <QWidget>
 
@@ -15,18 +16,22 @@ namespace {
 bool portuguese()
 {
     QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
-    if (!QDir::isAbsolutePath(config)) {
+    if (!config.startsWith('/')) {
         config = QDir::homePath() + "/.config";
     }
     QFile file(config + "/positron-drive/language");
     if (file.open(QIODevice::ReadOnly)) {
-        const QByteArray choice = file.readLine().trimmed();
-        if (choice == "en" || choice == "pt_BR") {
+        static const QRegularExpression choicePattern(R"(\A[ \t]*(en|pt_BR)[ \t]*\n?\z)");
+        const QString choice = choicePattern.match(QString::fromLatin1(file.readLine())).captured(1);
+        if (!choice.isEmpty()) {
             return choice == "pt_BR";
         }
     }
     for (const char *name : {"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"}) {
-        const QString value = qEnvironmentVariable(name).section(':', 0, 0);
+        QString value = qEnvironmentVariable(name);
+        if (qstrcmp(name, "LANGUAGE") == 0) {
+            value = value.section(':', 0, 0);
+        }
         if (!value.isEmpty()) {
             return value.startsWith("pt");
         }

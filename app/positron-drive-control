@@ -34,7 +34,7 @@ ui_language() {
     fi
     for name in LANGUAGE LC_ALL LC_MESSAGES LANG; do
         value=${!name:-}
-        value=${value%%:*}
+        if [[ "$name" == LANGUAGE ]]; then value=${value%%:*}; fi
         if [[ -n "$value" ]]; then
             [[ "$value" == pt* ]] && printf '%s\n' pt_BR || printf '%s\n' en
             return

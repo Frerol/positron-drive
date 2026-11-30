@@ -28,7 +28,7 @@ The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `
 2. Turn on **Mount Proton Drive**. Open `~/ProtonDrive` from the app, tray menu, or file manager.
 3. Optionally turn on **Mount at login** to have the drive mount when your desktop session starts. This is off by default. Turning the switch off keeps the current mount open and disables future automatic mounts.
 4. Choose **Free cached space** and select a file to remove the cached content. The file remains visible in the mounted folder and available to download again.
-5. Choose the interface language under **Language**: English, Português (Brasil), or the system default.
+5. Choose the interface language under **Language**: English, Português (Brasil), or the system default. The same choice applies to the Dolphin integration.
 
 Close the setup window to keep the app available in a supported system tray. The tray shows mount status and can reopen the settings or the mounted folder. Quitting the tray leaves the systemd mount service running. The tray starts when you launch the AppImage. Automatic mounting at login works independently of the tray.
 

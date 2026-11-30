@@ -14,13 +14,16 @@ def portuguese():
     if not os.path.isabs(config):
         config = str(Path.home() / ".config")
     try:
-        choice = Path(config, "positron-drive", "language").read_text().split("\n")[0].strip()
+        with Path(config, "positron-drive", "language").open("rb") as file:
+            choice = file.readline().rstrip(b"\n").strip(b" \t")
     except OSError:
-        choice = ""
-    if choice in {"en", "pt_BR"}:
-        return choice == "pt_BR"
+        choice = b""
+    if choice in {b"en", b"pt_BR"}:
+        return choice == b"pt_BR"
     for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
-        value = os.environ.get(name, "").split(":")[0]
+        value = os.environ.get(name, "")
+        if name == "LANGUAGE":
+            value = value.split(":", 1)[0]
         if value:
             return value.startswith("pt")
     return False

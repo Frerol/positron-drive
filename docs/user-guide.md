@@ -91,7 +91,7 @@ Choose the language in the **Language** (*Idioma*) list of the settings window, 
 | **English** | Always English. |
 | **Português (Brasil)** | Always Brazilian Portuguese. |
 
-The window and tray menu change immediately. Dolphin uses the new language the next time you open a context menu. The choice is saved in `~/.config/positron-drive/language` (or under `$XDG_CONFIG_HOME`), and choosing **System default** deletes that file.
+The window and tray menu change immediately. Dolphin uses the new language the next time you open a context menu. The choice is saved in `~/.config/positron-drive/language` (or under `$XDG_CONFIG_HOME`), and choosing **System default** deletes that file. When reading the first line of that file, each component trims spaces and tabs. Non-breaking spaces make the saved choice invalid, so the app follows the system locale.
 
 ## 7. Working with the mounted drive
 
