@@ -12,7 +12,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (step 1 done, `813a987`), **top priority** |
 | 5 | Disk space limits for the cache | Planned |
 | 6 | Continuous integration | Planned |
-| 7 | Session-wide loading of the Dolphin plugins | Planned |
+| 7 | Dolphin integration installed by the app and loaded session-wide | Planned |
 | 8 | Version information and updates | Planned |
 | 9 | One check for the interface language rule | Planned |
 | 10 | A "kept" badge in Dolphin | Planned |
@@ -82,11 +82,20 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 **Plan:** a GitHub Actions workflow with `bash -n` and shellcheck, the Qt tests offscreen, the controller tests, the patched rclone build with `go test ./vfs/...`, and the three FUSE tests. A weekly job checks whether the patches apply to the latest rclone release. **Effort:** medium.
 
-### 7. Session-wide loading of the Dolphin plugins
+### 7. Dolphin integration installed by the app and loaded session-wide
 
-**Why:** the plugins only load when Dolphin is started through the suite's own launcher. Dolphin opened from a terminal, `xdg-open` or another app shows no badges or switch.
+**Why:** the integration is installed separately, by running `scripts/install-dolphin.sh` from a checkout, which compiles the plugins on the user's machine and needs a compiler, KF6 development headers and `qmake6`. Most users cannot do that. It is also not updated with the app: after the rename to Positron Drive (2026-11-30), the old plugins kept looking for the old mount and cache and showed no badges until the script was run again. And the plugins only load when Dolphin is started through the app's own launcher. Dolphin opened from a terminal, `xdg-open` or another app shows no badges or switch.
 
-**Plan:** set `QT_PLUGIN_PATH` for the whole session through `~/.config/environment.d/`, drop the custom Dolphin launcher, and add an uninstall script. **Effort:** small.
+**Plan:**
+
+- **Ship the plugins in the AppImage.** `scripts/build-appimage.sh` compiles the overlay and context-menu plugins against the build host's Qt 6 and KF6, as it already does for the tray, and puts them in the AppDir. Like the tray, they then need a host Qt and KF6 at least as new as the build host's, so build on the oldest base to support. This adds the KF6 KIO and KCoreAddons development files as a **build dependency** (needs the maintainer's approval, and an entry in `docs/build.md`).
+- **`AppRun` installs and updates them** on every launch when Dolphin is present, into `~/.local/share/positron-drive/dolphin/`, with the usual `.name.new` and `mv -fT` pattern, so they always match the installed app. Plugin changes take effect when Dolphin restarts.
+- **Session-wide loading.** Write `QT_PLUGIN_PATH` for the whole session to `~/.config/environment.d/positron-drive.conf` and drop the custom Dolphin launcher and desktop entry (`dolphin-positron-drive`, `org.kde.dolphin.desktop`), removing those left by `install-dolphin.sh`. The first install needs one log out and back in; say so in the window.
+- **Pin through the controller.** Add `control pin FILE` and `control unpin FILE`, and have the context-menu plugin call them instead of the Python helper. This drops the Python dependency and the one exception to "only the controller does work". Keep the helper's messages and notifications, in both languages.
+- **The user decides.** A **Dolphin integration** switch (*Integração com o Dolphin*) in the settings window, on by default when Dolphin is installed. Off removes the plugins and the `environment.d` file. Without Dolphin the switch is hidden.
+- **Retire `scripts/install-dolphin.sh`**, or keep it only for development, and update `docs/dolphin-integration.md`, the user guide, the architecture and the manual checklist (badges appear in Dolphin opened from a terminal after one re-login; turning the switch off removes them).
+
+**Effort:** medium.
 
 ### 8. Version information and updates
 
