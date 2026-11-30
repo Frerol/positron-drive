@@ -43,6 +43,7 @@ case "$command" in
         ;;
     rclone-protondrive)
         [[ "$1" == mount && "$2" == positron-drive: && "$3" == "$HOME/ProtonDrive" ]]
+        [[ "${RCLONE_PROTONDRIVE_APP_VERSION:-}" =~ ^external-drive-positron-drive@[0-9]+\.[0-9]+\.[0-9]+-stable$ ]]
         printf '%s\n' mount >> "$TEST_LOG"
         ;;
 esac
@@ -67,4 +68,4 @@ for state in foreign live; do
     fi
     test ! -s "$TEST_LOG"
 done
-printf '%s\n' 'Mount recovery and protection of existing mounts verified.'
+printf '%s\n' 'Mount recovery, protection of existing mounts and the app version sent to Proton verified.'

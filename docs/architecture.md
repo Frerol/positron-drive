@@ -64,7 +64,7 @@ Design principles:
 | `$XDG_RUNTIME_DIR/positron-drive-tray.lock` | Single-instance lock of the tray | Tray |
 | `$XDG_CONFIG_HOME/positron-drive/language` | Interface language choice: `en` or `pt_BR`. Absent means "system default" | Settings window or `control set-language` |
 
-`AppRun` and the controller run with `umask 077`, so everything they create is private to the user. The controller exports `RCLONE_CONFIG` and `RCLONE_CACHE_DIR`, so the app never reads or writes your personal `~/.config/rclone/rclone.conf` or default cache.
+`AppRun` and the controller run with `umask 077`, so everything they create is private to the user. The controller exports `RCLONE_CONFIG` and `RCLONE_CACHE_DIR`, so the app never reads or writes your personal `~/.config/rclone/rclone.conf` or default cache. It also exports `RCLONE_PROTONDRIVE_APP_VERSION=external-drive-positron-drive@<version>-stable` (the `version` set at the top of the controller), so every Proton Drive API request rclone makes for the app, including those of the wrapper's `configure`, names Positron Drive as the client, as Proton asks third-party clients to do. The environment variable takes precedence over `app_version` in `rclone.conf`, so existing remotes need no change.
 
 ## 4. Controller reference
 

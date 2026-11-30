@@ -50,11 +50,12 @@ The tray binary is dynamically linked to the build host's Qt 6. On hosts without
 
 ## Release procedure
 
-1. Update dependency pins with upstream sources and checksums.
-2. Check that the rclone patches apply to the selected release. Review changes in VFS cache locking, writeback and handle lifetime before adapting them.
-3. Rebuild, verify the checksum, and run the [automated tests and the manual checklist](testing.md).
-4. Ask the maintainer before tagging or publishing. Releases are published on GitHub as `vX.Y.Z` with the AppImage and its `.sha256` attached (`gh release create vX.Y.Z dist/PositronDrive-linux-x86_64.AppImage dist/PositronDrive-linux-x86_64.AppImage.sha256`).
-5. Document the pinned versions and which tests ran in the release notes. Keep user configuration, logs, cache data and credentials out of the repository and release assets.
+1. Set `version` at the top of `app/positron-drive-control` to the new release (without the `v`). It is sent to Proton as `external-drive-positron-drive@<version>-stable`.
+2. Update dependency pins with upstream sources and checksums.
+3. Check that the rclone patches apply to the selected release. Review changes in VFS cache locking, writeback and handle lifetime before adapting them.
+4. Rebuild, verify the checksum, and run the [automated tests and the manual checklist](testing.md).
+5. Ask the maintainer before tagging or publishing. Releases are published on GitHub as `vX.Y.Z` with the AppImage and its `.sha256` attached (`gh release create vX.Y.Z dist/PositronDrive-linux-x86_64.AppImage dist/PositronDrive-linux-x86_64.AppImage.sha256`).
+6. Document the pinned versions and which tests ran in the release notes. Keep user configuration, logs, cache data and credentials out of the repository and release assets.
 
 ## Standalone patched rclone
 
