@@ -131,7 +131,6 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 Found while working on the items above. Not planned yet.
 
-- **A temporary error at mount time costs the saved session.** When rclone's Proton Drive backend cannot use the saved session for any reason (no connection, too many requests, a refused request), it clears the session from `rclone.conf` before falling back to a password login, so the user must sign in again even though the session was still valid. The controller now stops retrying in that case (`serve` exits 6), but keeping the session needs a patch to the backend that clears it only on authentication errors.
 
 - **The drive cannot be mounted offline.** The Proton Drive backend signs in when the mount starts, so after a reboot without a connection nothing is available. Fixing it needs an offline start mode in the backend.
 - **Offline, only folders opened since the mount started are listed.** Listings are kept in memory, not on disk.

@@ -1,0 +1,97 @@
+diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
+index 54f40d8..c4d6e07 100644
+--- a/backend/protondrive/protondrive.go
++++ b/backend/protondrive/protondrive.go
+@@ -351,6 +351,20 @@ func clearConfigMap(m configmap.Mapper) {
+ 	_saltedKeyPass = ""
+ }
+ 
++// dropCachedCredentials clears the cached session from m and returns true
++// when err shows that Proton rejected it (HTTP 401, or an invalid refresh
++// token). Any other error (no connection, too many requests, a refused or
++// failed request) leaves the session in place and returns false, so a
++// temporary problem does not cost the user their session.
++func dropCachedCredentials(err error, m configmap.Mapper) bool {
++	var apiErr *proton.APIError
++	if !errors.As(err, &apiErr) || (apiErr.Status != 401 && apiErr.Code != proton.AuthRefreshTokenInvalid) {
++		return false
++	}
++	clearConfigMap(m)
++	return true
++}
++
+ func authHandler(auth proton.Auth) {
+ 	// fs.Debugf("authHandler called")
+ 	setConfigMap(_mapper, auth.UID, auth.AccessToken, auth.RefreshToken, _saltedKeyPass)
+@@ -494,13 +508,13 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+ 
+ 		protonDrive /* credential will be nil since access credentials are passed in */, _, err := protonDriveAPI.NewProtonDrive(ctx, config, authHandler, deAuthHandler)
+ 		if err != nil {
+-			fs.Debugf(f, "Cached credential doesn't work, clearing and using the fallback login method")
+-			// clear the access token on failure
+-			clearConfigMap(m)
+-
+-			fs.Debugf(f, "couldn't initialize a new proton drive instance using cached credentials: %v", err)
++			if !dropCachedCredentials(err, m) {
++				// The session may still be valid: keep it and let the
++				// caller retry later instead of logging in again.
++				return nil, fmt.Errorf("couldn't initialize a new proton drive instance: %w", err)
++			}
++			fs.Debugf(f, "Cached credential was rejected, cleared it and using the fallback login method: %v", err)
+ 			// we fallback to username+password login -> don't throw an error here
+-			// return nil, fmt.Errorf("couldn't initialize a new proton drive instance: %w", err)
+ 		} else {
+ 			fs.Debugf(f, "Used cached credential to initialize the ProtonDrive API")
+ 			return protonDrive, nil
+diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
+index 651d848..8ec8ca2 100644
+--- a/backend/protondrive/protondrive_internal_test.go
++++ b/backend/protondrive/protondrive_internal_test.go
+@@ -4,10 +4,12 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"net/url"
+ 	"regexp"
+ 	"testing"
+ 
+ 	"github.com/rclone/go-proton-api"
++	"github.com/rclone/rclone/fs/config/configmap"
+ 	"github.com/stretchr/testify/assert"
+ )
+ 
+@@ -95,3 +97,34 @@ func TestShouldRetry(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func TestDropCachedCredentials(t *testing.T) {
++	session := func() configmap.Simple {
++		m := configmap.Simple{}
++		setConfigMap(m, "uid", "access", "refresh", "salted")
++		return m
++	}
++	saved := func(m configmap.Simple) bool {
++		uid, access, refresh, salted, ok := getConfigMap(m)
++		return ok && uid == "uid" && access == "access" && refresh == "refresh" && salted == "salted"
++	}
++	for _, tc := range []struct {
++		name string
++		err  error
++		drop bool
++	}{
++		{"no connection", &url.Error{Op: "Get", URL: "https://example.invalid", Err: errors.New("dial tcp: no such host")}, false},
++		{"too many requests", &proton.APIError{Status: 429, Code: 2011, Message: "Too many requests"}, false},
++		{"refused request", fmt.Errorf("wrapped: %w", &proton.APIError{Status: 400, Code: 2064, Message: "Invalid section name"}), false},
++		{"server error", &proton.APIError{Status: 503}, false},
++		{"plain error", errors.New("something failed"), false},
++		{"unauthorized", &proton.APIError{Status: 401, Message: "Invalid access token"}, true},
++		{"invalid refresh token", fmt.Errorf("wrapped: %w", &proton.APIError{Status: 422, Code: proton.AuthRefreshTokenInvalid}), true},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			m := session()
++			assert.Equal(t, tc.drop, dropCachedCredentials(tc.err, m))
++			assert.Equal(t, !tc.drop, saved(m), "session kept")
++		})
++	}
++}

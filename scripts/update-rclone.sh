@@ -45,6 +45,9 @@ git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" \
     git apply "$repo/patches/vfs-pin-file.patch"
     git apply --check "$repo/patches/vfs-offline.patch"
     git apply "$repo/patches/vfs-offline.patch"
+    git apply --check "$repo/patches/protondrive-keep-session.patch"
+    git apply "$repo/patches/protondrive-keep-session.patch"
+    "$go_cmd" test ./backend/protondrive/
     "$go_cmd" build -trimpath -o "$work/rclone-protondrive" .
 )
 "$repo/tests/mount-cache.sh" "$work/rclone-protondrive"

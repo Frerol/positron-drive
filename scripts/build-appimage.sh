@@ -37,6 +37,8 @@ git -C "$work/rclone" apply --check "$project/patches/vfs-pin-file.patch"
 git -C "$work/rclone" apply "$project/patches/vfs-pin-file.patch"
 git -C "$work/rclone" apply --check "$project/patches/vfs-offline.patch"
 git -C "$work/rclone" apply "$project/patches/vfs-offline.patch"
+git -C "$work/rclone" apply --check "$project/patches/protondrive-keep-session.patch"
+git -C "$work/rclone" apply "$project/patches/protondrive-keep-session.patch"
 (
     cd "$work/rclone"
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 "$go_cmd" build -trimpath \
@@ -80,7 +82,7 @@ done
 install -m 0644 "$icons/256x256/apps/positron-drive.png" "$app/positron-drive.png"
 install -m 0644 "$project/LICENSE" "$app/usr/share/licenses/rclone.txt"
 install -m 0644 "$work/wrapper/LICENSE" "$app/usr/share/licenses/protondrive.txt"
-install -m 0644 "$project/app/tray.cpp" "$project/patches/"vfs-{evict-file,pin-file,offline}.patch \
+install -m 0644 "$project/app/tray.cpp" "$project/patches/"{vfs-evict-file,vfs-pin-file,vfs-offline,protondrive-keep-session}.patch \
     "$app/usr/share/source/"
 git -C "$work/wrapper" archive --format=tar.gz --prefix=protondrive-source/ HEAD \
     > "$app/usr/share/source/protondrive-source.tar.gz"

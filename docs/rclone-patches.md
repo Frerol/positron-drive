@@ -7,6 +7,7 @@ The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964d
 | [`patches/vfs-evict-file.patch`](../patches/vfs-evict-file.patch) | rc call `vfs/evict-file` and `Cache.Evict` |
 | [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, and pin checks in cleanup and eviction. Depends on the first patch |
 | [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: last known listings, fingerprint tolerance and the pin refresher. Depends on the second patch |
+| [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error. Touches only `backend/protondrive`; applied last |
 
 The resulting binary reports its version as `v1.76.0-positron-drive`.
 
@@ -54,6 +55,12 @@ Implementation (`vfs/vfscache/pin_file.go` and changes to `cache.go`):
 - `Cache.Rename` and `Cache.DirRename` move pins with renamed files and folders; `Cache.Remove` (a delete through the mount) drops the pin.
 - `removeNotInUse` (age and size cleanup), `retryFailedResets` (out-of-space recovery) and `purgeClean` skip pinned items. `Evict` refuses them.
 
+## Keeping the session (`protondrive-keep-session.patch`)
+
+When the backend starts, it builds a client from the session saved in the config (`client_uid`, `client_access_token`, `client_refresh_token`, `client_salted_key_pass`). Upstream, if that fails for **any** reason it clears the saved session and falls back to a username and password login. The app never stores the password (signing in through the official CLI leaves a placeholder), so one temporary error at mount time (no connection, *too many requests*, a refused request) forced the user to sign in again, and every retry sent the placeholder as a password.
+
+The patch adds `dropCachedCredentials`: the session is cleared, and the password login tried, only when Proton rejects it (`*proton.APIError` with HTTP 401, or code 10013, *invalid refresh token*). For any other error the backend returns *couldn't initialize a new proton drive instance: …* and leaves the session in place, so the next attempt can use it. `TestDropCachedCredentials` in `backend/protondrive/protondrive_internal_test.go` covers both kinds of error. When porting, re-check `newProtonDrive` and the error types of `go-proton-api` and `Proton-API-Bridge`.
+
 ## Offline behaviour (`vfs-offline.patch`)
 
 Upstream rclone is built for a connected remote. Three changes make cached and pinned files usable without a connection:
@@ -69,6 +76,6 @@ What still needs a connection: starting the mount (the Proton Drive backend sign
 ## Porting to a new rclone release
 
 1. Read the rclone changelog for VFS cache changes: locking in `vfs/vfscache/cache.go` and `item.go`, writeback, handle lifetime, and the fields `Evict` reads (`opens`, `info.Dirty`, `graceTimer`, `closing`, `fd`, `pendingAccesses`, `beingReset`). A renamed or new "in use" state must be added to the busy check.
-2. Check that the patches still apply: `./scripts/update-rclone.sh vX.Y.Z --test-only`. It clones the tag, applies the patches, builds, and runs `tests/mount-cache.sh`, `tests/pin-cache.sh` and `tests/offline-cache.sh` without installing anything. Also run `go test ./vfs/...` in the patched tree.
+2. Check that the patches still apply: `./scripts/update-rclone.sh vX.Y.Z --test-only`. It clones the tag, applies the patches, builds, and runs `tests/mount-cache.sh`, `tests/pin-cache.sh` and `tests/offline-cache.sh` without installing anything. Also run `go test ./vfs/... ./backend/protondrive/` in the patched tree.
 3. If a patch no longer applies, port it on a clean checkout of the tag, keeping the same behaviour, and regenerate it with `git diff` (each patch from the tag plus the patches before it). For `vfs-offline.patch`, re-check `Dir._readDir`, `Dir.cacheCleanup`, `Item._checkObject` and `fs.Fingerprint`.
 4. Update `rclone_version` and `rclone_commit` in `scripts/build-appimage.sh` and the pin in [build.md](build.md), rebuild and run the [release checks](testing.md).

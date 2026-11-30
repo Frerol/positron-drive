@@ -51,7 +51,7 @@ integration** shows cache badges and pin actions. The project is independent and
 | `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
 | `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, Python pin helper, badge SVGs | `tests/pin-cache.sh` (rclone side), manual |
-| `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/...` |
+| `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` (backend only), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/` |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/install-dolphin.sh` | Builds and installs the Dolphin integration for the current user | — |
 | `scripts/update-rclone.sh` | Standalone patched rclone build/test/install/rollback | runs both FUSE tests |
@@ -135,12 +135,12 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - The icon sizes rendered in `scripts/build-appimage.sh` and loaded by `appIcon()` MUST stay the same list.
 
 **rclone patches**
-- Apply order is fixed: `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch`. Regenerate them with `git diff` from a clean checkout of the pinned tag; never hand-edit hunks.
+- Apply order is fixed: `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch`, then `protondrive-keep-session.patch`. Regenerate them with `git diff` from a clean checkout of the pinned tag; never hand-edit hunks.
 - `Cache.Evict` MUST refuse every "in use" state (`opens`, dirty, `graceTimer`, `closing`, `fd`, `pendingAccesses`, `beingReset`). Losing un-uploaded data is the worst possible bug here.
   When porting, re-check rclone's `Item` for new in-use states.
 - Take `c.mu` before `item.mu`, as rclone does. Pinned items MUST be skipped by every cleanup path (`removeNotInUse`, `retryFailedResets`, `purgeClean`) and refused by `Evict`. With `--vfs-cache-max-size`, pinning MUST refuse a file that would make the pinned files alone exceed it.
 - Pin writes are atomic (temp file, `Sync`, rename) and roll back the in-memory map on failure. Keep it that way.
-- Nothing may delete a complete cached copy, or drop a pin, because of a network or remote error. A failed refresh keeps the last listing; a fingerprint missing the hash counts as unchanged; the pin refresher never unpins.
+- Nothing may delete a complete cached copy, drop a pin, or clear the saved Proton session because of a network or remote error. Only Proton rejecting the session (HTTP 401, code 10013) clears it. A failed refresh keeps the last listing; a fingerprint missing the hash counts as unchanged; the pin refresher never unpins.
 - The `local` backend turns listing errors into empty listings, so offline behaviour MUST be tested against a backend that reports errors (`tests/offline-cache.sh` uses `rclone serve sftp`).
 
 **Dolphin integration**
