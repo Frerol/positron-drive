@@ -58,6 +58,7 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 | **Sign in and configure** | Runs the sign-in flow. Only available while unmounted. |
 | **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
 | **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |
+| **Cache limit** | **No limit** (default), **5 GB**, **10 GB**, **20 GB** or **50 GB**. Below it, while mounted: how much space the cache uses and how much of it is kept files. See [Cache size](#cache-size). |
 | **Language** | **System default**, **English** or **Português (Brasil)**. See [Language](#6-language). |
 | **About** | What the app is, its notices (third-party app, not affiliated with Proton or Posit), its licence, and the [Ko-fi page](https://ko-fi.com/P2S82BD7LL) where you can support the project. |
 
@@ -126,6 +127,15 @@ With the optional [Dolphin integration](dolphin-integration.md) installed, right
 - Turning it **off** returns the file to normal cleanup.
 
 Dolphin also shows a badge on each file: a green check when the whole file is in the cache, and an outline when only part or none of it is. Renaming or moving a kept file inside the mount keeps it pinned; deleting it drops the pin. Kept files use disk space until you turn the switch off.
+
+### Cache size
+
+Files you open are kept in the cache and removed one hour after their last use. Two limits also apply:
+
+- **Free disk space:** while your disk has less than 5 GB free, unused files that are not kept are removed, oldest first. This is always on.
+- **Cache limit** (*Limite do cache*, in the window or the fallback menu): when set, unused files that are not kept are removed while the cache is larger than the limit. The default is **No limit**. A new limit applies the next time the drive is mounted.
+
+Kept files are never removed, so they must fit in the limit: turning **Keep in cache** on is refused when the kept files would use more than the limit, and a limit smaller than the kept files is refused with *Kept files use more space than this limit…*. Files that are open or not yet uploaded are never removed either; the cache can stay over the limit until they are closed and uploaded.
 
 ### Uploads
 
@@ -199,5 +209,5 @@ findmnt ~/ProtonDrive                                  # what is mounted there
 2. Stop and disable the mount: `systemctl --user disable --now positron-drive.service`.
 3. Delete the AppImage and `~/.config/systemd/user/positron-drive.service`, then run `systemctl --user daemon-reload`.
 4. If you installed the Dolphin integration, remove it as described in [Dolphin integration § Removal](dolphin-integration.md#removal).
-5. Optional: delete `~/.config/positron-drive` (the language choice) and `~/.local/share/positron-drive` to discard the helper programs, the rclone configuration (which contains session credentials), the cache and the pins. Do this only after uploads have finished, because un-uploaded changes live in that cache.
+5. Optional: delete `~/.config/positron-drive` (the language and cache limit choices) and `~/.local/share/positron-drive` to discard the helper programs, the rclone configuration (which contains session credentials), the cache and the pins. Do this only after uploads have finished, because un-uploaded changes live in that cache.
 6. Optional: remove the Proton CLI session from your keyring with your keyring manager, and delete the empty `~/ProtonDrive` folder.

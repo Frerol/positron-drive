@@ -12,6 +12,7 @@
 #include <QHash>
 #include <QIcon>
 #include <QLabel>
+#include <QLocale>
 #include <QLockFile>
 #include <QMenu>
 #include <QMessageBox>
@@ -159,6 +160,12 @@ QString ui(const char *english)
         {"Open mounted folder", "Abrir pasta montada"},
         {"Free cached space", "Liberar espaço do cache"},
         {"Language", "Idioma"},
+        {"Cache limit", "Limite do cache"},
+        {"No limit", "Sem limite"},
+        {"Cache: %1 in use (%2 kept)", "Cache: %1 em uso (%2 mantidos)"},
+        {"Kept files use more space than this limit. Turn off \"Keep in cache\" for some of them first.",
+         "Os arquivos mantidos ocupam mais espaço que esse limite. Desative \"Manter no cache\" em alguns deles "
+         "antes."},
         {"System default", "Padrão do sistema"},
         {"Choose a file to free from the cache", "Escolha um arquivo para liberar do cache"},
         {"Sign-in and drive configuration completed.", "Login e configuração do drive concluídos."},
@@ -330,6 +337,14 @@ public:
         layout->addWidget(&open);
         layout->addWidget(&release);
         layout->addSpacing(4);
+        cacheLimit.setObjectName("cacheLimit");
+        cacheUsage.setObjectName("cacheUsage");
+        cacheUsage.setVisible(false);
+        auto *cacheRow = new QHBoxLayout;
+        cacheRow->addWidget(&cacheLimitLabel);
+        cacheRow->addWidget(&cacheLimit, 1);
+        layout->addLayout(cacheRow);
+        layout->addWidget(&cacheUsage);
         auto *languageRow = new QHBoxLayout;
         languageRow->addWidget(&languageLabel);
         languageRow->addWidget(&languageChoice, 1);
@@ -348,6 +363,11 @@ public:
         languageChoice.addItem("Português (Brasil)", "pt_BR");
         languageChoice.setCurrentIndex(languageChoice.findData(language::saved()));
         languageLabel.setBuddy(&languageChoice);
+        cacheLimit.addItem(QString{}, "off");
+        for (const char *size : {"5", "10", "20", "50"}) {
+            cacheLimit.addItem(QString("%1 GB").arg(size), size);
+        }
+        cacheLimitLabel.setBuddy(&cacheLimit);
         retranslate();
 
         connect(&languageChoice, &QComboBox::currentIndexChanged, this, [this] {
@@ -364,6 +384,9 @@ public:
             if (onLanguageChanged) {
                 onLanguageChanged();
             }
+        });
+        connect(&cacheLimit, &QComboBox::currentIndexChanged, this, [this] {
+            run("set-cache-limit", {cacheLimit.currentData().toString()});
         });
         connect(&mounted, &QCheckBox::toggled, this, [this](bool on) {
             run(on ? "mount" : "unmount");
@@ -397,7 +420,7 @@ public:
                 return;
             }
             if (code == 0 && status == QProcess::NormalExit) {
-                if (action == "release") {
+                if (action == "release" || action == "set-cache-limit") {
                     showFeedback(output); // already in the interface language
                 } else if (action == "login") {
                     showFeedback(ui("Sign-in and drive configuration completed."));
@@ -408,6 +431,9 @@ public:
                 showFeedback(ui("Sign-in or setup failed. Check your browser, keyring and secret-tool."));
             } else if (action == "release" && code == 3) {
                 showFeedback(ui("The file is open or pending upload. Close it or wait, then try again."));
+            } else if (action == "set-cache-limit" && code == 4) {
+                showFeedback(ui("Kept files use more space than this limit. Turn off \"Keep in cache\" for some "
+                                "of them first."));
             } else if (action == "release" && code == 4) {
                 showFeedback(ui("Turn off \"Keep in cache\" in Dolphin before freeing this file."));
             } else {
@@ -444,8 +470,32 @@ public:
                 if (onStatus) {
                     onStatus(mounted.isChecked(), uploads, problem);
                 }
+                if (cacheProbe.state() == QProcess::NotRunning) {
+                    cacheProbe.start(controller, {"cache"});
+                }
             }
             updateControls();
+        });
+        // "LIMIT USED PINNED"; USED and PINNED are "-" while not mounted.
+        connect(&cacheProbe, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+            const auto cache = cacheProbe.readAllStandardOutput().simplified().split(' ');
+            if (!action.isEmpty() || code != 0 || cache.size() != 3) {
+                return;
+            }
+            const QString limit = QString::fromUtf8(cache.at(0));
+            int index = cacheLimit.findData(limit);
+            const QSignalBlocker blocker(&cacheLimit);
+            if (index < 0) { // a limit set outside the window
+                cacheLimit.addItem(QString("%1 GB").arg(limit), limit);
+                index = cacheLimit.count() - 1;
+            }
+            cacheLimit.setCurrentIndex(index);
+            bool used = false;
+            bool pinned = false;
+            usedBytes = cache.at(1).toLongLong(&used);
+            pinnedBytes = cache.at(2).toLongLong(&pinned);
+            usageKnown = used && pinned;
+            showCacheUsage();
         });
         connect(&probe, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
@@ -513,6 +563,17 @@ private:
         }
     }
 
+    void showCacheUsage()
+    {
+        const QLocale locale(language::current == "pt_BR" ? QLocale(QLocale::Portuguese, QLocale::Brazil)
+                                                          : QLocale(QLocale::English));
+        const auto size = [&](qint64 bytes) {
+            return locale.formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
+        };
+        cacheUsage.setText(ui("Cache: %1 in use (%2 kept)").arg(size(usedBytes), size(pinnedBytes)));
+        cacheUsage.setVisible(usageKnown && mounted.isChecked());
+    }
+
     void showUploads()
     {
         uploadStatus.setText(ui("Uploading 1 file…", "Uploading %1 files…", uploads));
@@ -530,6 +591,9 @@ private:
         open.setText(ui("Open mounted folder"));
         release.setText(ui("Free cached space"));
         languageLabel.setText(ui("Language"));
+        cacheLimitLabel.setText(ui("Cache limit"));
+        cacheLimit.setItemText(0, ui("No limit"));
+        showCacheUsage();
         languageChoice.setItemText(0, ui("System default"));
         about.setText(ui("About"));
     }
@@ -551,6 +615,9 @@ private:
         if (probe.state() != QProcess::NotRunning) {
             probe.kill();
         }
+        if (cacheProbe.state() != QProcess::NotRunning) {
+            cacheProbe.kill();
+        }
         updateControls();
         showFeedback(name == "login" ? ui("Complete sign-in in your browser.") : ui("Updating…"));
         task.start(controller, QStringList{name} + arguments);
@@ -564,6 +631,7 @@ private:
         login.setEnabled(idle && !mounted.isChecked());
         open.setEnabled(idle && mounted.isChecked());
         release.setEnabled(idle && mounted.isChecked());
+        cacheLimit.setEnabled(idle);
     }
 
     void showFeedback(const QString &text)
@@ -585,15 +653,22 @@ private:
     const QIcon icon;
     QLabel languageLabel;
     QComboBox languageChoice;
+    QLabel cacheLimitLabel;
+    QComboBox cacheLimit;
+    QLabel cacheUsage;
     QLabel uploadStatus;
     QLabel problemStatus;
     QLabel feedback;
     QProcess task;
     QProcess probe;
+    QProcess cacheProbe;
     QTimer timer;
     QString action;
     bool known = false;
     int uploads = 0;
+    qint64 usedBytes = 0;
+    qint64 pinnedBytes = 0;
+    bool usageKnown = false;
     QString problem = "none";
     int lastMounted = -1; // -1 unknown, 0 unmounted, 1 mounted
     bool unmountRequested = false;

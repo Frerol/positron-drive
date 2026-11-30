@@ -41,9 +41,10 @@ rclone-protondrive rc --unix-socket "$XDG_RUNTIME_DIR/positron-drive/rc.sock" --
 
 Returns `{"pinned": <the requested value>}`.
 
-- `pinned=true` requires `--vfs-cache-mode full` and a regular file. It opens the file through the VFS and reads it to the end, which downloads every missing range, then marks it pinned before closing the handle. The call blocks until the download finishes, so give the rc client a long timeout. It fails with *the file is not fully cached* if the data is still incomplete.
+- `pinned=true` requires `--vfs-cache-mode full` and a regular file. It opens the file through the VFS and reads it to the end, which downloads every missing range, then marks it pinned before closing the handle. The call blocks until the download finishes, so give the rc client a long timeout. It fails with *the file is not fully cached* if the data is still incomplete, and with *pinned files would exceed the cache size limit* when `--vfs-cache-max-size` is set and the pinned files, this one included, would be larger than it (cleanup could never get under a limit that pinned files alone exceed).
 - `pinned=false` removes the mark. The file then follows normal cleanup (`--vfs-cache-max-age`, `--vfs-cache-max-size`).
 - Pinning or unpinning a path that already has that state is a no-op.
+- `vfs/stats` reports `diskCache.bytesPinned`, the bytes the pinned files use in the cache, next to rclone's `bytesUsed`.
 
 Implementation (`vfs/vfscache/pin_file.go` and changes to `cache.go`):
 

@@ -99,7 +99,7 @@ index 0000000..f158306
 +	return rc.Params{"pinned": pinned}, nil
 +}
 diff --git a/vfs/vfscache/cache.go b/vfs/vfscache/cache.go
-index ca79f22..b12f243 100644
+index ca79f22..eda07f9 100644
 --- a/vfs/vfscache/cache.go
 +++ b/vfs/vfscache/cache.go
 @@ -51,11 +51,13 @@ type Cache struct {
@@ -128,7 +128,15 @@ index ca79f22..b12f243 100644
  	// load in the cache and metadata off disk
  	err = c.reload(ctx)
  	if err != nil {
-@@ -431,6 +437,7 @@ func (c *Cache) Rename(name string, newName string, newObj fs.Object) (err error
+@@ -168,6 +174,7 @@ func (c *Cache) Stats() (out rc.Params) {
+ 	out["files"] = len(c.item)
+ 	out["erroredFiles"] = len(c.errItems)
+ 	out["bytesUsed"] = c.used
++	out["bytesPinned"] = c._pinnedBytes()
+ 	out["outOfSpace"] = c.outOfSpace
+ 
+ 	return out
+@@ -431,6 +438,7 @@ func (c *Cache) Rename(name string, newName string, newObj fs.Object) (err error
  		c.item[newName] = item
  		delete(c.item, name)
  	}
@@ -136,7 +144,7 @@ index ca79f22..b12f243 100644
  	c.mu.Unlock()
  
  	fs.Infof(name, "vfs cache: renamed in cache to %q", newName)
-@@ -473,6 +480,11 @@ func (c *Cache) DirRename(oldDirName string, newDirName string) (err error) {
+@@ -473,6 +481,11 @@ func (c *Cache) DirRename(oldDirName string, newDirName string) (err error) {
  		}
  	}
  
@@ -148,7 +156,7 @@ index ca79f22..b12f243 100644
  	// Old path should be empty now so remove it
  	c.purgeEmptyDirs(oldDirName[:len(oldDirName)-1], false)
  
-@@ -491,6 +503,7 @@ func (c *Cache) Remove(name string) (wasWriting bool) {
+@@ -491,6 +504,7 @@ func (c *Cache) Remove(name string) (wasWriting bool) {
  	if item != nil {
  		delete(c.item, name)
  	}
@@ -156,7 +164,7 @@ index ca79f22..b12f243 100644
  	c.mu.Unlock()
  	if item == nil {
  		return false
-@@ -600,6 +613,9 @@ func (c *Cache) KickCleaner() {
+@@ -600,6 +614,9 @@ func (c *Cache) KickCleaner() {
  // removeNotInUse removes items not in use with a possible maxAge cutoff
  // called with cache mutex locked and up-to-date c.used (as we update it directly here)
  func (c *Cache) removeNotInUse(item *Item, maxAge time.Duration, emptyOnly bool) {
@@ -166,7 +174,7 @@ index ca79f22..b12f243 100644
  	removed, spaceFreed := item.RemoveNotInUse(maxAge, emptyOnly)
  	// The item space might be freed even if we get an error after the cache file is removed
  	// The item will not be removed or reset the cache data is dirty (DataDirty)
-@@ -621,6 +637,9 @@ func (c *Cache) retryFailedResets() {
+@@ -621,6 +638,9 @@ func (c *Cache) retryFailedResets() {
  	if len(c.errItems) != 0 {
  		fs.Debugf(c.fremote, "vfs cache reset: before redoing reset errItems = %v", c.errItems)
  		for itemName := range c.errItems {
@@ -176,7 +184,7 @@ index ca79f22..b12f243 100644
  			if retryItem, ok := c.item[itemName]; ok {
  				_, _, err := retryItem.Reset()
  				if err == nil || !fserrors.IsErrNoSpace(err) {
-@@ -650,7 +669,7 @@ func (c *Cache) purgeClean() {
+@@ -650,7 +670,7 @@ func (c *Cache) purgeClean() {
  
  	// Make a slice of clean cache files
  	for _, item := range c.item {
@@ -202,10 +210,10 @@ index b0d70a2..12853d4 100644
  		return false, false, nil
 diff --git a/vfs/vfscache/pin_file.go b/vfs/vfscache/pin_file.go
 new file mode 100644
-index 0000000..ef1c410
+index 0000000..a962718
 --- /dev/null
 +++ b/vfs/vfscache/pin_file.go
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,189 @@
 +package vfscache
 +
 +import (
@@ -294,8 +302,14 @@ index 0000000..ef1c410
 +	return os.Rename(file.Name(), c.pinFile)
 +}
 +
++// ErrPinsOverLimit is returned when pinning a file would make the pinned
++// files alone larger than --vfs-cache-max-size, which cleanup could then
++// never get under.
++var ErrPinsOverLimit = errors.New("pinned files would exceed the cache size limit")
++
 +// SetPinned changes whether automatic cleanup protects a cached file.
-+// Pinning requires the complete data to be present.
++// Pinning requires the complete data to be present, and the pinned files
++// together must fit in --vfs-cache-max-size when it is set.
 +func (c *Cache) SetPinned(name string, pinned bool) error {
 +	c.mu.Lock()
 +	defer c.mu.Unlock()
@@ -310,6 +324,10 @@ index 0000000..ef1c410
 +		item.mu.Unlock()
 +		if !complete {
 +			return errors.New("the file is not fully cached")
++		}
++		if !c.pins[name] && c.opt.CacheMaxSize > 0 &&
++			c._pinnedBytes()+item.getDiskSize() > int64(c.opt.CacheMaxSize) {
++			return ErrPinsOverLimit
 +		}
 +	}
 +	previous := c.pins[name]
@@ -372,4 +390,16 @@ index 0000000..ef1c410
 +	if err := c.savePins(); err != nil {
 +		fs.Errorf(name, "vfs cache: failed to save pins after delete: %v", err)
 +	}
++}
++
++// _pinnedBytes returns how many bytes the pinned files use in the cache.
++//
++// call with c.mu held
++func (c *Cache) _pinnedBytes() (total int64) {
++	for name := range c.pins {
++		if item := c.item[name]; item != nil {
++			total += item.getDiskSize()
++		}
++	}
++	return total
 +}

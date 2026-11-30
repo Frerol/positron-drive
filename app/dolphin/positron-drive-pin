@@ -53,6 +53,11 @@ def change_pin(action, filename):
          f"pinned={str(pin).lower()}"],
         capture_output=True, text=True, timeout=3600, check=False,
     )
+    if answer.returncode and "pinned files would exceed the cache size limit" in answer.stdout + answer.stderr:
+        raise ValueError(text("Kept files would use more space than the cache limit. Raise the limit in the "
+                              "Positron Drive window, or stop keeping other files.",
+                              "Os arquivos mantidos ocupariam mais espaço que o limite do cache. Aumente o limite "
+                              "na janela do Positron Drive ou deixe de manter outros arquivos."))
     if answer.returncode or json.loads(answer.stdout).get("pinned") is not pin:
         raise ValueError(text("Could not update the cache. Check the connection and free disk space.",
                               "Não foi possível atualizar o cache. Verifique a conexão e o espaço livre em disco."))

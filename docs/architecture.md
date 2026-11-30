@@ -62,6 +62,7 @@ Design principles:
 | `$XDG_CONFIG_HOME/systemd/user/positron-drive.service` | User unit | `AppRun` |
 | `$XDG_RUNTIME_DIR/positron-drive/` (mode 0700) | `rc.sock`, the rclone remote-control socket | systemd `RuntimeDirectory=` |
 | `$XDG_RUNTIME_DIR/positron-drive-tray.lock` | Single-instance lock of the tray | Tray |
+| `$XDG_CONFIG_HOME/positron-drive/cache-limit` | Cache size limit in GiB (a whole number). Absent means "no limit" | Settings window or `control set-cache-limit` |
 | `$XDG_CONFIG_HOME/positron-drive/language` | Interface language choice: `en` or `pt_BR`. Absent means "system default" | Settings window or `control set-language` |
 
 `AppRun` and the controller run with `umask 077`, so everything they create is private to the user. The controller exports `RCLONE_CONFIG` and `RCLONE_CACHE_DIR`, so the app never reads or writes your personal `~/.config/rclone/rclone.conf` or default cache. It also exports `RCLONE_PROTONDRIVE_APP_VERSION=external-drive-positron-drive@<version>-stable` (the `version` set at the top of the controller), so every Proton Drive API request rclone makes for the app, including those of the wrapper's `configure`, names Positron Drive as the client, as Proton asks third-party clients to do. The environment variable takes precedence over `app_version` in `rclone.conf`, so existing remotes need no change.
@@ -74,18 +75,20 @@ Design principles:
 | --- | --- | --- |
 | `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `positron-drive:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled UPLOADS PROBLEM`. `UPLOADS` is the number of files uploading or waiting to be uploaded (from rclone's `vfs/stats`: `uploadsInProgress + uploadsQueued`; 0 when unmounted or unknown). `PROBLEM` is `none`, `offline`, `signin` or `failed` (see [Service problems](#service-problems)). Always 0 |
 | `login` | Refuses if the unit is active (mounted) or `secret-tool` is missing. If the unit keeps failing (`activating` or `failed`), stops it and resets its failed state first. Runs `proton-drive auth login`, then `protondrive --backend rclone configure --from-proton-cli-session`, then starts the unit again if it had been stopped for this | 0 on success, non-zero otherwise |
-| `serve` | Used by the unit. Requires `fusermount3`. Detaches a stale mount of this app (source `positron-drive:` and `stat` says *Transport endpoint is not connected*), refuses any other existing mount, creates `~/ProtonDrive`, then `exec`s `rclone-protondrive mount positron-drive: ~/ProtonDrive --vfs-cache-mode full --rc --rc-no-auth --rc-addr unix://…/rc.sock` | Runs until stopped. 1 if the folder is used by another mount |
+| `serve` | Used by the unit. Requires `fusermount3`. Detaches a stale mount of this app (source `positron-drive:` and `stat` says *Transport endpoint is not connected*), refuses any other existing mount, creates `~/ProtonDrive`, then `exec`s `rclone-protondrive mount positron-drive: ~/ProtonDrive --vfs-cache-mode full --vfs-cache-min-free-space 5G [--vfs-cache-max-size NG] --rc --rc-no-auth --rc-addr unix://…/rc.sock`, with `--vfs-cache-max-size` only when a cache limit is saved | Runs until stopped. 1 if the folder is used by another mount |
 | `mount` | Requires the remote. `systemctl --user start` the unit, then polls once a second, up to 20 times, until the mount, the socket and `stat` are all ready | 0 when ready, 1 otherwise |
 | `unmount [--force]` | Without `--force`, refuses while files wait to be uploaded. Otherwise `systemctl --user stop` the unit (rclone gets up to 75 s to finish) | **5** with the pending count on stdout and a message on stderr when refused; otherwise systemctl's status |
 | `auto-on` | Requires the remote. `systemctl --user enable` the unit | systemctl's status |
 | `auto-off` | `systemctl --user disable` the unit | systemctl's status |
 | `release FILE` | `FILE` must be a regular file under `~/ProtonDrive/`. Calls `vfs/evict-file` with its relative path | 0 and *Cached content removed.* or *The file already has no cached content.*; **3** if busy; **4** if pinned; 1 for other errors |
+| `cache` | Reads the cache limit and, while mounted, the cache use from `vfs/stats` | Prints `LIMIT USED PINNED`: `LIMIT` is `off` or the limit in GiB; `USED` and `PINNED` are the bytes in the cache and those of kept files, or `-` while unmounted or when rclone does not answer. Always 0 |
+| `set-cache-limit off\|GIB` | Saves the limit atomically (`off` deletes the file). While mounted, refuses a limit smaller than the kept files, which cleanup could never meet. The limit applies at the next mount | 0 (while mounted, with *The new limit applies the next time the drive is mounted.*); **4** when kept files exceed it; **2** for an invalid value |
 | `language` | Prints the effective interface language | `en` or `pt_BR`. Always 0 |
 | `set-language system\|en\|pt_BR` | Saves the choice atomically; `system` deletes the file | 0, or **2** for another value |
 | `migrate` | Moves an installation made under the old name, Proton Drive Suite (v0.3.0 and earlier). When `~/.local/share/protondrive-suite` exists: records whether `protondrive-suite.service` was enabled and running (in `migration` inside the data directory, kept across interruptions), stops, disables and resets it, detaches a stale old mount, refuses a live one, and moves the directory to `~/.local/share/positron-drive`. While that record exists: renames the `[protondrive-suite]` section of `rclone.conf` and every `protondrive-suite` and `protondrive-suite.json` entry one level under the cache (`vfs/`, `vfsMeta/`, `vfsPins/`…), moves the language file, removes the old controller and unit file and, once `positron-drive.service` is installed, enables and starts it as the old one was and deletes the record. Each step checks what is left, so a rerun finishes an interrupted migration | 0 when done or nothing to do; 1 with a message when both data directories exist or the old drive is still mounted |
 | anything else | Prints usage | **2** |
 
-The Qt window and the fallback menu map these exit codes to the messages in the [user guide](user-guide.md#8-managing-the-cache). Keep them in sync when you add a code. On exit 5 from `unmount`, both UIs ask *Unmount anyway* / *Keep mounted* and rerun `unmount --force` on the first answer. Messages the controller prints itself (on stderr, and the `release` result on stdout) are in the interface language, so the UIs show `release`'s stdout as is.
+The Qt window and the fallback menu map these exit codes (including **4** from `set-cache-limit`) to the messages in the [user guide](user-guide.md#8-managing-the-cache). Keep them in sync when you add a code. On exit 5 from `unmount`, both UIs ask *Unmount anyway* / *Keep mounted* and rerun `unmount --force` on the first answer. Messages the controller prints itself (on stderr, and the `release` result on stdout) are in the interface language, so the UIs show `release`'s stdout as is.
 
 ## 5. Runtime flows
 
@@ -140,6 +143,10 @@ The tray shows the problem in its menu and tooltip and adds a dot to its icon (a
 ### Pin and unpin
 
 Dolphin switch (state read from `vfsPins/positron-drive.json`) → `~/.local/bin/positron-drive-pin pin|unpin PATH` → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notification. See [Dolphin integration](dolphin-integration.md).
+
+### Cache limits
+
+rclone removes unused files that are not kept, oldest first, while the disk has less than 5 GiB free (always on) or the cache is larger than the limit chosen in the window (**Cache limit**, *no limit* by default). Kept files are never removed, so pinning refuses a file that would make the kept files alone larger than the limit, and `set-cache-limit` refuses a limit below them. A cache over its limit because of open or not yet uploaded files is not an error: cleanup removes what it can and tries again every minute. The window shows the cache use from `control cache` while mounted.
 
 ### Proton Drive API use
 

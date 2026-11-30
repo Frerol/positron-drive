@@ -45,6 +45,12 @@ case "$1" in
         if [[ -f "$HOME/uploads" && "${2:-}" != --force ]]; then cat "$HOME/uploads"; exit 5; fi
         rm -f "$HOME/mounted"
         ;;
+    cache) if [[ -f "$HOME/cache" ]]; then cat "$HOME/cache"; else printf '%s\n' 'off - -'; fi ;;
+    set-cache-limit)
+        if [[ -f "$HOME/overpinned" ]]; then exit 4; fi
+        printf '%s - -\n' "$2" > "$HOME/cache"
+        printf '%s\n' 'Saved.'
+        ;;
     auto-on) touch "$HOME/automatic" ;;
     auto-off)
         if [[ -f "$HOME/fail" ]]; then exit 1; fi
@@ -211,6 +217,59 @@ esac
     QTest::mouseClick(mount, Qt::LeftButton);
     if (!waitState(false, false) || (QTest::qWait(3500), alerts.size() != 3)) {
         return 25;
+    }
+
+    // The cache limit follows the controller, shows the cache use while
+    // mounted, and a refused limit leaves the choice at the real one.
+    auto *cacheLimit = window.findChild<QComboBox *>("cacheLimit");
+    auto *cacheUsage = window.findChild<QLabel *>("cacheUsage");
+    if (!cacheLimit || !cacheUsage || cacheLimit->currentData() != "off" || cacheLimit->currentText() != "No limit"
+        || cacheUsage->isVisible()) {
+        return 32;
+    }
+    if (!writeFile("cache", "10 3435973836 1181116006\n") || !writeFile("mounted", {})
+        || !waitFor([&] {
+               return cacheLimit->currentData() == "10" && cacheUsage->isVisible()
+                   && cacheUsage->text() == "Cache: 3.2 GB in use (1.1 GB kept)";
+           })) {
+        return 33;
+    }
+    const auto showsFeedback = [&](const QString &text) {
+        for (auto *label : window.findChildren<QLabel *>()) {
+            if (label->isVisible() && label->text() == text) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!writeFile("overpinned", {})) {
+        return 34;
+    }
+    cacheLimit->setCurrentIndex(cacheLimit->findData("5"));
+    if (!waitFor([&] {
+            return cacheLimit->isEnabled() && cacheLimit->currentData() == "10"
+                && showsFeedback("Kept files use more space than this limit. Turn off \"Keep in cache\" for "
+                                 "some of them first.");
+        })) {
+        return 35;
+    }
+    if (!QFile::remove(home.path() + "/overpinned")) {
+        return 36;
+    }
+    cacheLimit->setCurrentIndex(cacheLimit->findData("20"));
+    QFile chosen(home.path() + "/cache");
+    if (!waitFor([&] { return cacheLimit->isEnabled() && showsFeedback("Saved."); })
+        || !chosen.open(QIODevice::ReadOnly) || chosen.readAll() != "20 - -\n") {
+        return 37;
+    }
+    chosen.close();
+    if (!writeFile("cache", "7 - -\n")
+        || !waitFor([&] { return cacheLimit->currentText() == "7 GB" && !cacheUsage->isVisible(); })) {
+        return 38;
+    }
+    if (!QFile::remove(home.path() + "/cache") || !QFile::remove(home.path() + "/mounted")
+        || !waitState(false, false)) {
+        return 39;
     }
 
     // Choosing a language translates the window at once and saves the choice for

@@ -16,7 +16,7 @@ start_mount() {
     "$rclone" mount "$root/remote" "$mount" --config /dev/null --cache-dir "$cache" \
         --daemon --daemon-wait 12s --log-file "$root/mount.log" --vfs-cache-mode full \
         --vfs-handle-caching 0s --vfs-cache-max-age 2s --vfs-cache-poll-interval 200ms \
-        --rc --rc-no-auth --rc-addr "unix://$socket" || { cat "$root/mount.log"; return 1; }
+        --rc --rc-no-auth --rc-addr "unix://$socket" "$@" || { cat "$root/mount.log"; return 1; }
 }
 call() { "$rclone" rc --unix-socket "$socket" "$@"; }
 contains() { [[ -n $(find "$cache/vfs" -type f -name "$1" -print -quit) ]]; }
@@ -82,4 +82,32 @@ printf 'not json' > "$pins"
 start_mount
 test -n "$(find "$cache/vfsPins" -name 'remote.json.corrupt-*' -print -quit)"
 call vfs/evict-file file=renamed/inner >/dev/null   # no longer refused as pinned
-printf '%s\n' 'Pinning keeps the full cached file across cleanup and remount, follows renames and deletes, and survives a corrupt pin file. Unpinning restores normal cleanup.'
+
+# With --vfs-cache-max-size, the pinned files together must fit in the limit,
+# and vfs/stats reports how much of the cache they use.
+stop_mount() {
+    fusermount3 -u "$mount"
+    for attempt in {1..40}; do
+        if ! call rc/list >/dev/null 2>&1; then break; fi
+        sleep .2
+    done
+    rm -f -- "$socket"
+}
+stop_mount
+head -c 3000 /dev/zero > "$root/remote/first"
+head -c 3000 /dev/zero > "$root/remote/second"
+start_mount --vfs-cache-max-size 5000B
+pinned_bytes() { call vfs/stats | python3 -c 'import json,sys; print(json.load(sys.stdin)["diskCache"]["bytesPinned"])'; }
+call vfs/pin-file file=first pinned=true >/dev/null
+test "$(pinned_bytes)" = 3000
+if result=$(call vfs/pin-file file=second pinned=true 2>&1); then
+    printf 'Pinning past the cache size limit was not refused.\n' >&2
+    exit 1
+fi
+[[ "$result" == *'pinned files would exceed the cache size limit'* ]] ||
+    { printf 'Unexpected error: %s\n' "$result" >&2; exit 1; }
+test "$(pinned_set)" = first
+call vfs/pin-file file=first pinned=false >/dev/null
+call vfs/pin-file file=second pinned=true >/dev/null
+test "$(pinned_bytes)" = 3000
+printf '%s\n' 'Pinning keeps the full cached file across cleanup and remount, follows renames and deletes, and survives a corrupt pin file. Unpinning restores normal cleanup. Pins must fit in the cache size limit.'

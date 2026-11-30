@@ -10,7 +10,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 2 | Warn about pending uploads before unmounting | Done (`d4fc4b3`) |
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
 | 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (steps 1, 3, 4 and 5 done), **top priority** |
-| 5 | Disk space limits for the cache | Planned |
+| 5 | Disk space limits for the cache | Done |
 | 6 | Continuous integration | Planned |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Planned |
 | 8 | Version information and updates | Planned |
@@ -71,6 +71,8 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 **Effort:** medium (the rename and its migration are most of it).
 
 ### 5. Disk space limits for the cache
+
+**Done**: a **Cache limit** list in the window and the fallback menu (no limit by default; the maintainer's choice on 2026-11-30), 5 GiB of free disk space always kept, the cache use shown while mounted, and pinning refused past the limit. See [Architecture § Cache limits](architecture.md#cache-limits).
 
 **Why:** the mount runs with no cache size limit. Files are removed one hour after their last use, but pinned files are never removed, so a large pin or a burst of reads can fill the disk.
 

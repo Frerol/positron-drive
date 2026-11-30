@@ -42,7 +42,7 @@ integration** shows cache badges and pin actions. The project is independent and
 | Path | What | Tests |
 |---|---|---|
 | `app/AppRun` | AppImage entry point: installs components, reloads systemd, runs the tray, KDialog/Zenity fallback menu | manual checklist |
-| `app/positron-drive-control` | **The controller.** Every action (`status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/migration.sh` |
+| `app/positron-drive-control` | **The controller.** Every action (`status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `cache`, `set-cache-limit`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/migration.sh`, `tests/cache-limit.sh` |
 | `app/tray.cpp` | Qt 6 settings window (`Settings`, `Toggle`), tray icon, `appIcon()` | `tests/settings-toggle.cpp` |
 | `app/positron-drive.service` | systemd user unit (runs `control serve`) | manual checklist |
 | `app/positron-drive.svg` | **Only source of the icon.** PNGs are rendered at build time, never committed | visual check |
@@ -74,6 +74,7 @@ integration** shows cache badges and pin actions. The project is independent and
 ./tests/uploads.sh                                          # pending uploads in status and the unmount guard (mocked)
 ./tests/service-state.sh                                    # service problems in status and signing in while failing (mocked)
 ./tests/migration.sh                                        # moving an install made under the old name, Proton Drive Suite (mocked)
+./tests/cache-limit.sh                                      # cache size limit: saving, refusal below kept files, mount arguments (mocked)
 c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/positron-drive-settings-test tests/settings-toggle.cpp \
     $(pkg-config --cflags --libs Qt6Widgets Qt6Test) && QT_QPA_PLATFORM=offscreen /tmp/positron-drive-settings-test   # Qt window
 ./tests/mount-cache.sh PATH/TO/rclone-protondrive           # eviction on a temporary local FUSE mount
@@ -106,7 +107,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 **Controller and service**
 - The controller is the **only** place that does work. UIs call it; they never call rclone, systemd or the Proton CLI themselves (the Dolphin helper's rc call is the one existing exception).
 - Its interface is a contract shared by `app/tray.cpp`, the fallback menu in `app/AppRun`, `tests/` and the docs: the `status` output (`mounted|unmounted enabled|disabled UPLOADS none|offline|signin|failed`),
-  the `release` exit codes (**3** busy, **4** pinned, 2 usage, 1 other) and `unmount`'s **5** (uploads pending; `--force` overrides). Change them everywhere at once, and update `docs/architecture.md` §4.
+  the `release` exit codes (**3** busy, **4** pinned, 2 usage, 1 other), `set-cache-limit`'s **4** (kept files exceed the limit), the `cache` output (`LIMIT USED PINNED`) and `unmount`'s **5** (uploads pending; `--force` overrides). Change them everywhere at once, and update `docs/architecture.md` §4.
 - Never act on a mount whose source is not exactly `positron-drive:`. Only detach our own mount when `stat` reports *Transport endpoint is not connected*.
 - The rc API runs with `--rc-no-auth`, which is only safe because it listens on `unix://$XDG_RUNTIME_DIR/positron-drive/rc.sock` in a 0700 runtime directory. **Never** expose it on TCP.
 - Keep `umask 077` and the `RCLONE_CONFIG`/`RCLONE_CACHE_DIR` exports, so the app never touches the user's own rclone config or cache.
@@ -134,7 +135,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - Apply order is fixed: `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch`. Regenerate them with `git diff` from a clean checkout of the pinned tag; never hand-edit hunks.
 - `Cache.Evict` MUST refuse every "in use" state (`opens`, dirty, `graceTimer`, `closing`, `fd`, `pendingAccesses`, `beingReset`). Losing un-uploaded data is the worst possible bug here.
   When porting, re-check rclone's `Item` for new in-use states.
-- Take `c.mu` before `item.mu`, as rclone does. Pinned items MUST be skipped by every cleanup path (`removeNotInUse`, `retryFailedResets`, `purgeClean`) and refused by `Evict`.
+- Take `c.mu` before `item.mu`, as rclone does. Pinned items MUST be skipped by every cleanup path (`removeNotInUse`, `retryFailedResets`, `purgeClean`) and refused by `Evict`. With `--vfs-cache-max-size`, pinning MUST refuse a file that would make the pinned files alone exceed it.
 - Pin writes are atomic (temp file, `Sync`, rename) and roll back the in-memory map on failure. Keep it that way.
 - Nothing may delete a complete cached copy, or drop a pin, because of a network or remote error. A failed refresh keeps the last listing; a fingerprint missing the hash counts as unchanged; the pin refresher never unpins.
 - The `local` backend turns listing errors into empty listings, so offline behaviour MUST be tested against a backend that reports errors (`tests/offline-cache.sh` uses `rclone serve sftp`).

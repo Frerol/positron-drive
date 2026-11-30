@@ -17,6 +17,10 @@ export RCLONE_PROTONDRIVE_APP_VERSION="external-drive-positron-drive@$version-st
 unit=positron-drive.service
 language_file="${XDG_CONFIG_HOME:-$HOME/.config}/positron-drive/language"
 [[ "$language_file" == /* ]] || language_file="$HOME/.config/positron-drive/language"
+cache_limit_file="${language_file%/language}/cache-limit"
+# rclone removes unused files that are not kept from the cache while the disk
+# has less free space than this.
+min_free_space=5G
 
 # Prints the interface language: the saved choice, else the system locale.
 ui_language() {
@@ -81,6 +85,24 @@ service_problem() {
     fi
 }
 
+# Prints the cache size limit in GiB, or "off" when the cache has no limit.
+cache_limit() {
+    local value=
+    if [[ -r "$cache_limit_file" ]]; then read -r value < "$cache_limit_file" || :; fi
+    if [[ "$value" =~ ^[1-9][0-9]{0,5}$ ]]; then printf '%s\n' "$value"; else printf '%s\n' off; fi
+}
+
+# Prints "USED PINNED": the bytes the cache uses and how many of them belong to
+# kept files. Fails when the drive is not mounted or rclone does not answer.
+cache_usage() {
+    local stats
+    stats=$(timeout 3 "$bin/rclone-protondrive" rc --unix-socket "$socket" vfs/stats "fs=$remote:" 2>/dev/null) || return 1
+    [[ "$stats" =~ \"bytesUsed\"[[:space:]]*:[[:space:]]*([0-9]+) ]] || return 1
+    local used=${BASH_REMATCH[1]} pinned=0
+    if [[ "$stats" =~ \"bytesPinned\"[[:space:]]*:[[:space:]]*([0-9]+) ]]; then pinned=${BASH_REMATCH[1]}; fi
+    printf '%s %s\n' "$used" "$pinned"
+}
+
 wrapper() {
     "$bin/protondrive" --rclone-bin "$bin/rclone-protondrive" \
         --proton-drive-bin "$bin/proton-drive" --remote "$remote" "$@"
@@ -139,8 +161,11 @@ case "${1:-}" in
             exit 1
         fi
         mkdir -p -- "$mount"
+        limits=(--vfs-cache-min-free-space "$min_free_space")
+        limit=$(cache_limit)
+        if [[ "$limit" != off ]]; then limits+=(--vfs-cache-max-size "${limit}G"); fi
         exec "$bin/rclone-protondrive" mount "$remote:" "$mount" \
-            --vfs-cache-mode full --rc --rc-no-auth --rc-addr "unix://$socket"
+            --vfs-cache-mode full "${limits[@]}" --rc --rc-no-auth --rc-addr "unix://$socket"
         ;;
     mount)
         "$bin/rclone-protondrive" listremotes | grep -Fxq "$remote:" ||
@@ -205,6 +230,39 @@ case "${1:-}" in
             say 'Cached content removed.' 'Conteúdo do cache removido.'
         else
             say 'The file already has no cached content.' 'O arquivo já não tem conteúdo no cache.'
+        fi
+        ;;
+    cache)
+        # LIMIT USED PINNED; USED and PINNED are "-" while not mounted.
+        usage='- -'
+        if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == "$remote:" ]]; then
+            usage=$(cache_usage) || usage='- -'
+        fi
+        printf '%s %s\n' "$(cache_limit)" "$usage"
+        ;;
+    set-cache-limit)
+        value=${2:-}
+        if [[ "$value" != off && ! "$value" =~ ^[1-9][0-9]{0,5}$ ]]; then
+            printf 'Usage: %s set-cache-limit {off|GIB}\n' "$0" >&2
+            exit 2
+        fi
+        # Kept files are never removed, so a limit below them could never be met.
+        if [[ "$value" != off ]] && usage=$(cache_usage) &&
+           (( ${usage#* } > value * 1024 * 1024 * 1024 )); then
+            say 'Kept files use more space than this limit. Turn off "Keep in cache" for some of them first.' \
+                'Os arquivos mantidos ocupam mais espaço que esse limite. Desative "Manter no cache" em alguns deles antes.' >&2
+            exit 4
+        fi
+        mkdir -p -- "${cache_limit_file%/*}"
+        if [[ "$value" == off ]]; then
+            rm -f -- "$cache_limit_file"
+        else
+            printf '%s\n' "$value" > "$cache_limit_file.new"
+            mv -fT -- "$cache_limit_file.new" "$cache_limit_file"
+        fi
+        if [[ $(findmnt -nr -o SOURCE --mountpoint "$mount" || :) == "$remote:" ]]; then
+            say 'The new limit applies the next time the drive is mounted.' \
+                'O novo limite vale a partir da próxima vez que o drive for montado.'
         fi
         ;;
     language)
@@ -295,7 +353,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf 'Usage: %s {status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
+        printf 'Usage: %s {status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|cache|set-cache-limit off|GIB|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
         exit 2
         ;;
 esac

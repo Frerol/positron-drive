@@ -107,11 +107,13 @@ menu() {
 }
 
 choose() {
-    local question=$1 current_mount=$2 current_auto=$3
+    local question=$1 current_mount=$2 current_auto=$3 current_limit=$4
     local on off
     on=$(t on ligado)
     off=$(t off desligado)
     local mount_action=mount mount_state=$off auto_action=auto-on auto_state=$off
+    local limit_state=$(t 'no limit' 'sem limite')
+    if [[ "$current_limit" != off ]]; then limit_state="$current_limit GB"; fi
     if [[ "$current_mount" == mounted ]]; then
         mount_action=unmount
         mount_state=$on
@@ -128,6 +130,7 @@ choose() {
         login "$(t 'Sign in and configure' 'Entrar e configurar')" \
         open "$(t 'Open mounted folder' 'Abrir pasta montada')" \
         release "$(t 'Free cached space' 'Liberar espaço do cache')" \
+        cache-limit "$(t 'Cache limit' 'Limite do cache') ($limit_state)" \
         language "$(t 'Language' 'Idioma')" \
         about "$(t 'About' 'Sobre')"
 }
@@ -137,6 +140,15 @@ choose_language() {
         system "$(t 'System default' 'Padrão do sistema')" \
         en English \
         pt_BR 'Português (Brasil)'
+}
+
+choose_cache_limit() {
+    menu "$(t 'Cache limit' 'Limite do cache')" \
+        off "$(t 'No limit' 'Sem limite')" \
+        5 '5 GB' \
+        10 '10 GB' \
+        20 '20 GB' \
+        50 '50 GB'
 }
 
 pick_file() {
@@ -160,6 +172,7 @@ run_task() {
             auto-off) message "$(t 'Automatic mounting at login is disabled.' \
                 'A montagem automática ao iniciar a sessão está desativada.')" ;;
             release) message "$result" ;;
+            set-cache-limit) if [[ -n "$result" ]]; then message "$result"; fi ;;
         esac
     else
         code=$?
@@ -180,6 +193,9 @@ run_task() {
         elif [[ "$task" == release && "$code" == 3 ]]; then
             message "$(t 'The file is open or pending upload. Close it or wait, then try again.' \
                 'O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente.')"
+        elif [[ "$task" == set-cache-limit && "$code" == 4 ]]; then
+            message "$(t 'Kept files use more space than this limit. Turn off "Keep in cache" for some of them first.' \
+                'Os arquivos mantidos ocupam mais espaço que esse limite. Desative "Manter no cache" em alguns deles antes.')"
         elif [[ "$task" == release && "$code" == 4 ]]; then
             message "$(t 'Turn off "Keep in cache" in Dolphin before freeing this file.' \
                 'Desmarque "Manter no cache" no Dolphin antes de liberar este arquivo.')"
@@ -208,7 +224,8 @@ while :; do
         failed) question+=$'\n\n'$(t "The drive stopped because of an error. For details, run journalctl --user -u $unit." \
             "O drive parou por causa de um erro. Para ver os detalhes, execute journalctl --user -u $unit.") ;;
     esac
-    action=$(choose "$question" "$mounted" "$automatic") || exit 0
+    read -r cache_limit _ < <("$control" cache) || cache_limit=off
+    action=$(choose "$question" "$mounted" "$automatic" "${cache_limit:-off}") || exit 0
     case "$action" in
         open)
             if [[ "$mounted" == mounted ]]; then xdg-open "$mount" >/dev/null 2>&1 &
@@ -232,6 +249,10 @@ $(t 'Free software under the MIT license. The icon is based on the rclone logo.'
 
 $(t 'If Positron Drive is useful to you, you can support it on Ko-fi:' \
     'Se o Positron Drive for útil para você, apoie o projeto no Ko-fi:') https://ko-fi.com/P2S82BD7LL"
+            ;;
+        cache-limit)
+            choice=$(choose_cache_limit) || continue
+            run_task set-cache-limit "$choice"
             ;;
         language)
             choice=$(choose_language) || continue
