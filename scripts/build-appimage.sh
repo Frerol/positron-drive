@@ -7,7 +7,11 @@ out=${1:-"$project/dist"}
 mkdir -p -- "$out"
 out=$(cd -- "$out" && pwd)
 artifact=PositronDrive-linux-x86_64.AppImage
-if [[ -e "$out/$artifact" || -e "$out/$artifact.sha256" ]]; then
+# Where AppImage updaters (Gear Lever, AppImageUpdate) look for newer releases:
+# the .zsync file attached to the latest GitHub release. It only works once the
+# repository is public.
+update_information="gh-releases-zsync|Frerol|positron-drive|latest|PositronDrive-*x86_64.AppImage.zsync"
+if [[ -e "$out/$artifact" || -e "$out/$artifact.sha256" || -e "$out/$artifact.zsync" ]]; then
     printf 'The output files already exist in %s. Use an empty build directory.\n' "$out" >&2
     exit 1
 fi
@@ -110,8 +114,11 @@ download https://github.com/AppImage/appimagetool/releases/download/continuous/a
 download https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 \
     "$work/runtime" sha256 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
 chmod 0755 "$work/appimagetool"
+# With update information, appimagetool also writes $artifact.zsync, using the
+# zsyncmake it bundles.
 ARCH=x86_64 "$work/appimagetool" --appimage-extract-and-run --runtime-file "$work/runtime" \
-    "$app" "$work/$artifact"
+    -u "$update_information" "$app" "$work/$artifact"
+test -s "$work/$artifact.zsync"
 
 (
     cd "$work"
@@ -119,4 +126,5 @@ ARCH=x86_64 "$work/appimagetool" --appimage-extract-and-run --runtime-file "$wor
 )
 install -m 0755 "$work/$artifact" "$out/$artifact"
 install -m 0644 "$work/$artifact.sha256" "$out/$artifact.sha256"
-printf 'AppImage and checksum written to %s\n' "$out"
+install -m 0644 "$work/$artifact.zsync" "$out/$artifact.zsync"
+printf 'AppImage, checksum and zsync file written to %s\n' "$out"

@@ -31,18 +31,18 @@ sha256sum -c PositronDrive-linux-x86_64.AppImage.sha256
 ./PositronDrive-linux-x86_64.AppImage --appimage-extract-and-run --versions
 ```
 
-The builder stages the AppDir in a temporary directory and writes the AppImage and checksum to `dist/` (or the directory given as the first argument). It refuses to replace an existing artifact, so move previous builds away first (the maintainer keeps them under `dist/vX.Y.Z/`). It does not install the app or connect to a Proton account.
+The builder stages the AppDir in a temporary directory and writes the AppImage, its checksum and its `.zsync` file to `dist/` (or the directory given as the first argument). It refuses to replace an existing artifact, so move previous builds away first (the maintainer keeps them under `dist/vX.Y.Z/`). It does not install the app or connect to a Proton account.
 
 What the script does, in order:
 
-1. Clones rclone at the pinned tag, checks the commit, applies the three patches in order (`git apply --check` first) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.0-positron-drive`).
+1. Clones rclone at the pinned tag, checks the commit, applies the four patches in order (`git apply --check` first) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.0-positron-drive`).
 2. Fetches the wrapper at the pinned commit and builds `protondrive`.
 3. Downloads the official Proton CLI and its license and verifies their digests.
 4. Copies `AppRun`, the controller, the unit, the desktop file and the short guide. Adds `X-AppImage-Version` to the AppDir copy of the desktop file.
 5. Renders `app/positron-drive.svg`, `app/positron-drive-tray-light.svg` and `app/positron-drive-tray-dark.svg` into `usr/share/icons/hicolor/{16,22,24,32,48,64,128,256}x…/apps/NAME.png`, installs the SVG as `scalable`, and copies the 256 px PNG to the AppDir root, where appimagetool expects the icon named in the desktop file.
 6. Copies licenses and corresponding sources. `usr/share/licenses` gets the project's own `LICENSE` (`positron-drive.txt`), rclone's `COPYING`, the Proton CLI's and the wrapper's licences, and, through `scripts/go-licenses.sh`, the notices of the Go standard library and of every module linked into `rclone-protondrive` and `protondrive` (`rclone-modules/`, `protondrive-modules/`, one folder per module and version). The build fails if a module has no licence file. `usr/share/source` gets the tray source, the patches and the wrapper source archive.
-7. Compiles the tray against the host's Qt 6 with `POSITRON_DRIVE_VERSION` set for the About box, validates the desktop file and syntax-checks the shell scripts.
-8. Downloads appimagetool and the runtime, verifies them, builds the AppImage and writes its SHA-256.
+7. Compiles the tray against the host's Qt 6 with `POSITRON_DRIVE_VERSION` set for the About box, builds the Dolphin plugins (`scripts/build-dolphin-plugins.sh`), validates the desktop file and syntax-checks the shell scripts.
+8. Downloads appimagetool and the runtime, verifies them, and builds the AppImage with update information (`gh-releases-zsync|Frerol|positron-drive|latest|PositronDrive-*x86_64.AppImage.zsync`), which also writes `PositronDrive-linux-x86_64.AppImage.zsync` with the zsyncmake bundled in appimagetool. Then writes the SHA-256.
 
 The tray binary is dynamically linked to the build host's Qt 6. On hosts without a compatible Qt, `AppRun` falls back to KDialog or Zenity.
 
@@ -65,7 +65,7 @@ The `version=` assignment at the top of `app/positron-drive-control` is the sour
 2. Update dependency pins with upstream sources and checksums.
 3. Check that the rclone patches apply to the selected release. Review changes in VFS cache locking, writeback and handle lifetime before adapting them.
 4. Rebuild, verify the checksum, and run the [automated tests and the manual checklist](testing.md).
-5. Ask the maintainer before tagging or publishing. Releases are published on GitHub as `vX.Y.Z` with the AppImage and its `.sha256` attached (`gh release create vX.Y.Z dist/PositronDrive-linux-x86_64.AppImage dist/PositronDrive-linux-x86_64.AppImage.sha256`).
+5. Ask the maintainer before tagging or publishing. Releases are published on GitHub as `vX.Y.Z` with the AppImage, its `.sha256` and its `.zsync` attached (`gh release create vX.Y.Z dist/PositronDrive-linux-x86_64.AppImage dist/PositronDrive-linux-x86_64.AppImage.sha256 dist/PositronDrive-linux-x86_64.AppImage.zsync`). The `.zsync` is what AppImage updaters such as Gear Lever download to find and apply the update, so a release without it is not offered as an update.
 6. Document the pinned versions and which tests ran in the release notes. Keep user configuration, logs, cache data and credentials out of the repository and release assets.
 
 ## Standalone patched rclone

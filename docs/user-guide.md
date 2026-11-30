@@ -172,8 +172,10 @@ When a kept file changes on another device, the app downloads the new version by
 
 ## 9. Updating
 
-1. Let uploads finish, then turn **Mount Proton Drive** off.
-2. Launch the new AppImage. It refreshes the helper programs in `~/.local/share/positron-drive/bin`.
+With **Gear Lever** (or another AppImage updater), the app is offered as an update when a new version is released on GitHub: the AppImage carries its update information, and each release has the `.zsync` file updaters need. This works once the repository is public. Otherwise, by hand:
+
+1. Let uploads finish, then **Quit** Positron Drive (this unmounts the drive).
+2. Launch the new AppImage. It refreshes the helper programs in `~/.local/share/positron-drive/bin` and the Dolphin integration.
 3. Turn **Mount Proton Drive** on to run the new version.
 
 Keep the previous AppImage if you may want to go back, and only switch versions while unmounted. Your sign-in, cache and pins are kept. Going back to v0.3.0 or earlier after a newer version has started once is not supported, because the first start moves the installation.

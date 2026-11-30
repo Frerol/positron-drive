@@ -54,7 +54,7 @@ The app checks for a mount already using `~/ProtonDrive`. Stop another mount the
 
 ## Updating, troubleshooting, and removal
 
-To update, finish pending transfers, unmount using the app, and launch the new AppImage. The package refreshes its supporting executables on launch. Mount again to start the new version. Keep an earlier AppImage if you need to revert, and only switch versions after unmounting. Going back to v0.3.0 or earlier after a newer version has started once is not supported, because the first start moves the installation.
+To update, use Gear Lever or another AppImage updater once the repository is public, or by hand: finish pending transfers, **Quit** the app (which unmounts the drive), and launch the new AppImage. The package refreshes its supporting executables on launch. Mount again to start the new version. Keep an earlier AppImage if you need to revert, and only switch versions after unmounting. Going back to v0.3.0 or earlier after a newer version has started once is not supported, because the first start moves the installation.
 
 - **Browser login fails:** Check that your browser opens links from desktop applications, `secret-tool` is installed, and your desktop keyring is unlocked.
 - **Mounting fails:** Check FUSE 3, your network, and `journalctl --user -u positron-drive.service`. The service recovers a disconnected mount belonging to this app. If another mount is using the folder, unmount it through its own client.
