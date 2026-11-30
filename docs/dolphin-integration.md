@@ -6,7 +6,7 @@ An optional part of the app for **KDE Plasma 6 / Dolphin** that shows how much o
 
 | Feature | Details |
 | --- | --- |
-| **Badges** | A filled green check on files whose whole content is in the VFS cache, and a white check with a green outline on files that are only partly cached or not cached. Folders get no badge. Badges appear only while `~/ProtonDrive` is mounted by this app. |
+| **Badges** | A filled **green check** on files that are **kept** (whole file cached and pinned: it stays and works offline); an **amber clock** on files whose whole content is cached but **temporarily** (not pinned: cleanup removes it an hour after its last use, or sooner when the cache passes its limit); a white check with a green outline on files that are only **partly cached or not cached** (they need the connection). Folders get no badge. Badges appear only while `~/ProtonDrive` is mounted by this app. |
 | **Keep in cache** (*Manter no cache*) switch | Checked while the file is pinned. Turning it on downloads the whole file and pins it, so rclone's automatic cleanup never removes it, even after a remount. Turning it off unpins it and the file goes back to the normal cleanup rules. |
 
 The switch appears in the context menu of a **single regular file** under `~/ProtonDrive`. Desktop notifications report progress and the result. Labels and notifications follow the app's [language setting](user-guide.md#6-language), read each time a menu opens. Turn the switch off before using **Free cached space** on a pinned file. Pins follow files renamed or moved inside the mount, and are dropped when the file is deleted through the mount.
@@ -24,7 +24,7 @@ The app installs, for the current user only:
 | --- | --- |
 | `~/.local/share/positron-drive/dolphin/plugins/kf6/overlayicon/positron-drive-overlay.so` | Badge plugin |
 | `~/.local/share/positron-drive/dolphin/plugins/kf6/kfileitemaction/positron-drive-offline-actions.so` | Context-menu plugin |
-| `~/.local/share/positron-drive/dolphin/{complete,incomplete}.svg` | Badge images |
+| `~/.local/share/positron-drive/dolphin/{kept,temporary,partial}.svg` | Badge images |
 | `~/.config/environment.d/positron-drive.conf` | `QT_PLUGIN_PATH=…/positron-drive/dolphin/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}` |
 | `~/.config/positron-drive/dolphin` | The choice, `on` or `off`. Absent means on |
 
@@ -38,7 +38,7 @@ The plugins are built at AppImage build time against the build host's Qt 6 and K
 
 1. For each file Dolphin shows under `~/ProtonDrive`, it records the path and answers immediately with the last known badge.
 2. In a background thread it checks `findmnt`: the mount must be `fuse.rclone` with source `positron-drive:`; otherwise no badge is shown. The mount ID is remembered so file sizes are re-read after a remount.
-3. A file is **complete** when the data file in `cache/vfs/positron-drive/<path>` has the file's size, the metadata file in `cache/vfsMeta/positron-drive/<path>` reports the same `Size`, and its cached ranges (`Rs`) cover the file from start to end. Otherwise it is **incomplete**.
+3. A file is **complete** when the data file in `cache/vfs/positron-drive/<path>` has the file's size, the metadata file in `cache/vfsMeta/positron-drive/<path>` reports the same `Size`, and its cached ranges (`Rs`) cover the file from start to end. A complete file listed in the pin list `cache/vfsPins/positron-drive.json` is **kept**; a complete file that is not is **temporary**; anything else is **partial**. A pinned file being downloaded again after a change on the remote shows as partial until it is complete.
 4. Known files are re-checked every 3 seconds and Dolphin is told when a badge changes. At most 4096 paths are tracked; the least recently shown one is dropped first.
 
 It reads cache files directly and never calls rclone, so badges cost no network traffic. Set `POSITRON_DRIVE_CACHE_DIR` in Dolphin's environment to point it at a different cache directory.
@@ -64,4 +64,4 @@ Turn **Dolphin integration** off in the window. Turn **Keep in cache** off first
 
 ## Testing
 
-`./tests/dolphin.sh` checks the controller side (state, install, update, removal, cleanup of the old setup, pin and unpin). `./tests/pin-cache.sh /path/to/rclone-protondrive` checks the rclone side of pinning, and `./tests/language-rule.sh` the plugin's language rule. The plugins in Dolphin are checked by hand: see [Testing](testing.md#manual-release-checklist).
+`./tests/badges.sh` builds the badge plugin and checks which badge a file gets from a fake cache. `./tests/dolphin.sh` checks the controller side (state, install, update, removal, cleanup of the old setup, pin and unpin). `./tests/pin-cache.sh /path/to/rclone-protondrive` checks the rclone side of pinning, and `./tests/language-rule.sh` the plugin's language rule. The plugins in Dolphin are checked by hand: see [Testing](testing.md#manual-release-checklist).

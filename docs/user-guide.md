@@ -128,7 +128,15 @@ With the [Dolphin integration](dolphin-integration.md) on (the **Dolphin integra
 - Turning it **on** downloads the whole file and protects it from rclone's automatic cleanup, including after a remount or reboot.
 - Turning it **off** returns the file to normal cleanup.
 
-Dolphin also shows a badge on each file: a green check when the whole file is in the cache, and an outline when only part or none of it is. Renaming or moving a kept file inside the mount keeps it pinned; deleting it drops the pin. Kept files use disk space until you turn the switch off.
+Dolphin also shows a badge on each file:
+
+| Badge | Meaning |
+| --- | --- |
+| Green check | **Kept**: the whole file is in the cache and stays there; it opens without a connection. |
+| Amber clock | **Temporary**: the whole file is in the cache for now, and is removed an hour after its last use (or sooner when the cache passes its limit). Turn **Keep in cache** on to keep it. |
+| Green outline check | **Partial**: only part of the file, or none of it, is in the cache; opening it needs the connection. |
+
+Renaming or moving a kept file inside the mount keeps it pinned; deleting it drops the pin. Kept files use disk space until you turn the switch off.
 
 ### Cache size
 

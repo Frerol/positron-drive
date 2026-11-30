@@ -60,6 +60,8 @@ jobs:
           "$binary"
       - name: Run the shared language tests
         run: ./tests/language-rule.sh
+      - name: Check the Dolphin badges
+        run: ./tests/badges.sh
       - name: Build the Dolphin plugins
         run: ./scripts/build-dolphin-plugins.sh "$RUNNER_TEMP/appdir"
 

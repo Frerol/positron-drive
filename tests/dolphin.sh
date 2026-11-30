@@ -47,8 +47,7 @@ source="$appdir/usr/lib/positron-drive/dolphin"
 mkdir -p "$source/plugins/kf6/overlayicon" "$source/plugins/kf6/kfileitemaction"
 printf 'overlay v1' > "$source/plugins/kf6/overlayicon/positron-drive-overlay.so"
 printf 'actions v1' > "$source/plugins/kf6/kfileitemaction/positron-drive-offline-actions.so"
-printf '<svg/>' > "$source/complete.svg"
-printf '<svg/>' > "$source/incomplete.svg"
+for badge in kept temporary partial; do printf '<svg/>' > "$source/$badge.svg"; done
 
 # On by default when Dolphin is installed. Without the AppImage it cannot install.
 test "$("$control" dolphin)" = on || fail 'The integration is not on by default.'
@@ -60,7 +59,7 @@ message=$(APPDIR="$appdir" "$control" dolphin-sync)
 [[ "$message" == *'Log out and back in once'* ]] || fail "No relogin notice: $message"
 test "$(cat "$plugins/overlayicon/positron-drive-overlay.so")" = 'overlay v1' || fail 'The overlay plugin was not installed.'
 test -f "$plugins/kfileitemaction/positron-drive-offline-actions.so" || fail 'The action plugin was not installed.'
-test -f "$data/dolphin/complete.svg" && test -f "$data/dolphin/incomplete.svg" || fail 'The badges were not installed.'
+for badge in kept temporary partial; do test -f "$data/dolphin/$badge.svg" || fail "The $badge badge was not installed."; done
 grep -Fxq "QT_PLUGIN_PATH=$data/dolphin/plugins\${QT_PLUGIN_PATH:+:\$QT_PLUGIN_PATH}" "$env_file" ||
     fail "Unexpected environment.d file: $(cat "$env_file")"
 test -z "$(APPDIR="$appdir" "$control" dolphin-sync)" || fail 'Repeated the relogin notice.'
@@ -68,6 +67,10 @@ printf 'overlay v2' > "$source/plugins/kf6/overlayicon/positron-drive-overlay.so
 APPDIR="$appdir" "$control" dolphin-sync >/dev/null
 test "$(cat "$plugins/overlayicon/positron-drive-overlay.so")" = 'overlay v2' || fail 'A newer plugin was not installed.'
 [[ -z $(find "$data/dolphin" -name '*.new') ]] || fail 'A temporary file is left.'
+# A file the AppImage no longer ships (an old badge name) is removed.
+: > "$data/dolphin/complete.svg"
+APPDIR="$appdir" "$control" dolphin-sync >/dev/null
+[[ ! -e "$data/dolphin/complete.svg" && -f "$data/dolphin/partial.svg" ]] || fail 'Stale files were not removed, or current ones were.'
 
 # Turning it off removes everything and stays off.
 APPDIR="$appdir" "$control" set-dolphin off >/dev/null

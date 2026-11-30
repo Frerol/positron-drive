@@ -222,6 +222,10 @@ sync_dolphin() {
             mv -fT -- "$target.new" "$target"
         fi
     done < <(find "$source" -type f -print0)
+    # Files the AppImage no longer has (a renamed badge, for example).
+    while IFS= read -r -d '' target; do
+        [[ -e "$source/${target#"$dolphin_dir/"}" ]] || rm -f -- "$target"
+    done < <(find "$dolphin_dir" -type f -print0)
     local line="QT_PLUGIN_PATH=$dolphin_dir/plugins\${QT_PLUGIN_PATH:+:\$QT_PLUGIN_PATH}"
     if [[ ! -f "$dolphin_env" ]] || ! grep -Fxq -- "$line" "$dolphin_env"; then
         mkdir -p -- "${dolphin_env%/*}"

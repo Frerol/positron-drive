@@ -15,7 +15,10 @@
 #include <algorithm>
 
 namespace {
-enum class Status { Hidden, Incomplete, Complete };
+// Kept: whole file cached and pinned, so it stays and works offline.
+// Temporary: whole file cached but not pinned; cleanup removes it an hour after
+// its last use. Partial: only part of the file, or none of it, is cached.
+enum class Status { Hidden, Partial, Temporary, Kept };
 
 QString mountPath() { return QDir::homePath() + "/ProtonDrive"; }
 
@@ -31,7 +34,7 @@ QStringList icons(Status status)
     if (status == Status::Hidden) {
         return {};
     }
-    const QString name = status == Status::Complete ? "complete.svg" : "incomplete.svg";
+    const QString name = status == Status::Kept ? "kept.svg" : status == Status::Temporary ? "temporary.svg" : "partial.svg";
     return {QDir::homePath() + "/.local/share/positron-drive/dolphin/" + name};
 }
 
@@ -49,20 +52,35 @@ QByteArray mountId()
     return fields.at(2);
 }
 
-Status inspect(const QString &path, const QString &cache, qint64 size)
+// The pinned paths (relative to the mount) from rclone's pin list, the file the
+// "Keep in cache" switch reads too. Read directly: no rclone, no network.
+QSet<QString> pinnedPaths(const QString &cache)
 {
-    if (size < 0) {
-        return Status::Hidden;
+    QSet<QString> pins;
+    QFile file(cache + "/vfsPins/positron-drive.json");
+    if (file.open(QIODevice::ReadOnly)) {
+        const auto object = QJsonDocument::fromJson(file.readAll()).object();
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            if (it.value().toBool()) {
+                pins.insert(it.key());
+            }
+        }
     }
-    const QString relative = path.mid(mountPath().size() + 1);
+    return pins;
+}
+
+// Whether the cache holds the whole file: the data file has its size, the
+// metadata reports the same size, and the cached ranges cover it.
+bool complete(const QString &relative, const QString &cache, qint64 size)
+{
     const QFileInfo data(cache + "/vfs/positron-drive/" + relative);
     QFile metadata(cache + "/vfsMeta/positron-drive/" + relative);
     if (!data.isFile() || data.size() != size || !metadata.open(QIODevice::ReadOnly)) {
-        return Status::Incomplete;
+        return false;
     }
     const auto info = QJsonDocument::fromJson(metadata.readAll()).object();
     if (info.value("Size").toInteger(-1) != size) {
-        return Status::Incomplete;
+        return false;
     }
 
     QList<QPair<qint64, qint64>> ranges;
@@ -71,7 +89,7 @@ Status inspect(const QString &path, const QString &cache, qint64 size)
         const qint64 offset = range.value("Pos").toInteger(-1);
         const qint64 length = range.value("Size").toInteger(-1);
         if (offset < 0 || offset > size || length < 0 || length > size - offset) {
-            return Status::Incomplete;
+            return false;
         }
         ranges.append({offset, length});
     }
@@ -83,7 +101,19 @@ Status inspect(const QString &path, const QString &cache, qint64 size)
         }
         covered = std::max(covered, offset + length);
     }
-    return covered == size ? Status::Complete : Status::Incomplete;
+    return covered == size;
+}
+
+Status inspect(const QString &path, const QString &cache, qint64 size, const QSet<QString> &pins)
+{
+    if (size < 0) {
+        return Status::Hidden;
+    }
+    const QString relative = path.mid(mountPath().size() + 1);
+    if (!complete(relative, cache, size)) {
+        return Status::Partial;
+    }
+    return pins.contains(relative) ? Status::Kept : Status::Temporary;
 }
 
 struct Observation {
@@ -98,6 +128,7 @@ Results inspectPaths(Results paths)
 {
     const QByteArray mount = mountId();
     const QString cache = cachePath();
+    const QSet<QString> pins = mount.isEmpty() ? QSet<QString>{} : pinnedPaths(cache);
     for (auto it = paths.begin(); it != paths.end(); ++it) {
         auto &entry = it.value();
         if (mount.isEmpty()) {
@@ -109,7 +140,7 @@ Results inspectPaths(Results paths)
             entry.size = item.isFile() && !item.isSymLink() ? item.size() : -1;
             entry.mount = mount;
         }
-        entry.status = inspect(it.key(), cache, entry.size);
+        entry.status = inspect(it.key(), cache, entry.size, pins);
     }
     return paths;
 }

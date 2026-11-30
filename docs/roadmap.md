@@ -15,7 +15,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 7 | Dolphin integration installed by the app and loaded session-wide | Done |
 | 8 | Version information and updates | Version information done. Updates planned |
 | 9 | One check for the interface language rule | Planned |
-| 10 | A "kept" badge in Dolphin | Planned |
+| 10 | A "kept" badge in Dolphin | Done |
 | 11 | The drive is mounted only while the app is open | Done |
 
 ## Done
@@ -103,6 +103,8 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 **Done.** `tests/language-rule.sh` runs the same saved-choice and locale cases against the tray, controller, Dolphin actions plugin and pin helper.
 
 ### 10. A "kept" badge in Dolphin
+
+**Done** (design chosen by the maintainer on 2026-11-30): a complete file now shows the green check only when it is pinned (*kept*), and an amber clock when it is only cached for now (*temporary*); partly cached files keep the outline check. Guarded by `tests/badges.sh`.
 
 **Why:** Dolphin shows the same check for a pinned file and for a file that is only cached and will be removed after an hour.
 

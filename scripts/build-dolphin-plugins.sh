@@ -3,7 +3,7 @@
 # host's Qt 6 and KF6 into APPDIR/usr/lib/positron-drive/dolphin, the layout the
 # controller installs from (`control dolphin-sync`, with APPDIR set):
 #
-#   usr/lib/positron-drive/dolphin/complete.svg, incomplete.svg
+#   usr/lib/positron-drive/dolphin/kept.svg, temporary.svg, partial.svg
 #   usr/lib/positron-drive/dolphin/plugins/kf6/overlayicon/positron-drive-overlay.so
 #   usr/lib/positron-drive/dolphin/plugins/kf6/kfileitemaction/positron-drive-offline-actions.so
 #
@@ -47,5 +47,5 @@ cp "$project/app/dolphin/"{overlay.cpp,offline-actions.cpp,offline-actions.json}
 install -D -m 0644 "$work/positron-drive-overlay.so" "$dest/plugins/kf6/overlayicon/positron-drive-overlay.so"
 install -D -m 0644 "$work/positron-drive-offline-actions.so" \
     "$dest/plugins/kf6/kfileitemaction/positron-drive-offline-actions.so"
-install -m 0644 "$project/app/dolphin/"{complete.svg,incomplete.svg} "$dest/"
+install -m 0644 "$project/app/dolphin/"{kept.svg,temporary.svg,partial.svg} "$dest/"
 printf 'Dolphin plugins built into %s\n' "$dest"

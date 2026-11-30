@@ -50,7 +50,7 @@ integration** shows cache badges and pin actions. The project is independent and
 | `app/positron-drive.service` | systemd user unit (runs `control serve`), bound to the app's scope `positron-drive-app.scope` | `tests/service-state.sh`, `tests/app-lifetime.sh`, manual checklist |
 | `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
-| `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, badge SVGs; built into the AppImage, installed by `control dolphin-sync` | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, `tests/dolphin.sh`, manual |
+| `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, badge SVGs; built into the AppImage, installed by `control dolphin-sync` | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, `tests/dolphin.sh`, `tests/badges.sh`, manual |
 | `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` (backend only), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/` |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/build-dolphin-plugins.sh` | Builds the Dolphin plugins into an AppDir (used by the AppImage build; for development with `APPDIR=… control dolphin-sync`) | compile check in `tests/language-rule.sh` |
@@ -80,6 +80,7 @@ See [Continuous integration](docs/testing.md#continuous-integration) for the che
 ./tests/language.sh                                         # controller language rules (safe anywhere)
 ./tests/language-rule.sh                                    # shared interface language cases (Qt 6, KF6)
 ./tests/dolphin.sh                                          # Dolphin integration install/removal, pin and unpin (mocked)
+./tests/badges.sh                                           # Dolphin badges: kept, temporary, partial (Qt 6, KF6)
 ./tests/uploads.sh                                          # pending uploads in status and the unmount guard (mocked)
 ./tests/service-state.sh                                    # service problems in status and signing in while failing (mocked)
 ./tests/migration.sh                                        # moving an install made by v0.3.0 and earlier (mocked)
@@ -154,7 +155,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - It ships in the AppImage (`scripts/build-dolphin-plugins.sh`, against the build host's KF6) and `control dolphin-sync` installs it, with the `.new` + `mv -fT` pattern,
   and loads it session-wide through `~/.config/environment.d/positron-drive.conf`. Remove only files whose content shows they are ours. It must keep working when the mount is absent (no badges, no actions on errors) and must never block
   Dolphin's UI thread: file inspection runs in `QtConcurrent`, actions start a detached process.
-- Badges read cache files directly and MUST NOT call rclone or the network.
+- Badges read cache files and the pin list directly and MUST NOT call rclone or the network. Three badges: kept (pinned and complete), temporary (complete, not pinned), partial.
 
 ## 8. When to stop and ask the maintainer
 You MUST stop and ask before: anything that touches the installed app, the running service or the real `~/ProtonDrive`; visual or UX choices (window layout, wording, icon);
