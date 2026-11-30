@@ -12,8 +12,10 @@ socket="$runtime/positron-drive/rc.sock"
 export RCLONE_CONFIG="$root/rclone.conf"
 export RCLONE_CACHE_DIR="$root/cache"
 # Names this app to Proton in every API request, as Proton asks third-party
-# clients to do. Without it, rclone identifies itself as plain rclone.
-export RCLONE_PROTONDRIVE_APP_VERSION="external-drive-positron-drive@$version-stable"
+# clients to do. Without it, rclone identifies itself as plain rclone. Proton
+# accepts only lowercase letters and underscores in the name: a hyphen makes it
+# refuse every request ("Invalid section name", code 2064).
+export RCLONE_PROTONDRIVE_APP_VERSION="external-drive-positron_drive@$version-stable"
 unit=positron-drive.service
 language_file="${XDG_CONFIG_HOME:-$HOME/.config}/positron-drive/language"
 [[ "$language_file" == /* ]] || language_file="$HOME/.config/positron-drive/language"

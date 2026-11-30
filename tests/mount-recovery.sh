@@ -43,7 +43,10 @@ case "$command" in
         ;;
     rclone-protondrive)
         [[ "$1" == mount && "$2" == positron-drive: && "$3" == "$HOME/ProtonDrive" ]]
-        [[ "${RCLONE_PROTONDRIVE_APP_VERSION:-}" =~ ^external-drive-positron-drive@[0-9]+\.[0-9]+\.[0-9]+-stable$ ]]
+        # Proton's pattern: external-drive-{name}@{semver}-{channel}, where the
+        # name has only lowercase letters and underscores.
+        [[ "${RCLONE_PROTONDRIVE_APP_VERSION:-}" =~ ^external-drive-[a-z_]+@[0-9]+\.[0-9]+\.[0-9]+-stable$ ]]
+        [[ "$RCLONE_PROTONDRIVE_APP_VERSION" == external-drive-positron_drive@* ]]
         printf '%s\n' mount >> "$TEST_LOG"
         ;;
 esac
