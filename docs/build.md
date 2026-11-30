@@ -39,7 +39,7 @@ The tray binary is dynamically linked to the build host's Qt 6. On hosts without
 
 ## The app icon
 
-`app/positron-drive.svg` is the only source of the icon: the rclone logo mark turned upside down and recoloured in greens (`#2FB679`→`#11704A` background, `#FFFFFF`, `#CDEFDD` and `#8ED9B4` links), a palette chosen to stay clear of Proton's purple identity. PNGs are generated at build time and are not committed. To change the icon, edit the SVG, preview it with `rsvg-convert -w 22 app/positron-drive.svg -o /tmp/icon.png` at tray size and at 256 px, and rebuild. The tray loads every size from the AppDir (see `appIcon()` in `app/tray.cpp`), so keep the size list in the build script and in `appIcon()` the same.
+`app/positron-drive.svg` is the only source of the icon, original artwork: the spiral track a positron leaves in a cloud chamber, ending in the particle with a "+" for its charge, on a green rounded square (`#2FB679`→`#11704A` background, `#CDEFDD` track, `#FFFFFF` particle). The palette stays clear of Proton's purple identity, and the design borrows nothing from Proton or rclone. PNGs are generated at build time and are not committed. To change the icon, edit the SVG, preview it with `rsvg-convert -w 22 app/positron-drive.svg -o /tmp/icon.png` at tray size and at 256 px, and rebuild. The tray loads every size from the AppDir (see `appIcon()` in `app/tray.cpp`), so keep the size list in the build script and in `appIcon()` the same.
 
 ## Updating a pinned input
 

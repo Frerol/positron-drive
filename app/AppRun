@@ -244,8 +244,8 @@ $(t 'Mounts Proton Drive as a folder and lets you free or keep its cache one fil
 $(t 'This is a third-party application not officially supported by Proton. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.' \
     'Este é um aplicativo de terceiros, sem suporte oficial do Proton. O Positron Drive é um projeto independente, sem vínculo, endosso ou relação com a Posit PBC ou com o editor de código Positron.')
 
-$(t 'Free software under the MIT license. The icon is based on the rclone logo.' \
-    'Software livre sob a licença MIT. O ícone é baseado no logotipo do rclone.')
+$(t 'Free software under the MIT license.' \
+    'Software livre sob a licença MIT.')
 
 $(t 'If Positron Drive is useful to you, you can support it on Ko-fi:' \
     'Se o Positron Drive for útil para você, apoie o projeto no Ko-fi:') https://ko-fi.com/P2S82BD7LL"

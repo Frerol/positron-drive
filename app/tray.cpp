@@ -227,8 +227,8 @@ QString ui(const char *english)
          "Este é um aplicativo de terceiros, sem suporte oficial do Proton. "
          "O Positron Drive é um projeto independente, sem vínculo, endosso ou relação com a "
          "Posit PBC ou com o editor de código Positron."},
-        {"Free software under the MIT license. The icon is based on the rclone logo.",
-         "Software livre sob a licença MIT. O ícone é baseado no logotipo do rclone."},
+        {"Free software under the MIT license.",
+         "Software livre sob a licença MIT."},
         {"If Positron Drive is useful to you, you can support it on Ko-fi:",
          "Se o Positron Drive for útil para você, apoie o projeto no Ko-fi:"},
     };
@@ -271,7 +271,7 @@ void showAbout(QWidget *parent, const QIcon &icon)
                            ui("This is a third-party application not officially supported by Proton. "
                               "Positron Drive is an independent project. It is not affiliated with, endorsed by "
                               "or related to Posit PBC or its Positron code editor."),
-                           ui("Free software under the MIT license. The icon is based on the rclone logo."),
+                           ui("Free software under the MIT license."),
                            ui("If Positron Drive is useful to you, you can support it on Ko-fi:"),
                            QString(supportUrl)));
     about.setTextInteractionFlags(Qt::TextBrowserInteraction);

@@ -9,7 +9,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 1 | Offline use of cached and pinned files | Done (`1ffc0d0`) |
 | 2 | Warn about pending uploads before unmounting | Done (`d4fc4b3`) |
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
-| 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (steps 1, 3, 4 and 5 done), **top priority** |
+| 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (steps 1 to 5 done), **top priority** |
 | 5 | Disk space limits for the cache | Done |
 | 6 | Continuous integration | Planned |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Planned |
@@ -61,7 +61,7 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
    | rclone build version | `v1.76.0-protondrive` | `v1.76.0-positron-drive` |
 
    Text may still say what the app works with ("for Proton Drive"); the product name may not use Proton's mark. The mount point stays `~/ProtonDrive` (maintainer's decision, 2026-11-29): it names the service the files come from, not the app, so existing users, shortcuts and the Dolphin integration keep working. Migrate existing installs on first run: stop and disable the old unit, move the data directory (rclone config, cache, pins) and the language setting, rename the remote in the rclone config and the cache directories that carry its name, and remove the old unit file. Posit PBC publishes a code editor called *Positron*. The README and the AppImage guide must say, next to the Proton notice: *Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.*
-2. **Icon away from Proton's identity.** The rclone mark is now green (done with step 1). Still to do: check the rclone logo's terms before publishing.
+2. **Icon away from Proton's identity.** **Done**: an original icon (a positron's spiral track, chosen by the maintainer on 2026-11-30) replaces the recoloured rclone mark, whose terms allowed it only as an unclear mix of an MIT repository and trademark claims on forum.rclone.org.
 3. **Identify the app to Proton.** **Done**: the controller exports `RCLONE_PROTONDRIVE_APP_VERSION`, guarded by `tests/mount-recovery.sh`. Set rclone's `app_version` to `external-drive-positron-drive@<version>-stable` in the remote the app configures. Today rclone falls back to `external-drive-rclone@1.0.0-stable` because the build's version suffix is not semver-compatible: valid, but it does not name this app.
 4. **Third-party notice in the app.** **Done**. Next to **Sign in and configure**, and in the README, state: *This is a third-party application not officially supported by Proton.* (*Este é um aplicativo de terceiros, sem suporte oficial do Proton.*)
 5. **Gentler API use.** **Done**: the pin refresher runs every 30 min (`--vfs-pin-refresh-interval`), and [Architecture § Proton Drive API use](architecture.md#proton-drive-api-use) documents what the app asks Proton for. The guidelines ask not to poll the API or traverse the file tree often. Directory listings are refreshed when used after `--dir-cache-time` (5 min), and the pin refresher (item 1) re-checks the folders of pinned files every 5 min. Make the refresher interval longer (for example 30 min, configurable) and document the API use. Revisit when rclone's Proton Drive backend supports change events.
