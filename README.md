@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://ko-fi.com/P2S82BD7LL"><img src="https://img.shields.io/badge/Ko--fi-Support%20the%20project-FF5E5B?logo=ko-fi&amp;logoColor=white" alt="Support the project on Ko-fi"></a></p>
 
-A community Linux AppImage for signing in to Proton Drive, mounting it as a folder, and freeing cached space for individual files. The project is independent and is not affiliated with or supported by Proton AG. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.
+A community Linux AppImage for signing in to Proton Drive, mounting it as a folder, and freeing cached space for individual files. The project is independent and is not affiliated with or supported by Proton AG. This is a third-party application not officially supported by Proton. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.
 
 Positron Drive was called *Proton Drive Suite* up to v0.3.0. The first start of a newer version moves an existing installation to the new name, see [Upgrading from Proton Drive Suite](docs/user-guide.md#upgrading-from-proton-drive-suite).
 

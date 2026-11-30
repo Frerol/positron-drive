@@ -70,6 +70,12 @@ esac
     if (!aboutButton || aboutButton->text() != "About" || !aboutButton->isEnabled()) {
         return 26;
     }
+    auto *thirdParty = window.findChild<QLabel *>("thirdParty");
+    const QString notice = "This is a third-party application not officially supported by Proton.";
+    if (!thirdParty || !thirdParty->isVisible() || !thirdParty->wordWrap()
+        || thirdParty->text() != notice) {
+        return 29;
+    }
 
     const auto waitState = [&](bool mounted, bool enabled) {
         for (int elapsed = 0; elapsed < 5000; elapsed += 20) {
@@ -211,6 +217,9 @@ esac
     // the other components; "System default" removes it again.
     const QString setting = home.path() + "/config/positron-drive/language";
     languageChoice->setCurrentIndex(languageChoice->findData("pt_BR"));
+    if (thirdParty->text() != "Este é um aplicativo de terceiros, sem suporte oficial do Proton.") {
+        return 30;
+    }
     QFile saved(setting);
     if (mount->text() != "Montar o Proton Drive" || !saved.open(QIODevice::ReadOnly)
         || saved.readAll().trimmed() != "pt_BR") {
@@ -218,6 +227,9 @@ esac
     }
     saved.close();
     languageChoice->setCurrentIndex(languageChoice->findData("system"));
+    if (thirdParty->text() != notice) {
+        return 31;
+    }
     if (mount->text() != "Mount Proton Drive" || QFile::exists(setting)) {
         return 15;
     }
