@@ -57,7 +57,8 @@ integration** shows cache badges and pin actions. The project is independent and
 
 ## 4. Environment (maintainer's machine)
 - CachyOS (Arch-based), **KDE Plasma 6 on Wayland**, Qt 6, zsh/fish. `rsvg-convert`, `magick`, `desktop-file-validate`, `qmake6` and a C++20 compiler are installed.
-- **Go is not on `PATH`.** If a task needs a Go build (`build-appimage.sh`, `update-rclone.sh`), stop and ask the maintainer how to provide it (`GO=/path/to/go`). Never download a toolchain on your own.
+- **Go** comes from the distribution's `go` package: `/usr/lib/go/bin/go`, linked as `/usr/bin/go` and on `PATH`. Use it for Go builds (`build-appimage.sh`, `update-rclone.sh`).
+  If it is missing, stop and ask the maintainer. Never download a toolchain on your own.
 - **The app is installed and in daily use here:** its service is active and enabled, `~/ProtonDrive` holds the maintainer's real files, and the Dolphin integration is installed.
   Until the maintainer upgrades, it is v0.3.0 under the old name (`protondrive-suite.service`, `~/.local/share/protondrive-suite`); afterwards it uses the `positron-drive` names. Never run `control migrate` here yourself.
   You MUST NOT start, stop, restart, enable or disable that service, run `login`, evict or pin real files, delete anything under either data directory, or replace the
