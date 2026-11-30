@@ -2,8 +2,6 @@
 
 This independent AppImage bundles the official Proton Drive CLI, the community `protondrive` wrapper, and a patched rclone with per-file cache eviction. It was developed with generative AI assistance. It is not affiliated with or supported by Proton AG. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.
 
-Positron Drive was called *Proton Drive Suite* up to v0.3.0. Quit the old version before starting this one: the first start moves its settings, sign-in, cache and kept files to the new name and keeps the drive mounted at `~/ProtonDrive`.
-
 Run `chmod +x PositronDrive-linux-x86_64.AppImage` and launch it as your desktop user. The graphical window uses Qt 6 Widgets. KDialog or Zenity provides a fallback menu. The host also needs a systemd user session, FUSE with `fusermount3`, `secret-tool`, a desktop keyring with a Secret Service provider, and a browser. The official CLI uses the host's glibc.
 
 This is a third-party application not officially supported by Proton.

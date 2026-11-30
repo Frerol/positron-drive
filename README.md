@@ -6,8 +6,6 @@
 
 A community Linux AppImage for signing in to Proton Drive, mounting it as a folder, and freeing cached space for individual files. The project is independent and is not affiliated with or supported by Proton AG. This is a third-party application not officially supported by Proton. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.
 
-Positron Drive was called *Proton Drive Suite* up to v0.3.0. The first start of a newer version moves an existing installation to the new name, see [Upgrading from Proton Drive Suite](docs/user-guide.md#upgrading-from-proton-drive-suite).
-
 **AI disclosure.** This project was developed with generative AI assistance. Codex and Claude Code helped write the interface, packaging scripts, rclone patches, tests, icon and documentation.
 
 **Documentation:** [user guide](docs/user-guide.md) · [architecture](docs/architecture.md) · [rclone patches](docs/rclone-patches.md) · [Dolphin integration](docs/dolphin-integration.md) · [building](docs/build.md) · [testing](docs/testing.md) · [all docs](docs/README.md)
@@ -56,7 +54,7 @@ The app checks for a mount already using `~/ProtonDrive`. Stop another mount the
 
 ## Updating, troubleshooting, and removal
 
-To update, finish pending transfers, unmount using the app, and launch the new AppImage. The package refreshes its supporting executables on launch. Mount again to start the new version. Keep an earlier AppImage if you need to revert, and only switch versions after unmounting.
+To update, finish pending transfers, unmount using the app, and launch the new AppImage. The package refreshes its supporting executables on launch. Mount again to start the new version. Keep an earlier AppImage if you need to revert, and only switch versions after unmounting. Going back to v0.3.0 or earlier after a newer version has started once is not supported, because the first start moves the installation.
 
 - **Browser login fails:** Check that your browser opens links from desktop applications, `secret-tool` is installed, and your desktop keyring is unlocked.
 - **Mounting fails:** Check FUSE 3, your network, and `journalctl --user -u positron-drive.service`. The service recovers a disconnected mount belonging to this app. If another mount is using the folder, unmount it through its own client.

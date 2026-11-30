@@ -26,7 +26,7 @@ Before, files became unreachable (`EIO`) five minutes after the connection dropp
 
 `patches/vfs-offline.patch` keeps the last directory listing when a refresh fails, counts a fingerprint that only lacks the hash as unchanged, and adds a background task that downloads pinned files again when they changed on the remote. See [rclone patches § Offline behaviour](rclone-patches.md#offline-behaviour-vfs-offlinepatch). Tested by `tests/offline-cache.sh`, which cuts a real connection.
 
-The pin patch was fixed in the same round (`7000e83`): pins now follow renames and moves, are dropped on delete, survive a corrupt pin file, and live at `cache/vfsPins/protondrive-suite.json`. Dolphin got a single **Keep in cache** switch.
+The pin patch was fixed in the same round (`7000e83`): pins now follow renames and moves, are dropped on delete, survive a corrupt pin file, and live at `cache/vfsPins/<remote>.json`. Dolphin got a single **Keep in cache** switch.
 
 ### 2. Warn about pending uploads before unmounting
 
@@ -42,23 +42,11 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 **Top priority: do this before the repository is made public.**
 
-**Why:** Proton allows personal, non-commercial projects that use Proton Drive, under the [usage guidelines for personal projects](https://github.com/ProtonDriveApps/sdk#usage-guidelines-for-personal-projects). Read as of 2026-11-29, they require among other things: *"Your application must not use Proton logos, trademarks, or design elements. It must be clearly distinguishable as an unofficial, third-party product."* The app is named after Proton's mark and its icon uses Proton's purple palette. Breaking the rules may get the app *"limited or blocked from accessing Proton services"*. This is a technical reading, not legal advice.
+**Why:** Proton allows personal, non-commercial projects that use Proton Drive, under the [usage guidelines for personal projects](https://github.com/ProtonDriveApps/sdk#usage-guidelines-for-personal-projects). Read as of 2026-11-29, they require among other things: *"Your application must not use Proton logos, trademarks, or design elements. It must be clearly distinguishable as an unofficial, third-party product."* The app was named after Proton's mark and its icon used Proton's purple palette. Breaking the rules may get the app *"limited or blocked from accessing Proton services"*. This is a technical reading, not legal advice.
 
 **Plan:**
 
-1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). **Done** (`813a987`), together with a green icon (the maintainer's choice on 2026-11-30), and the maintainer renamed the GitHub repository (2026-11-30). The controller's `migrate` command moves existing installs, guarded by `tests/migration.sh`. Rename the app and every identifier, keeping one spelling per kind:
-
-   | What | Before | New |
-   | --- | --- | --- |
-   | Product name in UI and docs | Proton Drive Suite | Positron Drive |
-   | Repository | `Frerol/protondrive-suite` | `Frerol/positron-drive` |
-   | AppImage | `ProtonDriveSuite-linux-x86_64.AppImage` | `PositronDrive-linux-x86_64.AppImage` |
-   | Desktop entry, icon, executables | `protondrive-suite`, `protondrive-suite-control`, `protondrive-suite-tray` | `positron-drive`, `positron-drive-control`, `positron-drive-tray` |
-   | systemd unit | `protondrive-suite.service` | `positron-drive.service` |
-   | Data, config and runtime directories | `~/.local/share/protondrive-suite`, `~/.config/protondrive-suite`, `$XDG_RUNTIME_DIR/protondrive-suite` | `~/.local/share/positron-drive`, `~/.config/positron-drive`, `$XDG_RUNTIME_DIR/positron-drive` |
-   | rclone remote and pin file | `protondrive-suite:`, `vfsPins/protondrive-suite.json` | `positron-drive:`, `vfsPins/positron-drive.json` |
-   | Dolphin integration | `protondrive-dolphin`, `protondrive-dolphin-pin`, `dolphin-protondrive` | `positron-drive-dolphin`, `positron-drive-pin`, `dolphin-positron-drive` |
-   | rclone build version | `v1.76.0-protondrive` | `v1.76.0-positron-drive` |
+1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). **Done** (`813a987`), together with a green icon (the maintainer's choice on 2026-11-30), and the maintainer renamed the GitHub repository (2026-11-30). The controller's `migrate` command moves existing installs, guarded by `tests/migration.sh`. The app and its identifiers now use the new name; only the migration still recognises the old ones.
 
    Text may still say what the app works with ("for Proton Drive"); the product name may not use Proton's mark. The mount point stays `~/ProtonDrive` (maintainer's decision, 2026-11-29): it names the service the files come from, not the app, so existing users, shortcuts and the Dolphin integration keep working. Migrate existing installs on first run: stop and disable the old unit, move the data directory (rclone config, cache, pins) and the language setting, rename the remote in the rclone config and the cache directories that carry its name, and remove the old unit file. Posit PBC publishes a code editor called *Positron*. The README and the AppImage guide must say, next to the Proton notice: *Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.*
 2. **Icon away from Proton's identity.** **Done**: an original icon (a positron's spiral track, chosen by the maintainer on 2026-11-30) replaces the recoloured rclone mark, whose terms allowed it only as an unclear mix of an MIT repository and trademark claims on forum.rclone.org.
@@ -76,7 +64,7 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 **Why:** the mount runs with no cache size limit. Files are removed one hour after their last use, but pinned files are never removed, so a large pin or a burst of reads can fill the disk.
 
-**Plan:** settings for `--vfs-cache-max-size` and `--vfs-cache-min-free-space`, stored in the suite's config and passed by `control serve`. Show the cache size in the settings window. Pinned files keep their protection; pinning should refuse when it would break the limit. **Effort:** small.
+**Plan:** settings for `--vfs-cache-max-size` and `--vfs-cache-min-free-space`, stored in the app's config and passed by `control serve`. Show the cache size in the settings window. Pinned files keep their protection; pinning should refuse when it would break the limit. **Effort:** small.
 
 ### 6. Continuous integration
 

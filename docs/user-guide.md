@@ -166,17 +166,7 @@ When a kept file changes on another device, the app downloads the new version by
 2. Launch the new AppImage. It refreshes the helper programs in `~/.local/share/positron-drive/bin`.
 3. Turn **Mount Proton Drive** on to run the new version.
 
-Keep the previous AppImage if you may want to go back, and only switch versions while unmounted. Your sign-in, cache and pins are kept.
-
-### Upgrading from Proton Drive Suite
-
-Positron Drive was called *Proton Drive Suite* up to v0.3.0. Quit the old app (**Quit tray**) and start the new AppImage. On its first start it:
-
-1. Stops and disables `protondrive-suite.service`. Files waiting to be uploaded stay in the cache and are uploaded at the next mount. If the old drive is still mounted after that, the app stops and asks you to unmount it.
-2. Moves `~/.local/share/protondrive-suite` (sign-in, cache, kept files) to `~/.local/share/positron-drive` and the language setting to `~/.config/positron-drive`, and renames the rclone remote and its cache folders to `positron-drive`.
-3. Removes the old unit file, installs `positron-drive.service` and turns it on and mounts the drive again if the old one was on.
-
-The drive stays at `~/ProtonDrive`, and you do not need to sign in again. If both `~/.local/share/protondrive-suite` and `~/.local/share/positron-drive` exist, the app does not start; move one of them elsewhere first. If you use the [Dolphin integration](dolphin-integration.md), run `./scripts/install-dolphin.sh` again from an updated checkout: it replaces the old plugins and launcher. Remove the old AppImage, and its menu entry if you added one, yourself.
+Keep the previous AppImage if you may want to go back, and only switch versions while unmounted. Your sign-in, cache and pins are kept. Going back to v0.3.0 or earlier after a newer version has started once is not supported, because the first start moves the installation.
 
 ## 10. Troubleshooting
 

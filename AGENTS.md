@@ -60,7 +60,7 @@ integration** shows cache badges and pin actions. The project is independent and
 - **Go** comes from the distribution's `go` package: `/usr/lib/go/bin/go`, linked as `/usr/bin/go` and on `PATH`. Use it for Go builds (`build-appimage.sh`, `update-rclone.sh`).
   If it is missing, stop and ask the maintainer. Never download a toolchain on your own.
 - **The app is installed and in daily use here:** its service is active and enabled, `~/ProtonDrive` holds the maintainer's real files, and the Dolphin integration is installed.
-  Until the maintainer upgrades, it is v0.3.0 under the old name (`protondrive-suite.service`, `~/.local/share/protondrive-suite`); afterwards it uses the `positron-drive` names. Never run `control migrate` here yourself.
+  Until the maintainer upgrades, it is v0.3.0 under the old names (the unit and data directory that `control migrate` moves); afterwards it uses the `positron-drive` names. Never run `control migrate` here yourself.
   You MUST NOT start, stop, restart, enable or disable that service, run `login`, evict or pin real files, delete anything under either data directory, or replace the
   installed binaries (`AppRun` and `--install-components` do that) without asking. Tests that need a mount use their own `mktemp -d` folders (§5).
 - You cannot see the screen. For anything visual (tray icon, window, Dolphin badges), ask the maintainer to look and describe it. Never take screenshots without asking.
@@ -73,7 +73,7 @@ integration** shows cache badges and pin actions. The project is independent and
 ./tests/language.sh                                         # controller language rules (safe anywhere)
 ./tests/uploads.sh                                          # pending uploads in status and the unmount guard (mocked)
 ./tests/service-state.sh                                    # service problems in status and signing in while failing (mocked)
-./tests/migration.sh                                        # moving an install made under the old name, Proton Drive Suite (mocked)
+./tests/migration.sh                                        # moving an install made by v0.3.0 and earlier (mocked)
 ./tests/cache-limit.sh                                      # cache size limit: saving, refusal below kept files, mount arguments (mocked)
 c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/positron-drive-settings-test tests/settings-toggle.cpp \
     $(pkg-config --cflags --libs Qt6Widgets Qt6Test) && QT_QPA_PLATFORM=offscreen /tmp/positron-drive-settings-test   # Qt window

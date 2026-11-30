@@ -32,7 +32,7 @@ The script installs, for the current user only:
 | `~/.local/bin/dolphin-positron-drive` | Launcher that adds the plugin folder to `QT_PLUGIN_PATH` and runs `/usr/bin/dolphin` |
 | `~/.local/share/applications/org.kde.dolphin.desktop` | A copy of Dolphin's desktop entry pointing at that launcher |
 
-Because the plugins live outside the system plugin folders, Dolphin only loads them when started through the launcher, which is why it must be reopened from the menu. The script refuses to run if you already have a custom `org.kde.dolphin.desktop` that it did not create. Running it again rebuilds and replaces the plugins. It also removes an integration installed under the old name, Proton Drive Suite (`dolphin-protondrive`, `protondrive-dolphin-pin`, `~/.local/share/protondrive-dolphin`, and the Dolphin desktop entry pointing at the old launcher), so run it again after upgrading.
+Because the plugins live outside the system plugin folders, Dolphin only loads them when started through the launcher, which is why it must be reopened from the menu. The script refuses to run if you already have a custom `org.kde.dolphin.desktop` that it did not create. Running it again rebuilds and replaces the plugins. It also removes an integration installed by v0.3.0 and earlier, so run it again after upgrading from those versions.
 
 ## How it works
 
