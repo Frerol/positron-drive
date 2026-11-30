@@ -141,6 +141,19 @@ The tray shows the problem in its menu and tooltip and adds a dot to its icon (a
 
 Dolphin switch (state read from `vfsPins/positron-drive.json`) → `~/.local/bin/positron-drive-pin pin|unpin PATH` → `rclone rc … vfs/pin-file pinned=true|false` with a one-hour timeout → desktop notification. See [Dolphin integration](dolphin-integration.md).
 
+### Proton Drive API use
+
+Proton asks personal projects not to poll its API or traverse the file tree often. What the app asks Proton for, and when:
+
+- **Sign-in**: `login` runs the official CLI's sign-in, then the wrapper's `configure`. Each mount start signs in once with the saved session.
+- **Folder listings**: only when a program opens a folder whose listing is older than `--dir-cache-time` (5 min). Nothing walks the tree in the background. The Proton Drive backend has no change notifications, so rclone does not poll for changes either.
+- **File contents**: downloaded when read and not cached; uploaded after a write.
+- **Free space**: when a program asks for it (for example Dolphin's status bar), at most once per `--dir-cache-time`.
+- **Kept files**: every 30 min (`--vfs-pin-refresh-interval`, added by the offline patch), the pin refresher opens each pinned file. That re-lists the folders of pinned files whose listing is older than 5 min, and downloads files that changed.
+- **Offline**: after a failed listing, the same folder is retried no sooner than 30 s later, and only when it is used again.
+
+The window and tray read the state every 3 s from systemd and from rclone's local `rc` socket (`vfs/stats`); that never reaches Proton.
+
 ## 6. Interface language
 
 Every user-visible string exists in English and Brazilian Portuguese. There is no translation framework: each component keeps both texts next to each other, with English as the key or first argument.

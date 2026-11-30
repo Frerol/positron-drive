@@ -52,10 +52,10 @@ index 111c099..6d10c33 100644
  func (d *Dir) _readDirFromDirTree(dirTree dirtree.DirTree, when time.Time) error {
 diff --git a/vfs/pin_refresh.go b/vfs/pin_refresh.go
 new file mode 100644
-index 0000000..ea1e578
+index 0000000..c63c8cb
 --- /dev/null
 +++ b/vfs/pin_refresh.go
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,67 @@
 +package vfs
 +
 +import (
@@ -72,11 +72,17 @@ index 0000000..ea1e578
 +// pinned file, which makes the cache compare it with the current directory
 +// listing and drop a copy that changed on the remote, and downloads again
 +// whatever is no longer complete. Pins are never dropped here: a listing that
-+// looks empty because of a remote error must not unpin files. Rounds run once
-+// per directory cache period, when listings can have changed.
++// looks empty because of a remote error must not unpin files. Rounds run every
++// --vfs-pin-refresh-interval (30 minutes by default; 0 disables them). Each
++// round lists the folders of pinned files whose listing is older than
++// --dir-cache-time, so a long interval keeps API use low.
 +func (vfs *VFS) refreshPins(ctx context.Context, cache *vfscache.Cache) {
 +	defer vfscommon.RecoverPanic(vfs.f, nil)
-+	ticker := time.NewTicker(max(time.Duration(vfs.Opt.DirCacheTime), time.Second))
++	interval := time.Duration(vfs.Opt.PinRefreshInterval)
++	if interval <= 0 {
++		return
++	}
++	ticker := time.NewTicker(max(interval, time.Second))
 +	defer ticker.Stop()
 +	for {
 +		select {
@@ -230,3 +236,27 @@ index 0000000..51512ec
 +		}
 +	}
 +}
+diff --git a/vfs/vfscommon/options.go b/vfs/vfscommon/options.go
+index 927fff6..33d984f 100644
+--- a/vfs/vfscommon/options.go
++++ b/vfs/vfscommon/options.go
+@@ -60,6 +60,11 @@ var OptionsInfo = fs.Options{{
+ 	Default: fs.Duration(60 * time.Second),
+ 	Help:    "Interval to poll the cache for stale objects",
+ 	Groups:  "VFS",
++}, {
++	Name:    "vfs_pin_refresh_interval",
++	Default: fs.Duration(30 * time.Minute),
++	Help:    "Interval to check pinned files against the remote and download changed ones again (set 0 to disable)",
++	Groups:  "VFS",
+ }, {
+ 	Name:    "vfs_cache_max_age",
+ 	Default: fs.Duration(3600 * time.Second),
+@@ -205,6 +210,7 @@ type Options struct {
+ 	CacheMaxSize       fs.SizeSuffix `config:"vfs_cache_max_size"`
+ 	CacheMinFreeSpace  fs.SizeSuffix `config:"vfs_cache_min_free_space"`
+ 	CachePollInterval  fs.Duration   `config:"vfs_cache_poll_interval"`
++	PinRefreshInterval fs.Duration   `config:"vfs_pin_refresh_interval"`
+ 	CaseInsensitive    bool          `config:"vfs_case_insensitive"`
+ 	BlockNormDupes     bool          `config:"vfs_block_norm_dupes"`
+ 	WriteWait          fs.Duration   `config:"vfs_write_wait"`       // time to wait for in-sequence write

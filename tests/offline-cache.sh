@@ -43,10 +43,13 @@ go_online() {
 }
 go_offline() { kill "$server"; wait "$server" 2>/dev/null || :; server=; }
 
+# Pinned files are re-checked every 30 minutes by default, to keep API use low.
+grep -Eq -- '--vfs-pin-refresh-interval Duration .*\(default 30m0s\)' <<< "$("$rclone" mount --help)" ||
+    { printf '%s\n' 'The pin refresh interval does not default to 30 minutes.' >&2; exit 1; }
 go_online
 "$rclone" mount server: "$mount" --config "$config" --cache-dir "$cache" \
     --daemon --daemon-wait 12s --log-file "$root/mount.log" --vfs-cache-mode full -v \
-    --vfs-handle-caching 0s --dir-cache-time 1s --vfs-cache-poll-interval 200ms \
+    --vfs-handle-caching 0s --dir-cache-time 1s --vfs-cache-poll-interval 200ms --vfs-pin-refresh-interval 1s \
     --contimeout 1s --timeout 2s --low-level-retries 1 \
     --rc --rc-no-auth --rc-addr "unix://$socket" || { cat "$root/mount.log"; exit 1; }
 call() { "$rclone" rc --unix-socket "$socket" "$@"; }

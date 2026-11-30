@@ -146,7 +146,7 @@ While the drive is mounted, losing the connection does not hide what you already
 
 What needs a connection: mounting the drive (sign-in happens when it starts, so the drive cannot be mounted offline, for example right after a reboot), folders not opened since the mount started, and files that are not cached.
 
-When a kept file changes on another device, the app downloads the new version by itself within about five minutes of the change becoming visible.
+When a kept file changes on another device, the app downloads the new version by itself within about half an hour of the change becoming visible. The app checks kept files only every 30 minutes so that it does not query Proton Drive too often.
 
 ## 9. Updating
 
