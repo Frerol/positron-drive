@@ -9,7 +9,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 1 | Offline use of cached and pinned files | Done (`1ffc0d0`) |
 | 2 | Warn about pending uploads before unmounting | Done (`d4fc4b3`) |
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
-| 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (step 1 done), **top priority** |
+| 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (step 1 done, `813a987`), **top priority** |
 | 5 | Disk space limits for the cache | Planned |
 | 6 | Continuous integration | Planned |
 | 7 | Session-wide loading of the Dolphin plugins | Planned |
@@ -46,7 +46,7 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 **Plan:**
 
-1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). **Done**, together with a green icon (the maintainer's choice on 2026-11-30), except renaming the GitHub repository, which the maintainer does. The controller's `migrate` command moves existing installs, guarded by `tests/migration.sh`. Rename the app and every identifier, keeping one spelling per kind:
+1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). **Done** (`813a987`), together with a green icon (the maintainer's choice on 2026-11-30), except renaming the GitHub repository, which the maintainer does. The controller's `migrate` command moves existing installs, guarded by `tests/migration.sh`. Rename the app and every identifier, keeping one spelling per kind:
 
    | What | Before | New |
    | --- | --- | --- |
