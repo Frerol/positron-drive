@@ -4,6 +4,7 @@ Instructions for every coding agent working on Positron Drive (OpenAI Codex, Cla
 This is the **only** copy of the rules: `CLAUDE.md` just imports this file. Change rules here, never in `CLAUDE.md`.
 If an `AGENTS.local.md` file exists next to this one, read it too. It is git-ignored and describes the machine you work on and its developer's preferences
 (language, toolchain paths, an installed copy of the app). It may add constraints but never relaxes a MUST in this file. Never commit it or copy its contents into tracked files.
+If it does not exist, create it before your first task, as described in [§9](#9-the-local-file-agentslocalmd).
 
 ## 0. How these rules work
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119 and RFC 8174. A MUST has no exceptions.
@@ -151,3 +152,36 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 You MUST stop and ask before: anything that touches the installed app, the running service or the real `~/ProtonDrive`; visual or UX choices (window layout, wording, icon);
 new dependencies or pinned-input updates; licensing, naming or branding questions; anything needing a Proton account or a Go toolchain you do not have; tagging, releasing or pushing;
 and any destructive git operation.
+
+## 9. The local file (`AGENTS.local.md`)
+When `AGENTS.local.md` is missing, create it at the repository root, then tell the developer you did and show them its contents so they can correct it.
+`.gitignore` already lists it: check with `git check-ignore AGENTS.local.md` and never `git add` it.
+
+Gather the facts with read-only commands only, and ask the developer for what you cannot read. Do not install anything, start or stop services, or open the app to find out.
+Keep it short and factual, in English, and keep secrets and personal data out of it (no e-mail addresses, account names, tokens, or names of the user's files): only what §0 item 5 allows.
+Use these sections:
+
+```markdown
+# AGENTS.local.md
+
+Local additions to [AGENTS.md](AGENTS.md) for this machine and its developer. Git-ignored: never commit it.
+It adds constraints; it never relaxes a MUST in AGENTS.md.
+
+## Developer
+- The language to talk to the developer in (ask them). Code, comments, docs, commits and test data stay in English (AGENTS.md §1).
+- Their GitHub login, only if they give it.
+
+## Machine
+- Distribution, desktop and session type, shell, interface locale (`/etc/os-release`, `$XDG_CURRENT_DESKTOP`, `$XDG_SESSION_TYPE`, `$SHELL`, `$LANG`).
+- Which tools from AGENTS.md §4 are installed and which are missing (`command -v`), and where Go is (`command -v go`, or the path the developer gives) with the `GO=` value to use.
+- Whether `/tmp` is a tmpfs (`findmnt -n -o FSTYPE /tmp`).
+
+## The installed app
+- Whether Positron Drive is installed and in use here: `~/.local/share/positron-drive` exists, `systemctl --user is-enabled positron-drive.service`,
+  `~/ProtonDrive` is mounted (`findmnt -n -o SOURCE ~/ProtonDrive`), the Dolphin integration is present, and how the AppImage is installed (for example an AppImage manager such as Gear Lever, and the file's path).
+- If an installation from v0.3.0 or earlier still exists under the old names (the old data directory that `control migrate` looks for), say so: it has not been migrated yet.
+- End the section with: "AGENTS.md §4 applies in full: ask before touching the service, the real drive, the data directory, the installed binaries or the AppImage manager's entry."
+```
+
+Update the file when one of these facts changes (for example after the developer upgrades the app or installs Go), and say so in your report.
+
