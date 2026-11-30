@@ -47,6 +47,10 @@ setup() {
     export PATH="$root/mock:$PATH"
     printf '%s %s %s %s\n' "$1" "$2" "$3" "${4:-live}" > "$MOCK_STATE"
     : > "$TEST_LOG"
+    # AppRun runs the controller from the AppImage, which sets APPIMAGE.
+    export APPIMAGE="$root/Positron Drive.AppImage"
+    : > "$APPIMAGE"
+    autostart="$XDG_CONFIG_HOME/autostart/positron-drive.desktop"
     old="$HOME/.local/share/protondrive-suite"
     new="$HOME/.local/share/positron-drive"
     units="$XDG_CONFIG_HOME/systemd/user"
@@ -62,8 +66,9 @@ setup() {
     : > "$units/protondrive-suite.service"
 }
 
-# An enabled, running installation: everything moves, and the new unit gets
-# the same state once AppRun has installed it.
+# An enabled, running installation: everything moves; once AppRun has
+# installed the new unit, the drive mounts again and, as the old unit started
+# at login, the app now opens at login (autostart entry).
 setup enabled active -
 "$control" migrate
 [[ ! -e "$old" && -d "$new" ]] || fail 'The data directory was not moved.'
@@ -86,8 +91,9 @@ test "$(cat "$new/migration")" = 'enabled active' || fail 'The old unit state wa
 : > "$TEST_LOG"
 : > "$units/positron-drive.service"
 "$control" migrate
-test "$(cat "$TEST_LOG")" = "$(printf '%s\n' daemon-reload 'enable positron-drive.service' \
-    'start positron-drive.service')" || fail "Unexpected restore actions: $(cat "$TEST_LOG")"
+test "$(cat "$TEST_LOG")" = "$(printf '%s\n' daemon-reload 'start positron-drive.service')" ||
+    fail "Unexpected restore actions: $(cat "$TEST_LOG")"
+grep -Fxq "Exec=\"$APPIMAGE\" --autostart" "$autostart" || fail 'Opening at login was not kept.'
 [[ ! -e "$new/migration" ]] || fail 'The migration marker is left.'
 : > "$TEST_LOG"
 "$control" migrate
@@ -100,13 +106,14 @@ setup disabled inactive -
 test "$(cat "$TEST_LOG")" = "$(printf '%s\n' 'stop protondrive-suite.service' \
     'disable protondrive-suite.service' 'reset-failed protondrive-suite.service' daemon-reload)" ||
     fail "A disabled unit was changed: $(cat "$TEST_LOG")"
+[[ ! -e "$autostart" ]] || fail 'A disabled installation now opens at login.'
 
 # An interrupted migration keeps the state recorded before the old unit stopped.
 setup disabled inactive -
 printf '%s\n' 'enabled active' > "$old/migration"
 : > "$units/positron-drive.service"
 "$control" migrate
-grep -Fxq 'enable positron-drive.service' "$TEST_LOG" && grep -Fxq 'start positron-drive.service' "$TEST_LOG" ||
+[[ -f "$autostart" ]] && grep -Fxq 'start positron-drive.service' "$TEST_LOG" ||
     fail 'The recorded state was lost after an interruption.'
 
 # A stale old mount is detached; a live one stops the migration.

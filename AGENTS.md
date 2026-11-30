@@ -45,9 +45,9 @@ integration** shows cache badges and pin actions. The project is independent and
 | Path | What | Tests |
 |---|---|---|
 | `app/AppRun` | AppImage entry point: installs components, reloads systemd, runs the tray, KDialog/Zenity fallback menu | manual checklist |
-| `app/positron-drive-control` | **The controller.** Every action (`version`, `status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `cache`, `set-cache-limit`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/language-rule.sh`, `tests/migration.sh`, `tests/cache-limit.sh` |
+| `app/positron-drive-control` | **The controller.** Every action (`version`, `status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `cache`, `set-cache-limit`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/language-rule.sh`, `tests/migration.sh`, `tests/cache-limit.sh`, `tests/app-lifetime.sh` |
 | `app/tray.cpp` | Qt 6 settings window (`Settings`, `Toggle`), tray icon, `appIcon()` | `tests/settings-toggle.cpp`, `tests/language-rule.sh` |
-| `app/positron-drive.service` | systemd user unit (runs `control serve`) | manual checklist |
+| `app/positron-drive.service` | systemd user unit (runs `control serve`), bound to the app's scope `positron-drive-app.scope` | `tests/service-state.sh`, `tests/app-lifetime.sh`, manual checklist |
 | `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
 | `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, Python pin helper, badge SVGs | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, manual |
@@ -79,6 +79,7 @@ integration** shows cache badges and pin actions. The project is independent and
 ./tests/service-state.sh                                    # service problems in status and signing in while failing (mocked)
 ./tests/migration.sh                                        # moving an install made by v0.3.0 and earlier (mocked)
 ./tests/cache-limit.sh                                      # cache size limit: saving, refusal below kept files, mount arguments (mocked)
+./tests/app-lifetime.sh                                     # mount bound to the app scope, open at login (mocked)
 c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/positron-drive-settings-test tests/settings-toggle.cpp \
     $(pkg-config --cflags --libs Qt6Widgets Qt6Test) && QT_QPA_PLATFORM=offscreen /tmp/positron-drive-settings-test   # Qt window
 ./tests/mount-cache.sh PATH/TO/rclone-protondrive           # eviction on a temporary local FUSE mount
@@ -117,7 +118,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - Keep `umask 077` and the `RCLONE_CONFIG`/`RCLONE_CACHE_DIR` exports, so the app never touches the user's own rclone config or cache.
 - The unit's `ExecStart` MUST point at the copy in `~/.local/share/positron-drive/bin`, never into the AppImage: the AppImage mount disappears when it exits.
 - `AppRun` replaces binaries with `install` to a `.name.new` file then `mv -fT`, because the running service may be executing them. Keep that pattern for any file it installs.
-- `login` requires the drive to be unmounted; `mount` and `auto-on` require the remote to exist. Keep those guards in the controller, not only in the UI.
+- `login` requires the drive to be unmounted; `mount` and `auto-on` require the remote to exist, `mount` also the app's scope and `auto-on` `$APPIMAGE`. Keep those guards in the controller, not only in the UI.
 
 **Interface language** ([docs/architecture.md §6](docs/architecture.md#6-interface-language))
 - Every user-visible string MUST exist in English and Brazilian Portuguese, added in the same change: `ui()` table in `tray.cpp`, `say` in the controller, `t` in `AppRun`,
@@ -132,7 +133,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - The window never remembers state: it re-reads `control status` every 3 s and after every action. While an action runs, probe results MUST be ignored and controls disabled,
   so a switch always ends in the real state. `tests/settings-toggle.cpp` guards this.
 - Set switch states from a probe inside `QSignalBlocker`, or the `toggled` handler runs an action.
-- Only one tray per session (`QLockFile` in the runtime dir). When no tray is available the window runs alone and the app exits when it closes.
+- The drive is mounted exactly while the app runs: `AppRun` runs it in the transient scope `positron-drive-app.scope`, the unit has `BindsTo=`/`After=` on it and no `[Install]`, and `mount` refuses without the scope. Keep all three. One scope means one app per session: a second launch writes `$XDG_RUNTIME_DIR/positron-drive-app/show`, which the tray watches. Quitting unmounts first and asks when mounted; without a tray the window is the app. The fallback menu only replaces a tray that could not start (exit 127 or 134), never one that was killed.
 - The icon sizes rendered in `scripts/build-appimage.sh` and loaded by `appIcon()` MUST stay the same list.
 
 **rclone patches**
@@ -178,7 +179,7 @@ It adds constraints; it never relaxes a MUST in AGENTS.md.
 - Whether `/tmp` is a tmpfs (`findmnt -n -o FSTYPE /tmp`).
 
 ## The installed app
-- Whether Positron Drive is installed and in use here: `~/.local/share/positron-drive` exists, `systemctl --user is-enabled positron-drive.service`,
+- Whether Positron Drive is installed and in use here: `~/.local/share/positron-drive` exists, whether it opens at login (`~/.config/autostart/positron-drive.desktop`),
   `~/ProtonDrive` is mounted (`findmnt -n -o SOURCE ~/ProtonDrive`), the Dolphin integration is present, and how the AppImage is installed (for example an AppImage manager such as Gear Lever, and the file's path).
 - If an installation from v0.3.0 or earlier still exists under the old names (the old data directory that `control migrate` looks for), say so: it has not been migrated yet.
 - End the section with: "AGENTS.md §4 applies in full: ask before touching the service, the real drive, the data directory, the installed binaries or the AppImage manager's entry."

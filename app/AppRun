@@ -50,6 +50,27 @@ if [[ ${1:-} == --install-components ]]; then
     exit
 fi
 
+# The app runs in a transient systemd scope, and the mount unit is bound to it
+# (BindsTo=), so the drive is mounted exactly while the app runs, however it
+# ends. Only one scope can exist: a second launch asks the running app to show
+# its window (the tray watches the request file) and exits.
+app_scope=positron-drive-app.scope
+show_request="${XDG_RUNTIME_DIR:-/run/user/$UID}/positron-drive-app/show"
+if [[ ${POSITRON_DRIVE_SCOPE:-} != "$app_scope" ]]; then
+    if systemctl --user is-active --quiet "$app_scope" 2>/dev/null; then
+        mkdir -p -- "${show_request%/*}"
+        : > "$show_request"
+        exit 0
+    fi
+    if command -v systemd-run >/dev/null; then
+        export POSITRON_DRIVE_SCOPE=$app_scope
+        exec systemd-run --user --scope --quiet --collect --unit="$app_scope" -- "$0" "$@"
+    fi
+fi
+# --autostart (from the autostart entry): open in the tray and mount the drive.
+autostart=
+if [[ ${1:-} == --autostart ]]; then autostart=--autostart; fi
+
 migrate
 install_components
 language=$("$control" language 2>/dev/null || printf '%s\n' en)
@@ -65,8 +86,13 @@ if ! systemctl --user daemon-reload; then
 fi
 # Restores the old unit's enabled and running state on the new unit.
 "$control" migrate || :
-if "$appdir/usr/bin/positron-drive-tray" "$appdir"; then
-    exit 0
+status=0
+"$appdir/usr/bin/positron-drive-tray" "$appdir" ${autostart:+"$autostart"} || status=$?
+# The fallback menu only replaces a tray that could not start: 127 when the
+# host has no Qt 6, 134 when Qt aborts at start (no display or platform
+# plugin). Any other end, including the app being killed, ends the app.
+if [[ "$status" != 127 && "$status" != 134 ]]; then
+    exit "$status"
 fi
 
 if command -v kdialog >/dev/null; then
@@ -128,7 +154,7 @@ choose() {
         'Este é um aplicativo de terceiros, sem suporte oficial do Proton.')
     menu "$question" \
         "$mount_action" "$(t 'Mount Proton Drive' 'Montar o Proton Drive') ($mount_state)" \
-        "$auto_action" "$(t 'Mount at login' 'Montar ao iniciar a sessão') ($auto_state)" \
+        "$auto_action" "$(t 'Open at login' 'Abrir ao iniciar a sessão') ($auto_state)" \
         login "$(t 'Sign in and configure' 'Entrar e configurar')" \
         open "$(t 'Open mounted folder' 'Abrir pasta montada')" \
         release "$(t 'Free cached space' 'Liberar espaço do cache')" \
@@ -217,7 +243,7 @@ while :; do
     if [[ "$mounted" == mounted && "${uploads:-0}" -gt 0 ]]; then
         drive_state+=", $(t "uploading $uploads" "enviando $uploads")"
     fi
-    question="Drive: $drive_state   |   $(t 'Mount at login' 'Montar ao iniciar a sessão'): $auto_state"
+    question="Drive: $drive_state   |   $(t 'Open at login' 'Abrir ao iniciar a sessão'): $auto_state"
     case "${problem:-none}" in
         offline) question+=$'\n\n'$(t 'No connection to Proton Drive. The drive will mount when the connection returns.' \
             'Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar.') ;;

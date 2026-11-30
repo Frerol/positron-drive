@@ -48,6 +48,7 @@ case "$1" in
         ;;
     mount) touch "$HOME/mounted" ;;
     unmount)
+        if [[ -f "$HOME/unmount-fails" ]]; then exit 1; fi
         if [[ -f "$HOME/uploads" && "${2:-}" != --force ]]; then cat "$HOME/uploads"; exit 5; fi
         rm -f "$HOME/mounted"
         ;;
@@ -276,6 +277,87 @@ esac
     if (!QFile::remove(home.path() + "/cache") || !QFile::remove(home.path() + "/mounted")
         || !waitState(false, false)) {
         return 39;
+    }
+
+    // Quitting ends the app only once the drive is unmounted: not mounted, it
+    // quits at once; mounted, it asks, and "Cancel", "Keep mounted" (pending
+    // uploads) or a failed unmount keep the app open. Without a tray, closing
+    // the window or pressing Escape asks the same.
+    bool quitCalled = false;
+    window.onQuit = [&] { quitCalled = true; };
+    const QString mountedFile = home.path() + "/mounted";
+    const auto answerBox = [&](const QString &name, const QString &choice) {
+        auto clicked = std::make_shared<bool>(false);
+        auto poll = std::make_shared<std::function<void()>>();
+        *poll = [name, choice, clicked, poll] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                box && box->objectName() == name) {
+                for (auto *button : box->buttons()) {
+                    if (button->text() == choice) {
+                        *clicked = true;
+                        button->click();
+                        return;
+                    }
+                }
+            }
+            QTimer::singleShot(20, *poll);
+        };
+        QTimer::singleShot(20, *poll);
+        return clicked;
+    };
+    window.requestQuit();
+    if (!quitCalled) {
+        return 46;
+    }
+    quitCalled = false;
+    if (!writeFile("mounted", {}) || !waitState(true, false)) {
+        return 47;
+    }
+    auto cancelled = answerBox("quitQuestion", "Cancel");
+    window.requestQuit();
+    if (!*cancelled || quitCalled || !QFile::exists(mountedFile)) {
+        return 48;
+    }
+    auto confirmed = answerBox("quitQuestion", "Quit and unmount");
+    window.requestQuit();
+    if (!*confirmed || !waitFor([&] { return quitCalled; }) || QFile::exists(mountedFile)) {
+        return 49;
+    }
+    quitCalled = false;
+    if (!writeFile("mounted", {}) || !waitState(true, false) || !writeFile("uploads", "3\n")) {
+        return 50;
+    }
+    auto quitWithUploads = answerBox("quitQuestion", "Quit and unmount");
+    auto keptMounted = answerBox("uploadsQuestion", "Keep mounted");
+    window.requestQuit();
+    if (!*quitWithUploads || !waitFor([&] { return *keptMounted; }) || (QTest::qWait(500), quitCalled)
+        || !QFile::exists(mountedFile) || !QFile::remove(home.path() + "/uploads")) {
+        return 51;
+    }
+    if (!writeFile("unmount-fails", {}) || !waitState(true, false)) {
+        return 52;
+    }
+    auto quitFailing = answerBox("quitQuestion", "Quit and unmount");
+    window.requestQuit();
+    if (!*quitFailing
+        || !waitFor([&] { return showsFeedback("The drive could not be unmounted, so Positron Drive stays open."); })
+        || quitCalled || !QFile::exists(mountedFile) || !QFile::remove(home.path() + "/unmount-fails")) {
+        return 53;
+    }
+    window.closeQuits = true;
+    if (!waitState(true, false)) {
+        return 54;
+    }
+    auto closeCancelled = answerBox("quitQuestion", "Cancel");
+    window.close();
+    auto escapeCancelled = answerBox("quitQuestion", "Cancel");
+    QTest::keyClick(&window, Qt::Key_Escape);
+    if (!*closeCancelled || !*escapeCancelled || !window.isVisible() || quitCalled) {
+        return 55;
+    }
+    window.closeQuits = false;
+    if (!QFile::remove(mountedFile) || !waitState(false, false)) {
+        return 56;
     }
 
     // Choosing a language translates the window at once and saves the choice for

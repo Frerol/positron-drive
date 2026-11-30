@@ -54,7 +54,7 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 | Control | What it does |
 | --- | --- |
 | **Mount Proton Drive** (switch) | On: starts the user service and waits up to 20 seconds for `~/ProtonDrive` to be ready. Off: unmounts. If files are still waiting to be uploaded, you are asked first (see [Uploads](#uploads)). |
-| **Mount at login** (switch) | On: enables the user service so the drive mounts when your desktop session starts. Off: disables it. It does **not** mount or unmount right now; the two switches are independent. Off by default. |
+| **Open at login** (switch) | On: Positron Drive opens in the tray (without the window) when your desktop session starts and mounts the drive. Off: it no longer opens at login. It does **not** mount or unmount right now; the two switches are independent. Off by default. It remembers where the AppImage is: if you move or rename the file, turn the switch off and on again. |
 | **Sign in and configure** | Runs the sign-in flow. Only available while unmounted. |
 | **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
 | **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |
@@ -69,15 +69,16 @@ The window re-reads the real state every 3 seconds, so it also reflects changes 
 When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Positron Drive icon in the tray. The tray icon is monochrome, like the other tray icons of KDE's Breeze theme: dark on a light colour scheme, light on a dark one. It follows the system colour scheme and changes when you switch it.
 
 - **Left-click** the icon to open the settings window.
-- **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder**, **About** and **Quit tray**.
+- **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder**, **About** and **Quit**.
 - Hover to see the status in the tooltip.
 - A **dot on the icon** means the drive is not running as it should: **amber** when there is no connection (it mounts by itself when the connection returns), **red** when the session expired or another error stopped it. The menu, the tooltip and the settings window say which.
 - The tray shows a **notification** when such a problem appears, when the drive mounts again after one, and when the drive stops being mounted without you turning it off in the window. Click it to open the settings.
 - Closing the settings window keeps the tray running.
-- **Quit tray** only closes the tray. The mount keeps running under systemd.
-- Launching the AppImage again while the tray is running does nothing; only one tray runs per session.
+- **The drive is mounted only while Positron Drive is open.** **Quit** ends the app and unmounts the drive. When the drive is mounted, it asks first (**Quit and unmount** / **Cancel**); with files still waiting to be uploaded it also asks, and **Keep mounted** keeps the app open. If the drive cannot be unmounted, the app stays open and says so.
+- If the app ends without asking (killed from the system monitor, logging out, shutting down), the drive is unmounted anyway. Pending uploads stay in the cache and are uploaded the next time you mount.
+- Launching the AppImage again while the app is running shows its window instead of starting a second copy.
 
-If your desktop has no tray, the settings window opens alone and the app exits when you close it. If Qt cannot start at all, a KDialog or Zenity menu with the same actions appears instead.
+If your desktop has no tray, the settings window is the app: closing it quits the same way, asking first when the drive is mounted. If Qt cannot start at all, a KDialog or Zenity menu with the same actions appears instead.
 
 ## 6. Language
 

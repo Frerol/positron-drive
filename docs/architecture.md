@@ -29,10 +29,10 @@
 Design principles:
 
 - **One controller.** Every interface (Qt window, tray, KDialog/Zenity menu, tests) calls the Bash controller. No UI talks to rclone or systemd directly, except the Dolphin pin helper (which calls the rc socket).
-- **The mount outlives the UI.** systemd owns the rclone process. The executables it needs are copied out of the AppImage so the unit keeps working after the AppImage exits or is replaced.
+- **The drive is mounted exactly while the app is open.** `AppRun` runs the app in a transient systemd scope, `positron-drive-app.scope`, and the mount unit is bound to it (`BindsTo=`, `After=`). However the app ends (**Quit**, closing the window without a tray, logging out, or the process being killed, even with `SIGKILL`), systemd stops the unit, and rclone unmounts cleanly on `SIGTERM`. The unit cannot start without the scope. systemd still owns the rclone process, and the executables it needs are copied out of the AppImage, so replacing the AppImage file does not break a running mount.
 - **State is read, not remembered.** The UI never stores whether the drive is mounted. It asks `control status` every 3 seconds, so external changes are reflected.
 - **Never take over a foreign mount.** The app only touches a mount whose source is `positron-drive:`.
-- **Small, inspectable patches.** The rclone changes are three focused patches applied to a pinned upstream release.
+- **Small, inspectable patches.** The rclone changes are four focused patches applied to a pinned upstream release.
 
 ## 2. Components
 
@@ -61,7 +61,8 @@ Design principles:
 | `~/.local/share/positron-drive/cache/vfsPins/positron-drive.json` | JSON object of pinned paths (relative to the mount) | Pin patch |
 | `$XDG_CONFIG_HOME/systemd/user/positron-drive.service` | User unit | `AppRun` |
 | `$XDG_RUNTIME_DIR/positron-drive/` (mode 0700) | `rc.sock`, the rclone remote-control socket | systemd `RuntimeDirectory=` |
-| `$XDG_RUNTIME_DIR/positron-drive-tray.lock` | Single-instance lock of the tray | Tray |
+| `$XDG_RUNTIME_DIR/positron-drive-app/show` | A request from a second launch to show the running app's window; the tray watches the folder and deletes the file | `AppRun` |
+| `$XDG_CONFIG_HOME/autostart/positron-drive.desktop` | **Open at login**: an XDG autostart entry, `Exec="$APPIMAGE" --autostart` | Settings window or `control auto-on` |
 | `$XDG_CONFIG_HOME/positron-drive/cache-limit` | Cache size limit in GiB (a whole number). Absent means "no limit" | Settings window or `control set-cache-limit` |
 | `$XDG_CONFIG_HOME/positron-drive/language` | Interface language choice: `en` or `pt_BR`. Absent means "system default" | Settings window or `control set-language` |
 
@@ -74,19 +75,19 @@ Design principles:
 | Command | Does | Output and exit status |
 | --- | --- | --- |
 | `version` | Reports the Positron Drive release | Prints the version as `MAJOR.MINOR.PATCH`. Always 0 |
-| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `positron-drive:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled UPLOADS PROBLEM`. `UPLOADS` is the number of files uploading or waiting to be uploaded (from rclone's `vfs/stats`: `uploadsInProgress + uploadsQueued`; 0 when unmounted or unknown). `PROBLEM` is `none`, `offline`, `signin` or `failed` (see [Service problems](#service-problems)). Always 0 |
+| `status` | Reads the mount and the unit state. "Mounted" means `findmnt` reports source `positron-drive:` at `~/ProtonDrive` **and** `stat` answers within 2 s | Prints `mounted\|unmounted enabled\|disabled UPLOADS PROBLEM`. `enabled` means the app opens at login (the autostart entry exists). `UPLOADS` is the number of files uploading or waiting to be uploaded (from rclone's `vfs/stats`: `uploadsInProgress + uploadsQueued`; 0 when unmounted or unknown). `PROBLEM` is `none`, `offline`, `signin` or `failed` (see [Service problems](#service-problems)). Always 0 |
 | `login` | Refuses if the unit is active (mounted) or `secret-tool` is missing. If the unit keeps failing (`activating` or `failed`), stops it and resets its failed state first. Runs `proton-drive auth login`, then `protondrive --backend rclone configure --from-proton-cli-session`, then starts the unit again if it had been stopped for this | 0 on success, non-zero otherwise |
 | `serve` | Used by the unit. Requires `fusermount3` and a saved session in `rclone.conf`. Detaches a stale mount of this app (source `positron-drive:` and `stat` says *Transport endpoint is not connected*), refuses any other existing mount, creates `~/ProtonDrive`, then `exec`s `rclone-protondrive mount positron-drive: ~/ProtonDrive --vfs-cache-mode full --vfs-cache-min-free-space 5G [--vfs-cache-max-size NG] --rc --rc-no-auth --rc-addr unix://…/rc.sock`, with `--vfs-cache-max-size` only when a cache limit is saved | Runs until stopped. 1 if the folder is used by another mount; **6** without a saved session (the unit does not retry it) |
-| `mount` | Requires the remote. `systemctl --user start` the unit, then polls once a second, up to 20 times, until the mount, the socket and `stat` are all ready | 0 when ready, 1 otherwise |
+| `mount` | Requires the remote and the running app (`positron-drive-app.scope` active; otherwise exits 1 with *Open Positron Drive to mount the drive…*). `systemctl --user start` the unit, then polls once a second, up to 20 times, until the mount, the socket and `stat` are all ready | 0 when ready, 1 otherwise |
 | `unmount [--force]` | Without `--force`, refuses while files wait to be uploaded. Otherwise `systemctl --user stop` the unit (rclone gets up to 75 s to finish) | **5** with the pending count on stdout and a message on stderr when refused; otherwise systemctl's status |
-| `auto-on` | Requires the remote. `systemctl --user enable` the unit | systemctl's status |
-| `auto-off` | `systemctl --user disable` the unit | systemctl's status |
+| `auto-on` | Requires the remote and `$APPIMAGE` (set by the AppImage runtime). Writes the autostart entry atomically, quoting the path as the Desktop Entry rules ask | 0, or 1 with a message when the remote or `$APPIMAGE` is missing |
+| `auto-off` | Deletes the autostart entry | 0 |
 | `release FILE` | `FILE` must be a regular file under `~/ProtonDrive/`. Calls `vfs/evict-file` with its relative path | 0 and *Cached content removed.* or *The file already has no cached content.*; **3** if busy; **4** if pinned; 1 for other errors |
 | `cache` | Reads the cache limit and, while mounted, the cache use from `vfs/stats` | Prints `LIMIT USED PINNED`: `LIMIT` is `off` or the limit in GiB; `USED` and `PINNED` are the bytes in the cache and those of kept files, or `-` while unmounted or when rclone does not answer. Always 0 |
 | `set-cache-limit off\|GIB` | Saves the limit atomically (`off` deletes the file). While mounted, refuses a limit smaller than the kept files, which cleanup could never meet. The limit applies at the next mount | 0 (while mounted, with *The new limit applies the next time the drive is mounted.*); **4** when kept files exceed it; **2** for an invalid value |
 | `language` | Prints the effective interface language | `en` or `pt_BR`. Always 0 |
 | `set-language system\|en\|pt_BR` | Saves the choice atomically; `system` deletes the file | 0, or **2** for another value |
-| `migrate` | Moves an installation made by v0.3.0 and earlier, which used other names for the data and config directories, the unit, the rclone remote, its cache folders and the pin file (the old names are in the controller). When the old data directory exists: records whether the old unit was enabled and running (in `migration` inside the data directory, kept across interruptions), stops, disables and resets it, detaches a stale old mount, refuses a live one, and moves the directory to `~/.local/share/positron-drive`. While that record exists: renames the old remote section of `rclone.conf` and the old entries one level under the cache (`vfs/`, `vfsMeta/`, `vfsPins/`…), moves the language file, removes the old controller and unit file and, once `positron-drive.service` is installed, enables and starts it as the old one was and deletes the record. Each step checks what is left, so a rerun finishes an interrupted migration | 0 when done or nothing to do; 1 with a message when both data directories exist or the old drive is still mounted |
+| `migrate` | First, if `graphical-session.target.wants/positron-drive.service` exists (the unit was enabled by an earlier build that still mounted at login without the app), disables the unit and writes the autostart entry instead. Then moves an installation made by v0.3.0 and earlier, which used other names for the data and config directories, the unit, the rclone remote, its cache folders and the pin file (the old names are in the controller). When the old data directory exists: records whether the old unit was enabled and running (in `migration` inside the data directory, kept across interruptions), stops, disables and resets it, detaches a stale old mount, refuses a live one, and moves the directory to `~/.local/share/positron-drive`. While that record exists: renames the old remote section of `rclone.conf` and the old entries one level under the cache (`vfs/`, `vfsMeta/`, `vfsPins/`…), moves the language file, removes the old controller and unit file and, once `positron-drive.service` is installed, writes the autostart entry if the old unit was enabled, starts the unit if it was running and deletes the record. Each step checks what is left, so a rerun finishes an interrupted migration | 0 when done or nothing to do; 1 with a message when both data directories exist or the old drive is still mounted |
 | anything else | Prints usage | **2** |
 
 The Qt window and the fallback menu map these exit codes (including **4** from `set-cache-limit`) to the messages in the [user guide](user-guide.md#8-managing-the-cache). Keep them in sync when you add a code. On exit 5 from `unmount`, both UIs ask *Unmount anyway* / *Keep mounted* and rerun `unmount --force` on the first answer. Messages the controller prints itself (on stderr, and the `release` result on stdout) are in the interface language, so the UIs show `release`'s stdout as is.
@@ -95,19 +96,20 @@ The Qt window and the fallback menu map these exit codes (including **4** from `
 
 ### Launch
 
-1. `AppRun` sets `umask 077`, handles `--versions` and `--install-components`, and runs the AppImage's own controller with `migrate` (see [the controller reference](#4-controller-reference)). If that fails, it shows the message in a KDialog or Zenity error box and exits.
+1. `AppRun` sets `umask 077` and handles `--versions` and `--install-components`. Unless it already runs in the app's scope, it checks `positron-drive-app.scope`: if it is active, another instance runs, so it writes the `show` request and exits 0; otherwise it re-executes itself with `systemd-run --user --scope --collect --unit=positron-drive-app.scope` (marking the environment with `POSITRON_DRIVE_SCOPE`). Everything below runs in that scope. It then runs the AppImage's own controller with `migrate` (see [the controller reference](#4-controller-reference)). If that fails, it shows the message in a KDialog or Zenity error box and exits.
 2. `install_components` copies the four executables to `bin/` (via a temporary `.name.new` and `mv -T`, so a running copy is never half-written) and installs the unit if it differs.
 3. `systemctl --user daemon-reload`. Failure here ends the app with *A systemd user session is required…*. Then `control migrate` again, which restores the old unit's state on the new unit after an upgrade and does nothing otherwise.
-4. Runs `usr/bin/positron-drive-tray "$APPDIR"`. Exit 0 ends `AppRun`.
-5. If the tray exits non-zero (for example the Qt libraries are missing), `AppRun` shows a KDialog or Zenity menu in a loop with the same actions.
+4. Runs `usr/bin/positron-drive-tray "$APPDIR"`, adding `--autostart` when the app was opened at login. When the tray ends, `AppRun` ends with its status, and the scope with it.
+5. Only when the tray could not start (exit 127: no Qt 6 on the host; 134: Qt aborted, for example without a display) does `AppRun` show a KDialog or Zenity menu in a loop with the same actions. With `--autostart` it mounts first. Closing the menu quits: when mounted it asks *Quit and unmount* / *Cancel* (and about pending uploads), unmounts and exits; if unmounting fails, the menu stays.
 
 ### Tray process (`app/tray.cpp`)
 
 1. Builds the icon from every PNG size in `$APPDIR/usr/share/icons/hicolor/*/apps/` (falls back to `$APPDIR/positron-drive.png`) and sets it as the application and window icon. It does not set a desktop file name: launchers such as Gear Lever install the entry under their own name, and a stale match would show the wrong icon.
 2. Creates the settings window. It starts `control status` now and every 3 s.
-3. If no system tray is available, shows the window and exits when it closes.
-4. Otherwise takes `positron-drive-tray.lock`. If another tray holds it, exits 0 silently.
-5. Shows the tray icon, its menu and the window. Closing the window does not quit (`quitOnLastWindowClosed` is false).
+3. Watches `$XDG_RUNTIME_DIR/positron-drive-app/` (`QFileSystemWatcher`) and shows the window when a `show` request appears, then deletes it.
+4. If no system tray is available, the window is the app: closing it or pressing Escape quits as below.
+5. Otherwise shows the tray icon and its menu, and the window unless started with `--autostart`, in which case it mounts the drive (a failure is notified, as the window is hidden). Closing the window does not quit (`quitOnLastWindowClosed` is false).
+6. **Quit** (tray menu, or closing the window without a tray): when the drive is not mounted, quits at once. Otherwise asks *Quitting Positron Drive unmounts the drive.* with **Quit and unmount** / **Cancel**, then runs `unmount`; on exit 5 it asks about pending uploads, and *Keep mounted* cancels the quit. The app quits only after `unmount` succeeds; if it fails, the window shows *The drive could not be unmounted, so Positron Drive stays open.* Being killed or logging out cannot ask: the drive is unmounted anyway, and pending uploads resume at the next mount.
 
 While an action runs, the window kills any running status probe, ignores probe results, disables every control and shows feedback. When the action finishes, it maps the exit code to a message and refreshes. A switch therefore always ends in the real state, even after a failure.
 
@@ -134,9 +136,9 @@ This is a heuristic on rclone's log text for the pinned version; re-check the me
 
 The tray shows the problem in its menu and tooltip and adds a dot to its icon (amber for `offline`, red otherwise). The settings window shows the explanation under the switches. The tray notifies when a problem appears, when the drive mounts again after one, and when the drive stops being mounted without the user turning it off in the window.
 
-### Mount at login
+### Open at login
 
-`auto-on` enables the unit, which is `WantedBy=graphical-session.target` and `PartOf=graphical-session.target`: it starts with the graphical session and stops with it. It does not depend on the tray.
+`auto-on` writes `~/.config/autostart/positron-drive.desktop`, which starts the AppImage with `--autostart` at login: the app opens in the tray without showing the window and mounts the drive. The unit has no `[Install]` section and cannot be enabled. `migrate` turns a unit enabled by an earlier build into the autostart entry, so users who mounted at login keep doing so. The entry holds the AppImage's path: after moving or renaming the file, turn the switch off and on again.
 
 ### Free cached space
 

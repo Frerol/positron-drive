@@ -16,7 +16,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 8 | Version information and updates | Version information done. Updates planned |
 | 9 | One check for the interface language rule | Planned |
 | 10 | A "kept" badge in Dolphin | Planned |
-| 11 | The drive is mounted only while the app is open | Planned |
+| 11 | The drive is mounted only while the app is open | Done |
 
 ## Done
 
@@ -109,6 +109,8 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 **Plan:** a third badge for pinned files, read from the pin list the switch already uses. **Effort:** small.
 
 ### 11. The drive is mounted only while the app is open
+
+**Done**: the app runs in `positron-drive-app.scope`, the mount unit is bound to it, **Quit** asks and unmounts, **Mount at login** became **Open at login** (an autostart entry), and earlier enabled units are converted. Guarded by `tests/app-lifetime.sh` and `tests/settings-toggle.cpp`; the binding was checked with transient units on the maintainer's machine (`kill -9` on the scope stops the bound service; the service cannot start without the scope). See [Architecture](architecture.md#tray-process-apptraycpp).
 
 **Why:** today systemd keeps the drive mounted on its own: quitting the tray, closing the window or killing the app leaves it mounted, with no visible app. The mount should last exactly as long as Positron Drive is open, however the app ends: **Quit** in the tray, closing the window when there is no tray, logging out, or the process being killed (for example from the system monitor, even with `SIGKILL`).
 

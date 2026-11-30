@@ -13,7 +13,8 @@
 #include <QIcon>
 #include <QLabel>
 #include <QLocale>
-#include <QLockFile>
+#include <QCloseEvent>
+#include <QFileSystemWatcher>
 #include <QPalette>
 #include <QStyleHints>
 #include <QMenu>
@@ -188,7 +189,7 @@ QString ui(const char *english)
 {
     static const QHash<QString, QString> portuguese{
         {"Mount Proton Drive", "Montar o Proton Drive"},
-        {"Mount at login", "Montar ao iniciar a sessão"},
+        {"Open at login", "Abrir ao iniciar a sessão"},
         {"Sign in and configure", "Entrar e configurar"},
         {"This is a third-party application not officially supported by Proton.",
          "Este é um aplicativo de terceiros, sem suporte oficial do Proton."},
@@ -249,7 +250,12 @@ QString ui(const char *english)
         {"Positron Drive — sign-in needed", "Positron Drive — é preciso entrar novamente"},
         {"Positron Drive — error", "Positron Drive — erro"},
         {"Keep mounted", "Manter montado"},
-        {"Quit tray", "Sair da bandeja"},
+        {"Quit", "Sair"},
+        {"Quitting Positron Drive unmounts the drive.", "Ao sair do Positron Drive, o drive é desmontado."},
+        {"Quit and unmount", "Sair e desmontar"},
+        {"Cancel", "Cancelar"},
+        {"The drive could not be unmounted, so Positron Drive stays open.",
+         "Não foi possível desmontar o drive, então o Positron Drive continua aberto."},
         {"Positron Drive — mounted", "Positron Drive — montado"},
         {"Positron Drive — unmounted", "Positron Drive — desmontado"},
         {"About", "Sobre"},
@@ -441,6 +447,8 @@ public:
         });
         connect(&task, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             const QString output = QString::fromUtf8(task.readAllStandardOutput()).trimmed();
+            const QString finished = action;
+            const bool succeeded = code == 0 && status == QProcess::NormalExit;
             if (action == "unmount" && (code != 0 || status != QProcess::NormalExit)) {
                 unmountRequested = false; // the drive stays mounted, so a later drop is unexpected
             }
@@ -450,6 +458,7 @@ public:
                 if (confirmUnmount(output.toInt())) {
                     run("unmount", {"--force"});
                 } else {
+                    quitAfterUnmount = false; // "Keep mounted" also keeps the app open
                     refresh();
                 }
                 return;
@@ -476,6 +485,21 @@ public:
                                 "For mount details, run journalctl --user -u positron-drive.service."));
             }
             action.clear();
+            if (finished == "unmount" && quitAfterUnmount) {
+                quitAfterUnmount = false;
+                if (succeeded) {
+                    if (onQuit) {
+                        onQuit();
+                    }
+                    return;
+                }
+                showFeedback(ui("The drive could not be unmounted, so Positron Drive stays open."));
+                showNormal();
+                raise();
+                activateWindow();
+            } else if (!succeeded && !isVisible() && onAlert) {
+                onAlert(feedback.text()); // for example mounting at login, with the window closed
+            }
             refresh();
         });
         connect(&task, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -547,11 +571,68 @@ public:
 
     void openFolder() const { QDesktopServices::openUrl(QUrl::fromLocalFile(mountPath)); }
 
+    // Ends the app through onQuit. The drive is unmounted when the app ends,
+    // so when it is (or may be) mounted, ask first, then unmount, asking about
+    // pending uploads as turning the switch off does. The app stays open when
+    // the user cancels, chooses "Keep mounted", or unmounting fails.
+    void requestQuit()
+    {
+        if (!action.isEmpty()) {
+            return; // an action is running; quit again once it ends
+        }
+        if (known && !mounted.isChecked()) {
+            if (onQuit) {
+                onQuit();
+            }
+            return;
+        }
+        QMessageBox question(QMessageBox::Question, "Positron Drive", ui("Quitting Positron Drive unmounts the drive."),
+                             QMessageBox::NoButton, isVisible() ? this : nullptr);
+        question.setObjectName("quitQuestion");
+        QPushButton *quitButton = question.addButton(ui("Quit and unmount"), QMessageBox::DestructiveRole);
+        question.setDefaultButton(question.addButton(ui("Cancel"), QMessageBox::RejectRole));
+        question.exec();
+        if (question.clickedButton() != quitButton) {
+            return;
+        }
+        quitAfterUnmount = true;
+        run("unmount");
+    }
+
+    // Mounts the drive when the app opens at login (--autostart).
+    void mountAtStart() { run("mount"); }
+
+    // Called to end the app, once quitting is confirmed and the drive unmounted.
+    std::function<void()> onQuit;
+    // Without a system tray the window is the app: closing it quits.
+    bool closeQuits = false;
+
     std::function<void(bool mounted, int uploads, const QString &problem)> onStatus;
     // Called with a message when the drive drops or recovers without the
     // user asking, so the tray can notify.
     std::function<void(const QString &message)> onAlert;
     std::function<void()> onLanguageChanged;
+
+protected:
+    void closeEvent(QCloseEvent *event) override
+    {
+        if (closeQuits) {
+            event->ignore();
+            requestQuit();
+            return;
+        }
+        QDialog::closeEvent(event);
+    }
+
+    // Escape closes a dialog without a close event; treat it the same way.
+    void reject() override
+    {
+        if (closeQuits) {
+            requestQuit();
+            return;
+        }
+        QDialog::reject();
+    }
 
 private:
     // Asks whether to unmount while files still wait to be uploaded.
@@ -620,7 +701,7 @@ private:
         showUploads();
         showProblem();
         mounted.setText(ui("Mount Proton Drive"));
-        automatic.setText(ui("Mount at login"));
+        automatic.setText(ui("Open at login"));
         login.setText(ui("Sign in and configure"));
         thirdParty.setText(ui("This is a third-party application not officially supported by Proton."));
         open.setText(ui("Open mounted folder"));
@@ -707,6 +788,7 @@ private:
     QString problem = "none";
     int lastMounted = -1; // -1 unknown, 0 unmounted, 1 mounted
     bool unmountRequested = false;
+    bool quitAfterUnmount = false;
 };
 
 int main(int argc, char **argv)
@@ -714,22 +796,43 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     app.setApplicationName("Positron Drive");
     const QStringList arguments = app.arguments();
-    if (arguments.size() != 2) {
+    // positron-drive-tray APPDIR [--autostart]
+    const bool autostart = arguments.size() == 3 && arguments.at(2) == "--autostart";
+    if (arguments.size() != 2 && !autostart) {
         return 1;
     }
 
     const QIcon icon = appIcon(arguments.at(1));
     app.setWindowIcon(icon);
     Settings window(icon);
-    if (!QSystemTrayIcon::isSystemTrayAvailable()) {
-        window.show();
-        return app.exec();
-    }
+    window.onQuit = [&] { app.quit(); };
+    const auto showSettings = [&] {
+        window.showNormal();
+        window.raise();
+        window.activateWindow();
+    };
+    // AppRun keeps one instance per session (the systemd scope). A second
+    // launch leaves a "show" file here instead of starting another app.
+    const QString requests = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+                             + "/positron-drive-app";
+    QDir().mkpath(requests);
+    QFile::setPermissions(requests, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    QFileSystemWatcher watcher({requests});
+    const auto takeShowRequest = [&] {
+        if (QFile::remove(requests + "/show")) {
+            showSettings();
+        }
+    };
+    QObject::connect(&watcher, &QFileSystemWatcher::directoryChanged, &app, takeShowRequest);
+    QFile::remove(requests + "/show"); // left by an app that ended before taking it
 
-    QLockFile lock(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-                   + "/positron-drive-tray.lock");
-    if (!lock.tryLock()) {
-        return 0;
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+        window.closeQuits = true;
+        window.show();
+        if (autostart) {
+            window.mountAtStart();
+        }
+        return app.exec();
     }
 
     app.setQuitOnLastWindowClosed(false);
@@ -790,16 +893,11 @@ int main(int argc, char **argv)
         settings->setText(ui("Settings"));
         open->setText(ui("Open mounted folder"));
         about->setText(ui("About"));
-        quit->setText(ui("Quit tray"));
+        quit->setText(ui("Quit"));
     };
     retranslate();
     tray.show();
 
-    const auto showSettings = [&] {
-        window.showNormal();
-        window.raise();
-        window.activateWindow();
-    };
     QObject::connect(settings, &QAction::triggered, &app, showSettings);
     QObject::connect(&tray, &QSystemTrayIcon::activated, &app, [&](auto reason) {
         if (reason == QSystemTrayIcon::Trigger) {
@@ -808,7 +906,7 @@ int main(int argc, char **argv)
     });
     QObject::connect(open, &QAction::triggered, &window, &Settings::openFolder);
     QObject::connect(about, &QAction::triggered, &app, [&] { showAbout(nullptr, icon); });
-    QObject::connect(quit, &QAction::triggered, &app, &QApplication::quit);
+    QObject::connect(quit, &QAction::triggered, &window, &Settings::requestQuit);
     window.onStatus = [&](bool mounted, int pending, const QString &current) {
         mountState = mounted ? 1 : 0;
         uploads = pending;
@@ -825,6 +923,10 @@ int main(int argc, char **argv)
     };
     QObject::connect(&tray, &QSystemTrayIcon::messageClicked, &app, showSettings);
     window.onLanguageChanged = retranslate;
-    showSettings();
+    if (autostart) {
+        window.mountAtStart(); // open in the tray only, and mount
+    } else {
+        showSettings();
+    }
     return app.exec();
 }

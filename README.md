@@ -26,7 +26,7 @@ The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `
 
 1. Choose **Sign in and configure**. The official Proton CLI opens Proton's sign-in page. After signing in, the app configures its dedicated rclone remote.
 2. Turn on **Mount Proton Drive**. Open `~/ProtonDrive` from the app, tray menu, or file manager.
-3. Optionally turn on **Mount at login** to have the drive mount when your desktop session starts. This is off by default. Turning the switch off keeps the current mount open and disables future automatic mounts.
+3. Optionally turn on **Open at login** to have Positron Drive open in the tray and mount the drive when your desktop session starts. This is off by default. The drive is mounted only while the app is open: **Quit** unmounts it.
 4. Choose **Free cached space** and select a file to remove the cached content. The file remains visible in the mounted folder and available to download again.
 5. Choose the interface language under **Language**: English, Português (Brasil), or the system default. The same choice applies to the Dolphin integration.
 

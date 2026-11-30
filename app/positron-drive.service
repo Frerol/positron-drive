@@ -1,6 +1,11 @@
 [Unit]
-Description=Mount Positron Drive during the graphical session
+Description=Mount Positron Drive while the app is open
 PartOf=graphical-session.target
+# The drive is mounted only while the app runs: AppRun runs the app in this
+# transient scope, and when the scope ends (Quit, logout, or the app being
+# killed) systemd stops this unit. Without the scope it cannot start.
+BindsTo=positron-drive-app.scope
+After=positron-drive-app.scope
 
 [Service]
 Type=simple
@@ -20,6 +25,3 @@ RestartMaxDelaySec=15min
 # 6: no saved session; only signing in again helps, so do not retry.
 RestartPreventExitStatus=6
 TimeoutStopSec=75s
-
-[Install]
-WantedBy=graphical-session.target

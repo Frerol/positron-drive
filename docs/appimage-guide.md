@@ -8,7 +8,7 @@ This is a third-party application not officially supported by Proton.
 
 1. Choose **Sign in and configure** and finish signing in on Proton's website.
 2. Turn on **Mount Proton Drive**. Files appear at `~/ProtonDrive`.
-3. Optionally turn on **Mount at login**. Use the same switch to turn it off later.
+3. Optionally turn on **Open at login**. Use the same switch to turn it off later. The drive stays mounted only while the app is open; **Quit** in the tray menu unmounts it.
 4. Choose **Free cached space** and select a file in the mounted folder to remove its cached content.
 5. Use **Language** to choose English, Português (Brasil) or the system default. The same choice applies to the optional Dolphin integration.
 
