@@ -11,7 +11,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
 | 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (steps 1 to 6 done; step 7 before publishing), **top priority** |
 | 5 | Disk space limits for the cache | Done |
-| 6 | Continuous integration | Planned |
+| 6 | Continuous integration | Done (first GitHub run pending) |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Planned |
 | 8 | Version information and updates | Version information done. Updates planned |
 | 9 | One check for the interface language rule | Planned |
@@ -35,6 +35,10 @@ Unmounting with uploads pending used to happen silently; systemd gives rclone on
 ### 3. Service problems in the tray, with notifications
 
 The tray used to know only "mounted" and "unmounted". It now tells apart *no connection* (amber dot; the drive mounts by itself later), *session expired* (red dot; **Sign in and configure** recovers it) and other errors (red dot), and notifies when a problem appears, when the drive mounts again, and when it stops being mounted unexpectedly. See [Architecture § Service problems](architecture.md#service-problems).
+
+### 6. Continuous integration
+
+Pushes and pull requests run the syntax, desktop entry, controller, Qt, interface language, patched rclone and FUSE checks. A weekly and manually triggered workflow checks whether the four patches apply to the latest rclone release. The first GitHub run is pending. See [Testing](testing.md#continuous-integration).
 
 ## Planned
 
@@ -70,12 +74,6 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 **Why:** the mount runs with no cache size limit. Files are removed one hour after their last use, but pinned files are never removed, so a large pin or a burst of reads can fill the disk.
 
 **Plan:** settings for `--vfs-cache-max-size` and `--vfs-cache-min-free-space`, stored in the app's config and passed by `control serve`. Show the cache size in the settings window. Pinned files keep their protection; pinning should refuse when it would break the limit. **Effort:** small.
-
-### 6. Continuous integration
-
-**Why:** every check runs by hand today, and the rclone patches can silently stop applying to a new release.
-
-**Plan:** a GitHub Actions workflow with `bash -n` and shellcheck, the Qt tests offscreen, the controller tests, the patched rclone build with `go test ./vfs/...`, and the three FUSE tests. A weekly job checks whether the patches apply to the latest rclone release. **Effort:** medium.
 
 ### 7. Dolphin integration installed by the app and loaded session-wide
 

@@ -47,6 +47,16 @@ cd "$(mktemp -d)"
 
 Shell scripts should also pass `bash -n`. The build script runs it on `AppRun` and the controller, and validates the desktop file with `desktop-file-validate`.
 
+## Continuous integration
+
+GitHub Actions runs [CI](../.github/workflows/ci.yml) on every push and pull request.
+
+- Ubuntu 24.04 checks Bash syntax and the desktop entry and runs the seven mocked controller tests with `LANG=C`.
+- An Arch Linux container provides Qt 6.5+ and KF6 development headers. It runs the settings test offscreen with and without version `0.0.0`, then runs all four interface language probes.
+- An Ubuntu 24.04 VM runs the rclone job directly for access to `/dev/fuse`. It verifies the AppImage's rclone tag and commit, selects Go from that checkout's `go.mod`, applies all four patches, runs `go test ./vfs/... ./backend/protondrive/`, builds rclone and runs the three FUSE tests.
+
+The [latest rclone workflow](../.github/workflows/rclone-latest.yml) runs on Mondays at 05:23 UTC and can also be started manually. It checks and applies each patch in order in a temporary checkout of the latest GitHub release. The first GitHub run is pending.
+
 ## Writing tests
 
 - A test guards behaviour a plausible change could break: the controller's state rules and exit codes, the switch/rollback logic, the busy and pin rules of the patches.

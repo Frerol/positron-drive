@@ -13,6 +13,15 @@ Build on Linux x86-64 with Git, Bash, curl, Go 1.26 or later, a C++20 compiler, 
 
 The upstream continuous download URLs can change. If a digest differs, review the new upstream version before updating the expected hash. The build is source-and-input pinned. Compiler, Qt, filesystem compression and metadata can still vary across build hosts, so matching checksums across independent builds are outside the scope of this script.
 
+## GitHub Actions inputs
+
+| Action | Pin |
+| --- | --- |
+| `actions/checkout` | v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| `actions/setup-go` | v7.1.0, commit `d8cbb8045d7f43706b9177cceb36c1f91a6644d5` |
+
+See [Continuous integration](testing.md#continuous-integration) for the CI environments and checks.
+
 ## Produce an AppImage
 
 ```bash
