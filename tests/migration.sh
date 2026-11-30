@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The controller's migrate command: moving an installation made under the old
-# name (Proton Drive Suite) to Positron Drive, restoring the unit's state, and
+# name (v0.3.0 and earlier) to Positron Drive, restoring the unit's state, and
 # refusing when the old drive is still mounted or both installations exist.
 set -euo pipefail
 

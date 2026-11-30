@@ -280,8 +280,8 @@ case "${1:-}" in
         esac
         ;;
     migrate)
-        # Moves an installation made under the old name, Proton Drive Suite
-        # (v0.3.0 and earlier), to this one. Every step checks what is left to
+        # Moves an installation made under the old name (v0.3.0 and earlier)
+        # to this one. Every step checks what is left to
         # do, so an interrupted migration finishes on the next run. The old
         # unit's state is kept in $root/migration until the new unit exists,
         # then restored.
@@ -314,8 +314,8 @@ case "${1:-}" in
                 if [[ $(LC_ALL=C stat -- "$mount" 2>&1 || :) == *'Transport endpoint is not connected'* ]]; then
                     fusermount3 -u "$mount"
                 else
-                    say 'Proton Drive Suite is still mounted at ~/ProtonDrive. Unmount it, then start the app again.' \
-                        'O Proton Drive Suite ainda está montado em ~/ProtonDrive. Desmonte-o e abra o app novamente.' >&2
+                    say 'The previous version is still mounted at ~/ProtonDrive. Unmount it, then start the app again.' \
+                        'A versão anterior ainda está montada em ~/ProtonDrive. Desmonte-a e abra o app novamente.' >&2
                     exit 1
                 fi
             fi

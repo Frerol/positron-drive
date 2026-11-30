@@ -9,7 +9,7 @@ launcher="$bin/dolphin-positron-drive"
 desktop="$data/applications/org.kde.dolphin.desktop"
 kf="${KF6_INCLUDE_DIR:-/usr/include/KF6}"
 moc="$(qmake6 -query QT_HOST_LIBEXECS)/moc"
-# An integration installed under the old name (Proton Drive Suite) is replaced.
+# An integration installed by v0.3.0 and earlier, under the old name, is replaced.
 old_launcher="$bin/dolphin-protondrive"
 if [[ -e "$desktop" ]] && grep -Fxq "Exec=$old_launcher %u" "$desktop"; then
     rm -f -- "$desktop"

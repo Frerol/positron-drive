@@ -27,7 +27,7 @@ install_components() {
         install -m 0644 "$appdir/usr/share/$unit" "$unit_dir/$unit"
     fi
 }
-# Moves an installation made under the old name (Proton Drive Suite) before
+# Moves an installation made by v0.3.0 and earlier, under the old name, before
 # anything is installed, and shows why when that is not possible.
 migrate() {
     local error
