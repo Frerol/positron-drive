@@ -195,10 +195,10 @@ run_task() {
             login) message "$(t 'Sign-in and drive configuration completed.' 'Login e configuração do drive concluídos.')" ;;
             mount) message "$(t 'The drive is mounted at ~/ProtonDrive.' 'O drive está montado em ~/ProtonDrive.')" ;;
             unmount) message "$(t 'The drive was unmounted.' 'O drive foi desmontado.')" ;;
-            auto-on) message "$(t 'The drive will mount when you next sign in to your desktop.' \
-                'O drive será montado na próxima vez que você iniciar a sessão.')" ;;
-            auto-off) message "$(t 'Automatic mounting at login is disabled.' \
-                'A montagem automática ao iniciar a sessão está desativada.')" ;;
+            auto-on) message "$(t 'Positron Drive will open and mount the drive when you next sign in to your desktop.' \
+                'O Positron Drive vai abrir e montar o drive na próxima vez que você iniciar a sessão.')" ;;
+            auto-off) message "$(t 'Positron Drive will no longer open at login.' \
+                'O Positron Drive não vai mais abrir ao iniciar a sessão.')" ;;
             release) message "$result" ;;
             set-cache-limit) if [[ -n "$result" ]]; then message "$result"; fi ;;
         esac
@@ -234,6 +234,32 @@ run_task() {
     fi
 }
 
+# quit_app MOUNTED: ends the app. The drive is unmounted when the app ends, so
+# when it is mounted, ask first, and ask about pending uploads like unmounting
+# does. Returns (keeping the app open) when the user cancels or unmounting fails.
+quit_app() {
+    local result code question
+    if [[ "$1" != mounted ]]; then exit 0; fi
+    confirm "$(t 'Quitting Positron Drive unmounts the drive.' 'Ao sair do Positron Drive, o drive é desmontado.')" \
+        "$(t 'Quit and unmount' 'Sair e desmontar')" "$(t 'Cancel' 'Cancelar')" || return 0
+    if result=$("$control" unmount 2>/dev/null); then exit 0; fi
+    code=$?
+    if [[ "$code" == 5 ]]; then
+        if [[ "$result" == 1 ]]; then
+            question=$(t '1 file is still waiting to be uploaded. If you unmount now, it will be uploaded the next time you mount the drive.' \
+                '1 arquivo ainda aguarda envio. Se desmontar agora, ele será enviado na próxima vez que você montar o drive.')
+        else
+            question=$(t "$result files are still waiting to be uploaded. If you unmount now, they will be uploaded the next time you mount the drive." \
+                "$result arquivos ainda aguardam envio. Se desmontar agora, eles serão enviados na próxima vez que você montar o drive.")
+        fi
+        confirm "$question" "$(t 'Unmount anyway' 'Desmontar mesmo assim')" "$(t 'Keep mounted' 'Manter montado')" || return 0
+        if "$control" unmount --force >/dev/null 2>&1; then exit 0; fi
+    fi
+    message "$(t 'The drive could not be unmounted, so Positron Drive stays open. For details, run:' \
+        'Não foi possível desmontar o drive, então o Positron Drive continua aberto. Para detalhes, execute:') journalctl --user -u $unit"
+}
+
+if [[ -n "$autostart" ]]; then "$control" mount >/dev/null 2>&1 || :; fi
 while :; do
     read -r mounted automatic uploads problem < <("$control" status)
     drive_state=$(t unmounted desmontado)
@@ -253,7 +279,8 @@ while :; do
             "O drive parou por causa de um erro. Para ver os detalhes, execute journalctl --user -u $unit.") ;;
     esac
     read -r cache_limit _ < <("$control" cache) || cache_limit=off
-    action=$(choose "$question" "$mounted" "$automatic" "${cache_limit:-off}") || exit 0
+    # Closing the menu quits the app.
+    action=$(choose "$question" "$mounted" "$automatic" "${cache_limit:-off}") || { quit_app "$mounted"; continue; }
     case "$action" in
         open)
             if [[ "$mounted" == mounted ]]; then xdg-open "$mount" >/dev/null 2>&1 &
