@@ -46,7 +46,7 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 **Plan:**
 
-1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). **Done** (`813a987`), together with a green icon (the maintainer's choice on 2026-11-30), except renaming the GitHub repository, which the maintainer does. The controller's `migrate` command moves existing installs, guarded by `tests/migration.sh`. Rename the app and every identifier, keeping one spelling per kind:
+1. **New name: Positron Drive** (chosen by the maintainer on 2026-11-29). **Done** (`813a987`), together with a green icon (the maintainer's choice on 2026-11-30), and the maintainer renamed the GitHub repository (2026-11-30). The controller's `migrate` command moves existing installs, guarded by `tests/migration.sh`. Rename the app and every identifier, keeping one spelling per kind:
 
    | What | Before | New |
    | --- | --- | --- |
