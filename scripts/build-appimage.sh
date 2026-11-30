@@ -82,8 +82,15 @@ for size in 16 22 24 32 48 64 128 256; do
     done
 done
 install -m 0644 "$icons/256x256/apps/positron-drive.png" "$app/positron-drive.png"
-install -m 0644 "$project/LICENSE" "$app/usr/share/licenses/rclone.txt"
+install -m 0644 "$project/LICENSE" "$app/usr/share/licenses/positron-drive.txt"
+install -m 0644 "$work/rclone/COPYING" "$app/usr/share/licenses/rclone.txt"
 install -m 0644 "$work/wrapper/LICENSE" "$app/usr/share/licenses/protondrive.txt"
+# Notices of the Go standard library and of every module linked into the two
+# Go binaries; fails if a module ships none.
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GO="$go_cmd" "$project/scripts/go-licenses.sh" \
+    "$work/rclone" . "$app/usr/share/licenses/rclone-modules"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GO="$go_cmd" "$project/scripts/go-licenses.sh" \
+    "$work/wrapper" ./cmd/protondrive "$app/usr/share/licenses/protondrive-modules"
 install -m 0644 "$project/app/tray.cpp" "$project/patches/"{vfs-evict-file,vfs-pin-file,vfs-offline,protondrive-keep-session}.patch \
     "$app/usr/share/source/"
 git -C "$work/wrapper" archive --format=tar.gz --prefix=protondrive-source/ HEAD \

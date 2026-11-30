@@ -9,7 +9,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 1 | Offline use of cached and pinned files | Done (`1ffc0d0`) |
 | 2 | Warn about pending uploads before unmounting | Done (`d4fc4b3`) |
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
-| 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (steps 1 to 5 done), **top priority** |
+| 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (steps 1 to 6 done; step 7 before publishing), **top priority** |
 | 5 | Disk space limits for the cache | Done |
 | 6 | Continuous integration | Planned |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Planned |
@@ -53,12 +53,12 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 3. **Identify the app to Proton.** **Done**: the controller exports `RCLONE_PROTONDRIVE_APP_VERSION`, guarded by `tests/mount-recovery.sh`. Set rclone's `app_version` to `external-drive-positron_drive@<version>-stable` in the remote the app configures. Today rclone falls back to `external-drive-rclone@1.0.0-stable` because the build's version suffix is not semver-compatible: valid, but it does not name this app.
 4. **Third-party notice in the app.** **Done**. Next to **Sign in and configure**, and in the README, state: *This is a third-party application not officially supported by Proton.* (*Este é um aplicativo de terceiros, sem suporte oficial do Proton.*)
 5. **Gentler API use.** **Done**: the pin refresher runs every 30 min (`--vfs-pin-refresh-interval`), and [Architecture § Proton Drive API use](architecture.md#proton-drive-api-use) documents what the app asks Proton for. The guidelines ask not to poll the API or traverse the file tree often. Directory listings are refreshed when used after `--dir-cache-time` (5 min), and the pin refresher (item 1) re-checks the folders of pinned files every 5 min. Make the refresher interval longer (for example 30 min, configurable) and document the API use. Revisit when rclone's Proton Drive backend supports change events.
-6. **Licences.** Reviewed on 2026-11-30 against the AppImage built from `0cf12e0`:
+6. **Licences.** **Done.** Reviewed on 2026-11-30 against the AppImage built from `0cf12e0`:
    - **Official `proton-drive` CLI 0.9.0:** MIT, *Copyright (c) 2025-2026 Proton AG* (`cli/v0.9.0/LICENSE.md`, the file the build ships). Redistributing the unmodified binary is allowed with that notice, which the AppImage includes. The SDK README adds that access to Proton's service stays under Proton's terms.
    - **Community wrapper:** GPLv3 (*Copyright (C) 2025 donniedice*; GitHub shows "Other" because the header was edited). The AppImage ships the licence and the corresponding source (`protondrive-source.tar.gz`), which GPLv3 §6 asks for. It is a separate program run by the controller, so the rest of the AppImage does not become GPLv3.
    - **rclone:** MIT, *Copyright (C) 2012 by Nick Craig-Wood*. The notice is shipped as `usr/share/licenses/rclone.txt`, and the patches as source.
    - **Icon:** original artwork since `afa90a1`; nothing to credit.
-   - **Still open, needs the maintainer:** (a) the repository's `LICENSE` is rclone's licence text with rclone's copyright line, so the project's own code (controller, tray, AppRun, patches, Dolphin integration) has no copyright line of its own, and the build copies that same file as rclone's notice; (b) the statically linked Go binaries include third-party modules (237 in `rclone-protondrive`, 4 in `protondrive`, from `go version -m`) under MIT, BSD, Apache-2.0 and similar licences, whose notices the AppImage does not ship yet. They could be collected at build time from the Go module cache with Go alone, without a new tool.
+   - **Project licence and Go module notices** (decided by the maintainer on 2026-11-30): `LICENSE` is now the project's own MIT licence (*Copyright (c) 2026 Thiago de Assis*); the build ships rclone's `COPYING` as its notice, and `scripts/go-licenses.sh` copies the notices of the Go standard library and of every module linked into `rclone-protondrive` (237) and `protondrive`, failing if one has none. **Done.**
 7. **Re-read the guidelines and Proton's terms** right before publishing, since the SDK is still pre-release and its rules may change.
 
 **Effort:** medium (the rename and its migration are most of it).

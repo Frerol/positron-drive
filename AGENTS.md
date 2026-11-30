@@ -102,7 +102,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 ## 7. Rules and hard-won pitfalls
 **General**
 - Dependencies: every bundled input MUST be pinned by tag and commit or by checksum in `scripts/build-appimage.sh`, and listed in `docs/build.md`. You MUST ask before adding a new runtime or build dependency.
-- Licensing: keep each component's license and the wrapper's corresponding source (GPLv3) in the AppImage. Never claim affiliation with Proton or use Proton's logo.
+- Licensing: the project's own code is MIT (`LICENSE`). Keep each component's license, the Go module notices (`scripts/go-licenses.sh`) and the wrapper's corresponding source (GPLv3) in the AppImage. Never claim affiliation with Proton or use Proton's logo.
   Proton's third-party rules forbid its trademarks and design elements in the app: do not add new ones, and see [roadmap item 4](docs/roadmap.md#4-prepare-for-a-public-release) before any public release. Ask before any naming,
   branding or licensing change.
 - **Tests** guard behaviour that a plausible change could break (controller rules and exit codes, switch rollback, busy and pin rules). A bug fix SHOULD add a test that fails without it

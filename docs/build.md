@@ -31,7 +31,7 @@ What the script does, in order:
 3. Downloads the official Proton CLI and its license and verifies their digests.
 4. Copies `AppRun`, the controller, the unit, the desktop file and the short guide. Adds `X-AppImage-Version` to the AppDir copy of the desktop file.
 5. Renders `app/positron-drive.svg`, `app/positron-drive-tray-light.svg` and `app/positron-drive-tray-dark.svg` into `usr/share/icons/hicolor/{16,22,24,32,48,64,128,256}x…/apps/NAME.png`, installs the SVG as `scalable`, and copies the 256 px PNG to the AppDir root, where appimagetool expects the icon named in the desktop file.
-6. Copies licenses and corresponding sources (`usr/share/licenses`, `usr/share/source`: tray source, patches, wrapper source archive).
+6. Copies licenses and corresponding sources. `usr/share/licenses` gets the project's own `LICENSE` (`positron-drive.txt`), rclone's `COPYING`, the Proton CLI's and the wrapper's licences, and, through `scripts/go-licenses.sh`, the notices of the Go standard library and of every module linked into `rclone-protondrive` and `protondrive` (`rclone-modules/`, `protondrive-modules/`, one folder per module and version). The build fails if a module has no licence file. `usr/share/source` gets the tray source, the patches and the wrapper source archive.
 7. Compiles the tray against the host's Qt 6 with `POSITRON_DRIVE_VERSION` set for the About box, validates the desktop file and syntax-checks the shell scripts.
 8. Downloads appimagetool and the runtime, verifies them, builds the AppImage and writes its SHA-256.
 
