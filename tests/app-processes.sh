@@ -31,10 +31,17 @@ tray_pid() {
     done
     fail 'The tray did not start.'
 }
+# running PID: whether PID is alive. A zombie counts as ended: an orphan that
+# died may never be reaped where PID 1 does not reap (container init).
+running() {
+    local state
+    state=$(awk '{ print $3 }' "/proc/$1/stat" 2>/dev/null) || return 1
+    [[ -n "$state" && "$state" != Z && "$state" != X ]]
+}
 # ends PID: waits up to 5 s for PID to end.
 ends() {
     for attempt in {1..50}; do
-        kill -0 "$1" 2>/dev/null || return 0
+        running "$1" || return 0
         sleep .1
     done
     return 1
@@ -57,7 +64,7 @@ start_apprun() { # start_apprun [RUNTIME_PID]
 apprun=$(start_apprun)
 tray=$(tray_pid "$apprun")
 sleep .5
-kill -0 "$tray" || fail 'The tray ended on its own.'
+running "$tray" || fail 'The tray ended on its own.'
 kill -KILL "$apprun"
 ends "$tray" || fail 'The tray kept running after AppRun was killed.'
 
@@ -67,7 +74,7 @@ runtime=$!
 apprun=$(start_apprun "$runtime")
 tray=$(tray_pid "$apprun")
 sleep .5
-kill -0 "$tray" || fail 'The tray ended while the runtime was running.'
+running "$tray" || fail 'The tray ended while the runtime was running.'
 kill -KILL "$runtime"
 wait "$runtime" 2>/dev/null || :
 ends "$tray" || fail 'The tray kept running after the AppImage runtime was killed.'
