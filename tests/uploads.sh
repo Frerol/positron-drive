@@ -4,10 +4,13 @@
 set -euo pipefail
 
 root=$(mktemp -d)
-trap 'rm -rf -- "$root"' EXIT
+runtime=
+trap 'rm -rf -- "$root" ${runtime:+"$runtime"}' EXIT
+# AF_UNIX limits socket paths even when TMPDIR allows longer paths.
+runtime=$(mktemp -d /tmp/positron-uploads.XXXXXX)
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 control="$project/app/positron-drive-control"
-export HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" XDG_CONFIG_HOME="$root/config"
+export HOME="$root/home" XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$root/config"
 export LANG=C TEST_LOG="$root/actions" UPLOADS_FILE="$root/uploads"
 unset LANGUAGE LC_ALL LC_MESSAGES
 bin="$HOME/.local/share/positron-drive/bin"
