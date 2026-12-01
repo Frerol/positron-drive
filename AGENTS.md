@@ -33,10 +33,10 @@ integration** shows cache badges and pin actions. The project is independent and
 
 - Docs index: [docs/README.md](docs/README.md). User-facing behaviour: [docs/user-guide.md](docs/user-guide.md). Build and release: [docs/build.md](docs/build.md).
 - Code, comments, docs, commits and test data are in **English**. Talk to the developer in the language `AGENTS.local.md` names, otherwise in English. The **interface** is bilingual (English and pt-BR), see §7.
-- Repository: `Frerol/positron-drive`, default branch `main`. Releases `v0.1.0`–`v0.3.0` are on GitHub Releases; local copies of the artifacts live in `dist/vX.Y.Z/` (git-ignored).
+- Repository: `Frerol/positron-drive`, default branch `main`. GitHub Releases has `v0.4.0-rc3` onwards. `v0.1.0`–`v0.3.0` remain as tags only: their releases were removed on 2026-12-01 because they shipped the old name and icon. Local copies of the artifacts live in `dist/` (git-ignored).
 
 ## 2. Current status
-- Latest release: **v0.3.0** (2026-11-29). Check `git log` and `gh release list --repo Frerol/positron-drive` for what changed since.
+- Latest release: **v0.4.0-rc3** (2026-12-01), a release candidate for v0.4.0; the final v0.4.0 follows the manual checklist. Check `git log` and `gh release list --repo Frerol/positron-drive` for what changed since.
 - GitHub Actions defines checks for pushes and pull requests and a weekly rclone patch check. There is no issue tracker workflow yet.
 - Planned improvements, their order and known limitations: [docs/roadmap.md](docs/roadmap.md). Mark an item done there (with its commit) when it ships.
 - Update this section only when a release ships or the plan changes. Do not track individual tasks here.
