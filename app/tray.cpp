@@ -887,12 +887,14 @@ int main(int argc, char **argv)
 {
     // The app is AppImage runtime -> AppRun -> this tray, in one systemd scope
     // the mount is bound to. Killing any of them must end the app and so
-    // unmount the drive. If AppRun ends, the kernel sends this process SIGTERM;
-    // if it is already gone, end now.
+    // unmount the drive. If AppRun ends, the kernel sends this process SIGKILL
+    // (not SIGTERM, which may be ignored by whatever started the app, and an
+    // ignored signal is inherited); the tray keeps no state to save. If AppRun
+    // is already gone, end now.
     bool parentNumber = false;
     const pid_t appRun = qEnvironmentVariableIntValue("POSITRON_DRIVE_APPRUN_PID", &parentNumber);
     if (parentNumber && appRun > 1) {
-        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
         if (getppid() != appRun) {
             return 0;
         }

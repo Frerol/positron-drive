@@ -42,7 +42,11 @@ ends() {
 
 # A stand-in AppRun: a shell that exports its PID and runs the tray as a child.
 start_apprun() { # start_apprun [RUNTIME_PID]
+    # SIGTERM is ignored here, as it may be in whatever starts the app (CI
+    # runners do): an ignored disposition is inherited and must not stop the
+    # tray from ending.
     POSITRON_DRIVE_RUNTIME_PID=${1:-} bash -c '
+        trap "" TERM
         export POSITRON_DRIVE_APPRUN_PID=$$
         [[ -n "$POSITRON_DRIVE_RUNTIME_PID" ]] || unset POSITRON_DRIVE_RUNTIME_PID
         "$0" "$1"; sleep 600' "$root/tray" "$root/appdir" >/dev/null 2>&1 &
