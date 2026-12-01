@@ -9,14 +9,20 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 1 | Offline use of cached and pinned files | Done (`1ffc0d0`) |
 | 2 | Warn about pending uploads before unmounting | Done (`d4fc4b3`) |
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
-| 4 | **Prepare for a public release** (Proton's third-party rules) | Done (step 7 to repeat before each public release), **top priority** |
+| 4 | Prepare for a public release (Proton's third-party rules) | Done (step 7 to repeat before each public release) |
 | 5 | Disk space limits for the cache | Done |
-| 6 | Continuous integration | Done (first GitHub run pending) |
+| 6 | Continuous integration | Done |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Done |
 | 8 | Version information and updates | Done (updates untested until the repository is public) |
-| 9 | One check for the interface language rule | Planned |
+| 9 | One check for the interface language rule | Done |
 | 10 | A "kept" badge in Dolphin | Done |
 | 11 | The drive is mounted only while the app is open | Done |
+| 12 | Follow Proton's cryptographic model change | Planned, **time-critical** (end of 2026 or early 2027) |
+| 13 | Detect an expired session while mounted, without reading log text | Planned |
+| 14 | Clean up pins of files deleted on another device | Planned |
+| 15 | Keep folder listings on disk for offline use | Planned |
+| 16 | Mount without a connection | Planned |
+| 17 | Event-based sync | Planned |
 
 ## Done
 
@@ -38,7 +44,7 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 ### 6. Continuous integration
 
-Pushes and pull requests run the syntax, desktop entry, controller, Qt, interface language, patched rclone and FUSE checks. A weekly and manually triggered workflow checks whether the four patches apply to the latest rclone release. The first GitHub run is pending. See [Testing](testing.md#continuous-integration).
+Pushes and pull requests run the syntax, desktop entry, controller, Qt, interface language, patched rclone and FUSE checks. A weekly and manually triggered workflow checks whether the four patches apply to the latest rclone release. The push checks first passed on GitHub on 2026-11-30. See [Testing](testing.md#continuous-integration).
 
 ## Planned
 
@@ -63,7 +69,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
    - **rclone:** MIT, *Copyright (C) 2012 by Nick Craig-Wood*. The notice is shipped as `usr/share/licenses/rclone.txt`, and the patches as source.
    - **Icon:** original artwork since `afa90a1`; nothing to credit.
    - **Project licence and Go module notices** (decided by the maintainer on 2026-11-30): `LICENSE` is now the project's own MIT licence (*Copyright (c) 2026 Thiago de Assis*); the build ships rclone's `COPYING` as its notice, and `scripts/go-licenses.sh` copies the notices of the Go standard library and of every module linked into `rclone-protondrive` (237) and `protondrive`, failing if one has none. **Done.**
-7. **Re-read the guidelines and Proton's terms.** **Done** on 2026-12-01, against the SDK README at commit `792634361d` (2026-11-30) and the Terms of Service last modified on 2026-11-05. The app meets the operational and product requirements (official endpoints, an `x-pm-appversion` in the required shape, no Proton branding, the third-party notice where credentials are asked for, caching and backoff), and the terms allow automated access that stays indistinguishable from a normal client. Findings: release candidates identify as `-stable` (see [Open bugs](#open-bugs)); there is no event-based sync, and Proton's cryptographic model change will need new rclone and CLI versions (see [Known limitations](#known-limitations)); and the guidelines cover personal, non-commercial projects, so the Ko-fi link is for the maintainer to weigh (voluntary donations, no paid features). Re-read them again right before each public release.
+7. **Re-read the guidelines and Proton's terms.** **Done** on 2026-12-01, against the SDK README at commit `792634361d` (2026-11-30) and the Terms of Service last modified on 2026-11-05. The app meets the operational and product requirements (official endpoints, an `x-pm-appversion` in the required shape, no Proton branding, the third-party notice where credentials are asked for, caching and backoff), and the terms allow automated access that stays indistinguishable from a normal client. Findings: release candidates identified as `-stable` (fixed: the controller has a `channel`, `beta` until a final release); there is no event-based sync, and Proton's cryptographic model change will need new rclone and CLI versions (see [Known limitations](#known-limitations)); and the guidelines cover personal, non-commercial projects: the Ko-fi link stays, as the maintainer decided on 2026-12-01 that it asks for voluntary donations, with no paid features or anything sold. Re-read them again right before each public release.
 
 **Effort:** medium (the rename and its migration are most of it).
 
@@ -129,6 +135,49 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Effort:** medium. It changes the lifetime model described in [Architecture](architecture.md) ("the mount outlives the UI").
 
+### 12. Follow Proton's cryptographic model change
+
+**Why:** Proton plans a new cryptographic model for the end of 2026 or early 2027 (the date may shift). Clients that only implement the current model will stop working until they are upgraded. The drive depends on two of them: rclone's Proton Drive backend (`go-proton-api`, `Proton-API-Bridge`) for the mount, and the official CLI 0.9.0 for signing in.
+
+**Plan:**
+
+- **Watch.** Add a scheduled workflow, next to `rclone-latest.yml`, that fails (and so notifies the maintainer) when the *Current Status* section of the SDK README or the latest Proton Drive CLI version changes, and record the date and migration notes here when Proton publishes them.
+- **Upgrade as soon as upstream does.** When rclone releases a backend for the new model, update `rclone_version`/`rclone_commit`, port the four patches (`docs/rclone-patches.md` § porting; `protondrive-keep-session.patch` touches the backend and will need the most care), and update the CLI and its checksum. Check that the wrapper's `configure --from-proton-cli-session` still reads the CLI's session; if not, update `wrapper_commit` or the controller's sign-in.
+- **Prepare users.** Before the switch, say in the README and the user guide that versions older than the upgraded one stop working on Proton's date, and release the upgrade early, so Gear Lever offers it in time.
+- **If rclone lags:** consider contributing the backend change upstream; there is no safe way to keep the old model working after Proton's switch.
+
+**Effort:** medium for the app (pin update and patch port); depends on upstream timing.
+
+### 13. Detect an expired session while mounted, without reading log text
+
+**Why:** a session that Proton rejects while the drive is mounted goes unnoticed: rclone keeps the mount and individual operations fail. And the only problems the app recognises come from matching rclone's log text (*couldn't initialize a new proton drive instance* and a list of error words), which can change with any rclone update.
+
+**Plan:** extend `protondrive-keep-session.patch` so the backend reports its state in a small file, for example `$XDG_RUNTIME_DIR/positron-drive/backend-state` with one word: `ok`, `offline`, `signin` or `failed`, written atomically when starting succeeds or fails and whenever Proton rejects the session (`deAuthHandler`, HTTP 401, code 10013) while mounted. `control status` reads that file instead of the journal (keeping the journal as a fallback for an rclone without the patch), and reports `signin` while mounted too; the tray already notifies on a new problem. Add the file to `tests/service-state.sh` and a Go test for the writes. **Effort:** small to medium.
+
+### 14. Clean up pins of files deleted on another device
+
+**Why:** when a kept file is deleted on another device, its pin stays in the pin list for good: the pin refresher never removes pins, so that a listing that only looks empty because of an error cannot drop them. The pin keeps protecting nothing, and the list grows.
+
+**Plan:** the pin refresher records, per pin, how many consecutive rounds found the file missing from a listing that was **fetched successfully in that round** (not the last known listing kept after an error, and not an empty listing of a folder that failed). After three such rounds (about 1.5 h at the 30 min interval), it drops the pin; the cached copy is then removed by normal cleanup. Errors reset nothing and drop nothing. This changes the rule "the pin refresher never unpins" in `AGENTS.md` §7, so it needs the maintainer's approval and a test in `tests/offline-cache.sh` showing that an outage never drops a pin and a real deletion does. **Effort:** small to medium.
+
+### 15. Keep folder listings on disk for offline use
+
+**Why:** offline, only folders opened since the mount started are listed, because listings are kept in memory. After a remount without a connection (once item 16 exists) or a restart of rclone, kept files in unopened folders cannot be reached by browsing.
+
+**Plan:** in `vfs-offline.patch`, save each successful directory listing under the cache (for example `cache/vfsDirs/positron-drive/<path>.json`, written atomically) and load it when a listing fails and none is in memory. Prefer the folders of kept files: save those listings eagerly when pinning and in the pin refresher. Saved listings follow renames and deletes made through the mount, like pins. Test with `tests/offline-cache.sh`: kept files stay listed after the mount restarts while the server is stopped. **Effort:** medium.
+
+### 16. Mount without a connection
+
+**Why:** the Proton Drive backend signs in when the mount starts, so after a reboot without a connection the drive does not mount at all, even when its files are kept in the cache.
+
+**Plan:** with a saved session, let the backend start without reaching Proton: defer the sign-in and the root lookup to the first remote request, which fails while offline and is retried later, keeping the saved session (as `protondrive-keep-session.patch` does). With item 15, the mount then lists and opens kept files offline, and reconnects by itself. The tray shows `offline` meanwhile. Needs items 13 and 15 first, and care that nothing is uploaded or deleted against a half-started backend. **Effort:** large.
+
+### 17. Event-based sync
+
+**Why:** Proton's guidelines ask clients to follow Drive events rather than poll. rclone's backend has no change notifications: the mount re-lists a folder when it is opened and its listing is older than 5 min, and the pin refresher checks the folders of kept files every 30 min. It never walks the tree, so the load is low, but it is polling.
+
+**Plan:** implement `ChangeNotify` in the Proton Drive backend using the Drive events API that `go-proton-api` exposes, and contribute it to rclone. Then the VFS invalidates only changed folders: raise `--dir-cache-time` a lot, and let the pin refresher react to events instead of its timer. Offer it upstream first; carry it as a fifth patch only if needed. **Effort:** large.
+
 ## Open bugs
 
 Found while testing the v0.4.0 work and not fixed yet. Each is small; none loses data.
@@ -136,19 +185,15 @@ Found while testing the v0.4.0 work and not fixed yet. Each is small; none loses
 - **Quit does nothing while an action runs.** `Settings::requestQuit()` returns at once while mounting, unmounting or another action is in progress, so choosing **Quit** then has no effect and the user must choose it again. It should wait for the action and then quit (or ask). `app/tray.cpp`.
 - **The window shows a generic error when mounting without the app's scope.** `control mount` refuses with *Open Positron Drive to mount the drive…* when `positron-drive-app.scope` is not active, but the window maps exit 1 to *The action failed. Check setup, FUSE and network access…*. It rarely happens, as the window only runs inside the scope (for example when the tray is started by hand during development). A distinct exit code would let the window show the real reason.
 - **`tests/uploads.sh` fails in a deep folder.** It binds a Unix socket under the test's temporary directory; with a long `TMPDIR` (for example a worktree path) the path passes the 108-byte limit (*AF_UNIX path too long*). Create the socket in a short directory instead.
-- **Release candidates identify as stable.** The controller always sends `external-drive-positron_drive@<version>-stable`, so v0.4.0-rc3 told Proton it was the stable 0.4.0. Proton's guidelines ask the value to represent the build accurately, with the `beta` or `alpha` channel for pre-releases. Make the channel part of the release step (for example a `channel=` line next to `version=`).
 - **The fallback menu watches the AppImage runtime by PID.** In KDialog/Zenity mode, `AppRun` checks the runtime with `kill -0` every 2 s; if the PID were reused by another process, the menu would not notice that the runtime ended. The tray uses a pidfd and is not affected.
 
 ## Known limitations
 
-Found while working on the items above. Not planned yet.
+Found while working on the items above. Each is now planned as an item (12–17); they stay listed here until they ship.
 
-- **Proton's cryptographic model change will break the drive until rclone and the CLI follow.** Proton plans a new cryptographic model for the end of 2026 or early 2027 (the SDK README says the date may shift); clients that only implement the current one will not interoperate. rclone's Proton Drive backend (`go-proton-api`, `Proton-API-Bridge`) and the bundled official CLI 0.9.0 implement the current one. Watch the SDK README and rclone's releases, then update the pinned rclone (porting the patches) and the CLI.
-- **No event-based sync.** Proton's guidelines ask clients to sync through Drive events rather than polling. rclone's backend has no change notifications, so the mount lists a folder when it is opened and its listing is older than 5 min, and the pin refresher checks the folders of kept files every 30 min; it never walks the tree. Using Drive events would need work in the backend.
-
-
-- **The drive cannot be mounted offline.** The Proton Drive backend signs in when the mount starts, so after a reboot without a connection nothing is available. Fixing it needs an offline start mode in the backend.
-- **Offline, only folders opened since the mount started are listed.** Listings are kept in memory, not on disk.
-- **A session that expires while the drive is mounted is not detected.** rclone keeps the mount and individual operations fail; only a failing start is recognised as an expired session.
-- **Problem detection reads rclone's log text** (*couldn't initialize a new proton drive instance*). Re-check it when updating rclone.
-- **Pins of files deleted on another device stay in the pin list** until the file is deleted through the mount. The pin refresher never removes pins, so that a listing that looks empty because of an error cannot drop them.
+- **Proton's cryptographic model change will stop the drive until rclone and the CLI follow.** See [item 12](#12-follow-protons-cryptographic-model-change).
+- **A session that expires while the drive is mounted is not detected**, and **problem detection reads rclone's log text** (*couldn't initialize a new proton drive instance*; re-check it when updating rclone). See [item 13](#13-detect-an-expired-session-while-mounted-without-reading-log-text).
+- **Pins of files deleted on another device stay in the pin list** until the file is deleted through the mount. See [item 14](#14-clean-up-pins-of-files-deleted-on-another-device).
+- **Offline, only folders opened since the mount started are listed.** Listings are kept in memory, not on disk. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
+- **The drive cannot be mounted offline.** The backend signs in when the mount starts. See [item 16](#16-mount-without-a-connection).
+- **No event-based sync.** The mount polls lightly instead of following Drive events. See [item 17](#17-event-based-sync).
