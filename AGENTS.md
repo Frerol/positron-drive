@@ -86,6 +86,7 @@ See [Continuous integration](docs/testing.md#continuous-integration) for the che
 ./tests/migration.sh                                        # moving an install made by v0.3.0 and earlier (mocked)
 ./tests/cache-limit.sh                                      # cache size limit: saving, refusal below kept files, mount arguments (mocked)
 ./tests/app-lifetime.sh                                     # mount bound to the app scope, open at login (mocked)
+./tests/app-processes.sh                                    # killing AppRun or the AppImage runtime ends the tray (Qt 6, offscreen)
 c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/positron-drive-settings-test tests/settings-toggle.cpp \
     $(pkg-config --cflags --libs Qt6Widgets Qt6Test) && QT_QPA_PLATFORM=offscreen /tmp/positron-drive-settings-test   # Qt window
 ./tests/mount-cache.sh PATH/TO/rclone-protondrive           # eviction on a temporary local FUSE mount
@@ -139,7 +140,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - The window never remembers state: it re-reads `control status` every 3 s and after every action. While an action runs, probe results MUST be ignored and controls disabled,
   so a switch always ends in the real state. `tests/settings-toggle.cpp` guards this.
 - Set switch states from a probe inside `QSignalBlocker`, or the `toggled` handler runs an action.
-- The drive is mounted exactly while the app runs: `AppRun` runs it in the transient scope `positron-drive-app.scope`, the unit has `BindsTo=`/`After=` on it and no `[Install]`, and `mount` refuses without the scope. Keep all three. One scope means one app per session: a second launch writes `$XDG_RUNTIME_DIR/positron-drive-app/show`, which the tray watches. Quitting unmounts first and asks when mounted; without a tray the window is the app. The fallback menu only replaces a tray that could not start (exit 127 or 134), never one that was killed.
+- The drive is mounted exactly while the app runs: `AppRun` runs it in the transient scope `positron-drive-app.scope`, the unit has `BindsTo=`/`After=` on it and no `[Install]`, and `mount` refuses without the scope. Keep all three. One scope means one app per session: a second launch writes `$XDG_RUNTIME_DIR/positron-drive-app/show`, which the tray watches. Quitting unmounts first and asks when mounted; without a tray the window is the app. Killing any process of the app (AppImage runtime, `AppRun`, tray) ends all of it (`PR_SET_PDEATHSIG`, a pidfd on the runtime; `tests/app-processes.sh`). End the app with `QApplication::exit()`, never `quit()`. The fallback menu only replaces a tray that could not start (exit 127 or 134), never one that was killed.
 - The icon sizes rendered in `scripts/build-appimage.sh` and loaded by `appIcon()` MUST stay the same list.
 
 **rclone patches**

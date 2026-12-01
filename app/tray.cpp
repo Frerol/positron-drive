@@ -33,8 +33,14 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QSocketNotifier>
 #include <algorithm>
+#include <cerrno>
+#include <csignal>
 #include <functional>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 #ifndef POSITRON_DRIVE_VERSION
 #define POSITRON_DRIVE_VERSION "dev"
@@ -80,6 +86,45 @@ QIcon trayIcon(const QString &appdir)
 {
     const QIcon icon = appIcon(appdir, darkScheme() ? "positron-drive-tray-dark" : "positron-drive-tray-light");
     return icon.isNull() ? appIcon(appdir) : icon;
+}
+
+// Calls onExit once when process pid has ended (at once if it already has),
+// so the app can end with the AppImage process that started it. Uses a pidfd,
+// which becomes readable when the process exits; where the kernel has none,
+// checks every 2 s.
+void watchExit(pid_t pid, QObject *context, std::function<void()> onExit)
+{
+    auto done = std::make_shared<bool>(false);
+    auto finish = [done, onExit] {
+        if (!*done) {
+            *done = true;
+            onExit();
+        }
+    };
+#ifdef SYS_pidfd_open
+    const int pidfd = static_cast<int>(syscall(SYS_pidfd_open, pid, 0));
+    if (pidfd >= 0) {
+        auto *notifier = new QSocketNotifier(pidfd, QSocketNotifier::Read, context);
+        QObject::connect(notifier, &QSocketNotifier::activated, context, [notifier, pidfd, finish] {
+            notifier->setEnabled(false);
+            close(pidfd);
+            finish();
+        });
+        return;
+    }
+#endif
+    if (kill(pid, 0) != 0 && errno == ESRCH) {
+        QTimer::singleShot(0, context, finish);
+        return;
+    }
+    auto *timer = new QTimer(context);
+    QObject::connect(timer, &QTimer::timeout, context, [timer, pid, finish] {
+        if (kill(pid, 0) != 0 && errno == ESRCH) {
+            timer->stop();
+            finish();
+        }
+    });
+    timer->start(2000);
 }
 
 class Toggle final : public QCheckBox
@@ -840,6 +885,18 @@ private:
 
 int main(int argc, char **argv)
 {
+    // The app is AppImage runtime -> AppRun -> this tray, in one systemd scope
+    // the mount is bound to. Killing any of them must end the app and so
+    // unmount the drive. If AppRun ends, the kernel sends this process SIGTERM;
+    // if it is already gone, end now.
+    bool parentNumber = false;
+    const pid_t appRun = qEnvironmentVariableIntValue("POSITRON_DRIVE_APPRUN_PID", &parentNumber);
+    if (parentNumber && appRun > 1) {
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (getppid() != appRun) {
+            return 0;
+        }
+    }
     QApplication app(argc, argv);
     app.setApplicationName("Positron Drive");
     const QStringList arguments = app.arguments();
@@ -852,7 +909,16 @@ int main(int argc, char **argv)
     const QIcon icon = appIcon(arguments.at(1));
     app.setWindowIcon(icon);
     Settings window(icon);
-    window.onQuit = [&] { app.quit(); };
+    // exit(), not quit(): in Qt 6 quit() first asks every window to close, and
+    // without a tray the window answers a close by asking to quit again.
+    window.onQuit = [&] { app.exit(0); };
+    // The AppImage runtime (outside the scope) is what a system monitor shows
+    // as the app: when it ends, end too, without asking.
+    bool runtimeNumber = false;
+    const pid_t runtime = qEnvironmentVariableIntValue("POSITRON_DRIVE_RUNTIME_PID", &runtimeNumber);
+    if (runtimeNumber && runtime > 1) {
+        watchExit(runtime, &app, [&] { app.exit(0); });
+    }
     const auto showSettings = [&] {
         window.showNormal();
         window.raise();

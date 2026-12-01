@@ -69,6 +69,12 @@ if [[ ${POSITRON_DRIVE_SCOPE:-} != "$app_scope" ]]; then
         exec systemd-run --user --scope --quiet --collect --unit="$app_scope" -- "$0" "$@"
     fi
 fi
+# From here on this runs in the scope. Killing any process of the app must end
+# all of it, so the drive is unmounted: the tray ends when AppRun ends
+# (POSITRON_DRIVE_APPRUN_PID) or when the AppImage runtime that started AppRun,
+# which stays outside the scope, ends (POSITRON_DRIVE_RUNTIME_PID).
+export POSITRON_DRIVE_APPRUN_PID=$$
+if [[ -n ${APPIMAGE:-} ]]; then export POSITRON_DRIVE_RUNTIME_PID=$PPID; fi
 # --autostart (from the autostart entry): open in the tray and mount the drive.
 autostart=
 if [[ ${1:-} == --autostart ]]; then autostart=--autostart; fi
@@ -272,6 +278,14 @@ quit_app() {
         'Não foi possível desmontar o drive, então o Positron Drive continua aberto. Para detalhes, execute:') journalctl --user -u $unit"
 }
 
+# The menu has no tray to watch the AppImage runtime: when it ends, stop the
+# whole scope (this shell and any open dialog), which unmounts the drive.
+if [[ -n ${POSITRON_DRIVE_RUNTIME_PID:-} ]]; then
+    (
+        while kill -0 "$POSITRON_DRIVE_RUNTIME_PID" 2>/dev/null; do sleep 2; done
+        systemctl --user stop "$app_scope"
+    ) &
+fi
 if [[ -n "$autostart" ]]; then "$control" mount >/dev/null 2>&1 || :; fi
 while :; do
     read -r mounted automatic uploads problem < <("$control" status)

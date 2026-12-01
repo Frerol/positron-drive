@@ -43,7 +43,7 @@ jobs:
         shell: bash
     steps:
       - name: Install compiler, Qt and KF6
-        run: pacman -Syu --noconfirm --needed git gcc pkgconf qt6-base kio kcoreaddons
+        run: pacman -Syu --noconfirm --needed git gcc pkgconf procps-ng qt6-base kio kcoreaddons
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -60,6 +60,10 @@ jobs:
           "$binary"
       - name: Run the shared language tests
         run: ./tests/language-rule.sh
+      - name: Check that killing any app process ends the tray
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./tests/app-processes.sh
       - name: Check the Dolphin badges
         run: ./tests/badges.sh
       - name: Build the Dolphin plugins
