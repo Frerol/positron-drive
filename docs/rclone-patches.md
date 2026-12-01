@@ -95,7 +95,7 @@ With the patch, rclone's VFS calls `ChangeNotify` once per mount. It reads the l
 
 An error, for example while offline, keeps the last event ID, so the changes are read once Proton can be reached again; it never drops a listing, a cached file or the session. Events for the mount's own changes refresh folders it already knows about, which costs one listing each. `TestChangedDirs` covers the cases above.
 
-Not checked against Proton yet, because the tests run without an account: that `MainShare.VolumeID` is set and the volume events endpoint answers for it, which event type renames and moves use (the patch assumes `UpdateMetadata`), and whether delete events carry the parent folder. A manual check with a real account is in [roadmap item 17](roadmap.md#17-event-based-sync).
+The automated tests run without an account. On 2026-12-01 the maintainer's account confirmed it against Proton ([roadmap item 17](roadmap.md#17-event-based-sync)): the volume events endpoint answers for `MainShare.VolumeID`, and new folders and files, a file renamed, moved to another folder or replaced by a new version, a folder renamed and a folder deleted each showed up at the next poll, with no event errors. The root is often notified along with a changed folder, which costs one root listing when it is next used.
 
 ## Porting to a new rclone release
 
