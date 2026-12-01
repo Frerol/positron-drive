@@ -1,5 +1,5 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index 904ea57..baa7aaf 100644
+index 904ea57..49b2cd2 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
 @@ -238,6 +238,13 @@ type Fs struct {
@@ -25,7 +25,17 @@ index 904ea57..baa7aaf 100644
  	}
  
  	f.features = (&fs.Features{
-@@ -880,6 +889,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -864,6 +873,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+ 		foldersAndFiles, err = f.protonDrive.ListDirectory(ctx, folderLinkID)
+ 		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
++		if errors.Is(err, protonDriveAPI.ErrLinkMustBeActive) {
++			return nil, fs.ErrorDirNotFound
++		}
+ 		return nil, err
+ 	}
+ 
+@@ -880,6 +892,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  			if err != nil {
  				return nil, err
  			}
@@ -35,7 +45,7 @@ index 904ea57..baa7aaf 100644
  			entries = append(entries, obj)
  		}
  	}
-@@ -1371,12 +1383,120 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1371,12 +1386,120 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
  }
  
  // Check the interfaces are satisfied

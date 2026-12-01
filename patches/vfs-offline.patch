@@ -52,18 +52,22 @@ index 111c099..6d10c33 100644
  func (d *Dir) _readDirFromDirTree(dirTree dirtree.DirTree, when time.Time) error {
 diff --git a/vfs/pin_refresh.go b/vfs/pin_refresh.go
 new file mode 100644
-index 0000000..c63c8cb
+index 0000000..ac33544
 --- /dev/null
 +++ b/vfs/pin_refresh.go
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,139 @@
 +package vfs
 +
 +import (
 +	"context"
++	"errors"
 +	"io"
++	"path"
++	"strings"
 +	"time"
 +
 +	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/fs/operations"
 +	"github.com/rclone/rclone/vfs/vfscache"
 +	"github.com/rclone/rclone/vfs/vfscommon"
 +)
@@ -71,11 +75,8 @@ index 0000000..c63c8cb
 +// refreshPins keeps pinned files usable offline. Each round it opens every
 +// pinned file, which makes the cache compare it with the current directory
 +// listing and drop a copy that changed on the remote, and downloads again
-+// whatever is no longer complete. Pins are never dropped here: a listing that
-+// looks empty because of a remote error must not unpin files. Rounds run every
-+// --vfs-pin-refresh-interval (30 minutes by default; 0 disables them). Each
-+// round lists the folders of pinned files whose listing is older than
-+// --dir-cache-time, so a long interval keeps API use low.
++// whatever is no longer complete. A missing path needs three confirmations
++// from fresh backend listings before its pin is removed.
 +func (vfs *VFS) refreshPins(ctx context.Context, cache *vfscache.Cache) {
 +	defer vfscommon.RecoverPanic(vfs.f, nil)
 +	interval := time.Duration(vfs.Opt.PinRefreshInterval)
@@ -90,20 +91,91 @@ index 0000000..c63c8cb
 +			return
 +		case <-ticker.C:
 +		}
-+		for _, name := range cache.PinnedFiles() {
++		ci := fs.GetConfig(ctx)
++		round := pinRefreshRound{
++			list:     vfs.f.List,
++			listings: make(map[string]pinRefreshListing),
++			normalize: func(name string) string {
++				return operations.ToNormal(name, !ci.NoUnicodeNormalization, ci.IgnoreCaseSync || vfs.Opt.CaseInsensitive)
++			},
++		}
++		for _, pin := range cache.PinsForRefresh() {
 +			if ctx.Err() != nil {
 +				return
 +			}
-+			vfs.refreshPin(cache, name)
++			node, err := vfs.Stat(pin.Name)
++			switch {
++			case err == nil && !node.IsDir():
++				recordPinRefresh(cache, pin, true)
++				vfs.refreshPin(cache, pin.Name)
++			case errors.Is(err, ENOENT), errors.Is(err, fs.ErrorDirNotFound), err == nil:
++				// The local backend can log listing errors and return an
++				// incomplete listing with nil error.
++				if !vfs.f.Features().IsLocal {
++					present, confirmed := round.check(ctx, pin.Name)
++					if confirmed && ctx.Err() == nil {
++						recordPinRefresh(cache, pin, present)
++					}
++				}
++			}
 +		}
 +	}
 +}
 +
-+func (vfs *VFS) refreshPin(cache *vfscache.Cache, name string) {
-+	node, err := vfs.Stat(name)
-+	if err != nil || node.IsDir() {
-+		return
++type pinRefreshListing struct {
++	names map[string]bool
++	err   error
++}
++
++type pinRefreshRound struct {
++	list      func(context.Context, string) (fs.DirEntries, error)
++	listings  map[string]pinRefreshListing
++	normalize func(string) string
++}
++
++// check bypasses the VFS directory cache. A missing directory is inconclusive
++// until a successful ancestor listing also shows its next component absent.
++func (round *pinRefreshRound) check(ctx context.Context, name string) (present, confirmed bool) {
++	for candidate := name; ; {
++		parent, _ := path.Split(candidate)
++		parent = strings.TrimSuffix(parent, "/")
++		listing, ok := round.listings[parent]
++		if !ok {
++			entries, err := round.list(ctx, parent)
++			listing.err = err
++			if err == nil {
++				listing.names = make(map[string]bool, len(entries))
++				for _, entry := range entries {
++					listing.names[round.normalize(entry.Remote())] = true
++				}
++			}
++			round.listings[parent] = listing
++		}
++		switch {
++		case listing.err == nil:
++			found := listing.names[round.normalize(candidate)]
++			if candidate == name {
++				return found, true
++			}
++			return false, !found
++		case parent != "" && errors.Is(listing.err, fs.ErrorDirNotFound):
++			candidate = parent
++		default:
++			return false, false
++		}
 +	}
++}
++
++func recordPinRefresh(cache *vfscache.Cache, pin *vfscache.PinRefresh, present bool) {
++	dropped, err := cache.RecordPinRefresh(pin, present)
++	if err != nil {
++		fs.Errorf(pin.Name, "vfs cache: failed to drop pin after remote deletion: %v", err)
++	} else if dropped {
++		fs.Infof(pin.Name, "vfs cache: dropped pin after three confirmed missing rounds")
++	}
++}
++
++func (vfs *VFS) refreshPin(cache *vfscache.Cache, name string) {
 +	handle, err := vfs.Open(name)
 +	if err != nil {
 +		fs.Debugf(name, "vfs cache: pin refresh could not open the file: %v", err)
@@ -123,6 +195,59 @@ index 0000000..c63c8cb
 +		fs.Errorf(name, "vfs cache: failed to download pinned file again: %v", err)
 +	}
 +}
+diff --git a/vfs/pin_refresh_test.go b/vfs/pin_refresh_test.go
+new file mode 100644
+index 0000000..39f356a
+--- /dev/null
++++ b/vfs/pin_refresh_test.go
+@@ -0,0 +1,47 @@
++package vfs
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/stretchr/testify/require"
++)
++
++func TestPinRefreshRound(t *testing.T) {
++	unreachable := errors.New("server unavailable")
++	for _, tc := range []struct {
++		name               string
++		errors             map[string]error
++		entries            map[string]fs.DirEntries
++		present, confirmed bool
++		listed             []string
++	}{
++		{name: "present", entries: map[string]fs.DirEntries{"a/b": {fs.NewDir("a/b/file", time.Time{})}}, present: true, confirmed: true, listed: []string{"a/b"}},
++		{name: "absent", confirmed: true, listed: []string{"a/b"}},
++		{name: "listing failed", errors: map[string]error{"a/b": unreachable}, listed: []string{"a/b"}},
++		{name: "ancestor confirms", errors: map[string]error{"a/b": fs.ErrorDirNotFound, "a": fs.ErrorDirNotFound}, confirmed: true, listed: []string{"a/b", "a", ""}},
++		{name: "ancestor failed", errors: map[string]error{"a/b": fs.ErrorDirNotFound, "a": unreachable}, listed: []string{"a/b", "a"}},
++		{name: "ancestor lists folder", errors: map[string]error{"a/b": fs.ErrorDirNotFound}, entries: map[string]fs.DirEntries{"a": {fs.NewDir("a/b", time.Time{})}}, listed: []string{"a/b", "a"}},
++		{name: "root missing", errors: map[string]error{"a/b": fs.ErrorDirNotFound, "a": fs.ErrorDirNotFound, "": fs.ErrorDirNotFound}, listed: []string{"a/b", "a", ""}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			var listed []string
++			round := pinRefreshRound{
++				list: func(_ context.Context, dir string) (fs.DirEntries, error) {
++					listed = append(listed, dir)
++					return tc.entries[dir], tc.errors[dir]
++				},
++				listings:  make(map[string]pinRefreshListing),
++				normalize: func(name string) string { return name },
++			}
++			present, confirmed := round.check(context.Background(), "a/b/file")
++			require.Equal(t, tc.present, present)
++			require.Equal(t, tc.confirmed, confirmed)
++			round.check(context.Background(), "a/b/other")
++			require.Equal(t, tc.listed, listed, "each directory is listed once per round")
++		})
++	}
++}
 diff --git a/vfs/vfs.go b/vfs/vfs.go
 index 6c0cb7d..6a4b7c2 100644
 --- a/vfs/vfs.go
@@ -137,6 +262,18 @@ index 6c0cb7d..6a4b7c2 100644
  	}
  }
  
+diff --git a/vfs/vfscache/cache.go b/vfs/vfscache/cache.go
+index eda07f9..7276b39 100644
+--- a/vfs/vfscache/cache.go
++++ b/vfs/vfscache/cache.go
+@@ -58,6 +58,7 @@ type Cache struct {
+ 	cond          sync.Cond        // cond lock for synchronous cache cleaning
+ 	item          map[string]*Item // files/directories in the cache
+ 	pins          map[string]bool  // cache paths protected from cleanup
++	pinRefresh    map[string]*PinRefresh
+ 	errItems      map[string]error // items in error state
+ 	used          int64            // total size of files in the cache
+ 	outOfSpace    bool             // out of space
 diff --git a/vfs/vfscache/item.go b/vfs/vfscache/item.go
 index 66b0756..1f66344 100644
 --- a/vfs/vfscache/item.go
@@ -156,10 +293,10 @@ index 66b0756..1f66344 100644
  					item._remove("stale (remote is different)")
 diff --git a/vfs/vfscache/offline.go b/vfs/vfscache/offline.go
 new file mode 100644
-index 0000000..6492092
+index 0000000..3364d7f
 --- /dev/null
 +++ b/vfs/vfscache/offline.go
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,84 @@
 +package vfscache
 +
 +import (
@@ -182,16 +319,54 @@ index 0000000..6492092
 +	return strings.HasPrefix(cached, remote+",") || strings.HasPrefix(remote, cached+",")
 +}
 +
-+// PinnedFiles returns the pinned paths, sorted.
-+func (c *Cache) PinnedFiles() []string {
++// PinRefresh identifies one lifetime of a pin so that a listing completed
++// after a concurrent unpin or rename cannot affect a replacement pin.
++type PinRefresh struct {
++	Name          string
++	missingRounds int
++}
++
++// PinsForRefresh returns a snapshot of the current pins, sorted by path.
++func (c *Cache) PinsForRefresh() []*PinRefresh {
 +	c.mu.Lock()
 +	defer c.mu.Unlock()
-+	names := make([]string, 0, len(c.pins))
-+	for name := range c.pins {
-+		names = append(names, name)
++	if c.pinRefresh == nil {
++		c.pinRefresh = make(map[string]*PinRefresh)
 +	}
-+	sort.Strings(names)
-+	return names
++	pins := make([]*PinRefresh, 0, len(c.pins))
++	for name := range c.pins {
++		pin := c.pinRefresh[name]
++		if pin == nil {
++			pin = &PinRefresh{Name: name}
++			c.pinRefresh[name] = pin
++		}
++		pins = append(pins, pin)
++	}
++	sort.Slice(pins, func(i, j int) bool { return pins[i].Name < pins[j].Name })
++	return pins
++}
++
++// RecordPinRefresh records a conclusive observation and reports whether the
++// pin was dropped. Inconclusive rounds leave the count alone.
++func (c *Cache) RecordPinRefresh(pin *PinRefresh, present bool) (bool, error) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.pinRefresh[pin.Name] != pin {
++		return false, nil
++	}
++	if present {
++		pin.missingRounds = 0
++		return false, nil
++	}
++	const missingRoundsToUnpin = 3
++	pin.missingRounds = min(pin.missingRounds+1, missingRoundsToUnpin)
++	if pin.missingRounds < missingRoundsToUnpin {
++		return false, nil
++	}
++	if err := c.setPinned(pin.Name, false); err != nil {
++		return false, err
++	}
++	return true, nil
 +}
 +
 +// Complete reports whether the whole content of name is in the cache.
@@ -235,6 +410,97 @@ index 0000000..51512ec
 +			t.Errorf("sameFingerprint(%q, %q) = %v, want %v", test.cached, test.remote, got, test.want)
 +		}
 +	}
++}
+diff --git a/vfs/vfscache/pin_file.go b/vfs/vfscache/pin_file.go
+index a962718..93fcb00 100644
+--- a/vfs/vfscache/pin_file.go
++++ b/vfs/vfscache/pin_file.go
+@@ -114,6 +114,11 @@ func (c *Cache) SetPinned(name string, pinned bool) error {
+ 			return ErrPinsOverLimit
+ 		}
+ 	}
++	return c.setPinned(name, pinned)
++}
++
++// setPinned changes an already validated pin while c.mu is held.
++func (c *Cache) setPinned(name string, pinned bool) error {
+ 	previous := c.pins[name]
+ 	if previous == pinned {
+ 		return nil
+@@ -131,6 +136,7 @@ func (c *Cache) SetPinned(name string, pinned bool) error {
+ 		}
+ 		return err
+ 	}
++	delete(c.pinRefresh, name)
+ 	return nil
+ }
+ 
+@@ -152,6 +158,8 @@ func (c *Cache) _movePins(oldName, newName string, dir bool) {
+ 			continue
+ 		}
+ 		delete(c.pins, name)
++		delete(c.pinRefresh, name)
++		delete(c.pinRefresh, target)
+ 		c.pins[target] = true
+ 		changed = true
+ 	}
+@@ -171,6 +179,7 @@ func (c *Cache) _forgetPin(name string) {
+ 		return
+ 	}
+ 	delete(c.pins, name)
++	delete(c.pinRefresh, name)
+ 	if err := c.savePins(); err != nil {
+ 		fs.Errorf(name, "vfs cache: failed to save pins after delete: %v", err)
+ 	}
+diff --git a/vfs/vfscache/pin_refresh_test.go b/vfs/vfscache/pin_refresh_test.go
+new file mode 100644
+index 0000000..485412b
+--- /dev/null
++++ b/vfs/vfscache/pin_refresh_test.go
+@@ -0,0 +1,44 @@
++package vfscache
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestRecordPinRefresh(t *testing.T) {
++	const name = "folder/file"
++	c := &Cache{
++		pins:    map[string]bool{name: true},
++		pinFile: filepath.Join(t.TempDir(), "pins.json"),
++	}
++	pin := c.PinsForRefresh()[0]
++	for _, present := range []bool{false, false, true, false, false} {
++		dropped, err := c.RecordPinRefresh(pin, present)
++		require.NoError(t, err)
++		require.False(t, dropped)
++	}
++	// Force the atomic rename to fail and verify the pin remains protected.
++	require.NoError(t, os.Mkdir(c.pinFile, 0700))
++	dropped, err := c.RecordPinRefresh(pin, false)
++	require.Error(t, err)
++	require.False(t, dropped)
++	require.True(t, c.pins[name])
++	require.NoError(t, os.Remove(c.pinFile))
++
++	dropped, err = c.RecordPinRefresh(pin, false)
++	require.NoError(t, err)
++	require.True(t, dropped)
++	require.Empty(t, c.pins)
++	data, err := os.ReadFile(c.pinFile)
++	require.NoError(t, err)
++	require.JSONEq(t, "{}", string(data))
++
++	require.NoError(t, c.setPinned(name, true))
++	dropped, err = c.RecordPinRefresh(pin, false)
++	require.NoError(t, err)
++	require.False(t, dropped)
++	require.True(t, c.pins[name])
 +}
 diff --git a/vfs/vfscommon/options.go b/vfs/vfscommon/options.go
 index 927fff6..33d984f 100644

@@ -41,3 +41,17 @@ index 0000000..30900c3
 +	}
 +	return event, nil
 +}
+diff --git a/folder.go b/folder.go
+index 17d5879..26a94d2 100644
+--- a/folder.go
++++ b/folder.go
+@@ -63,6 +63,9 @@ func (protonDrive *ProtonDrive) ListDirectory(
+ 				})
+ 			}
+ 		}
++	} else {
++		// An inactive link may have come from cache without a remote listing.
++		return nil, ErrLinkMustBeActive
+ 	}
+ 
+ 	return ret, nil

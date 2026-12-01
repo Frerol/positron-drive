@@ -19,7 +19,7 @@ None of the automated tests need a Proton account or network access to Proton. T
 | `tests/dolphin.sh` | Controller: the Dolphin integration state (`absent`/`on`/`off`), installing and updating it from a fake AppImage with the `environment.d` file and the one-time relogin notice, turning it off, removing the old `install-dolphin.sh` setup only when it is ours, and `pin`/`unpin` (rc call, notifications, cache limit exit 4, files outside the drive) | Bash only (commands are mocked) | `./tests/dolphin.sh` |
 | `tests/badges.sh` | Dolphin badge plugin, built from its source: a pinned complete file is *kept*, an unpinned complete file *temporary*, a partly cached, uncached or re-downloading pinned file *partial* | C++20, Qt 6 Core and Concurrent, KF6 KIO | `./tests/badges.sh` |
 | `tests/mount-cache.sh` | `vfs/evict-file` on a real FUSE mount of a local folder: selective eviction, mount stays the same, data is read again correctly, invalid paths rejected, open files and pending uploads reported busy and upload still completes | A patched `rclone-protondrive`, FUSE 3, Python 3 | `./tests/mount-cache.sh PATH/TO/rclone-protondrive` |
-| `tests/offline-cache.sh` | `vfs-offline.patch` on a mount of an SFTP remote served by rclone on localhost, stopped to cut the connection: pinned files stay listed and readable, the cached copy survives a missing hash, and changed small and large files are downloaded again once back online | Same as above | `./tests/offline-cache.sh PATH/TO/rclone-protondrive` |
+| `tests/offline-cache.sh` | `vfs-offline.patch` on a mount of an SFTP remote served by rclone on localhost, stopped to cut the connection: pinned files stay listed and readable, the cached copy survives a missing hash, changed small and large files are downloaded again once back online, and pins survive an outage but return to normal cleanup after confirmed remote deletion | Same as above | `./tests/offline-cache.sh PATH/TO/rclone-protondrive` |
 | `tests/pin-cache.sh` | `vfs/pin-file`: pinned file survives age-based cleanup and a remount, eviction refuses it, unpinning restores cleanup, remote file untouched, pins follow file and folder renames and are dropped on delete, the pin file path, a corrupt pin file does not stop the mount, and with `--vfs-cache-max-size` pinning past the limit is refused and `vfs/stats` reports `bytesPinned` | Same as above | `./tests/pin-cache.sh PATH/TO/rclone-protondrive` |
 
 If KF6 headers are unavailable, `SKIP_KF6=1 ./tests/language-rule.sh` explicitly opts out of the Dolphin plugin probe. The test reports the skip and checks the other two implementations.
@@ -46,7 +46,7 @@ cd "$(mktemp -d)"
 /path/to/repo/tests/offline-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
 ```
 
-`scripts/update-rclone.sh vX.Y.Z --test-only` builds a patched rclone from a tag and runs the three FUSE tests. In a patched rclone tree, `go test ./vfs/...` runs rclone's own VFS tests plus `TestSameFingerprint`.
+`scripts/update-rclone.sh vX.Y.Z --test-only` builds a patched rclone from a tag and runs the three FUSE tests. In a patched rclone tree, `go test ./vfs/...` runs rclone's own VFS tests plus `TestSameFingerprint`, `TestPinRefreshRound` and `TestRecordPinRefresh`.
 
 Shell scripts should also pass `bash -n`. The build script runs it on `AppRun` and the controller, and validates the desktop file with `desktop-file-validate`.
 

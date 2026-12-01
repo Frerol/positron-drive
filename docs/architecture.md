@@ -172,7 +172,7 @@ Proton asks personal projects not to poll its API or traverse the file tree ofte
 - **Drive events**: once at mount start, the latest event ID of the drive; then every `--poll-interval` (1 min, rclone's default) one request for the events since (more only when Proton pages them). Only the folders they name are refreshed, the next time they are used (see [rclone patches § Change notifications](rclone-patches.md#change-notifications-protondrive-change-notifypatch-and-the-module-patches)).
 - **File contents**: downloaded when read and not cached; uploaded after a write.
 - **Free space**: when a program asks for it (for example Dolphin's status bar), at most once per `--dir-cache-time`.
-- **Kept files**: every 30 min (`--vfs-pin-refresh-interval`, added by the offline patch), the pin refresher opens each pinned file. That re-lists the folders of pinned files that a Drive event marked as changed or whose listing is older than 40 min, and downloads files that changed.
+- **Kept files**: every 30 min (`--vfs-pin-refresh-interval`, added by the offline patch), the pin refresher opens each pinned file. That re-lists the folders of pinned files that a Drive event marked as changed or whose listing is older than 40 min, and downloads files that changed. For paths that look absent, it lists the remote folder directly, at most once per folder per round. Three confirmed missing rounds drop the pin, with a successful ancestor listing required when the parent is missing.
 - **Offline**: after a failed listing, the same folder is retried no sooner than 30 s later, and only when it is used again.
 
 The window and tray read the state every 3 s from systemd and from rclone's local `rc` socket (`vfs/stats`); that never reaches Proton.

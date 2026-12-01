@@ -19,7 +19,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 11 | The drive is mounted only while the app is open | Done |
 | 12 | Follow Proton's cryptographic model change | Done for v0.4.0 (`f2f3e28`: watched, users told). The upgrade waits for upstream and ships in a later version, **time-critical** (end of 2026 or early 2027) |
 | 13 | Detect an expired session while mounted, without reading log text | Done |
-| 14 | Clean up pins of files deleted on another device | Planned |
+| 14 | Clean up pins of files deleted on another device | Done |
 | 15 | Keep folder listings on disk for offline use | Planned |
 | 16 | Mount without a connection | Planned |
 | 17 | Event-based sync | Implemented and checked with a real account; listings kept 40 min. The pin refresher reacting to events still to follow (after 14 and 15) |
@@ -157,7 +157,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Why:** when a kept file is deleted on another device, its pin stays in the pin list for good: the pin refresher never removes pins, so that a listing that only looks empty because of an error cannot drop them. The pin keeps protecting nothing, and the list grows.
 
-**Plan:** the pin refresher records, per pin, how many consecutive rounds found the file missing from a listing that was **fetched successfully in that round** (not the last known listing kept after an error, and not an empty listing of a folder that failed). After three such rounds (about 1.5 h at the 30 min interval), it drops the pin; the cached copy is then removed by normal cleanup. Errors reset nothing and drop nothing. This changes the rule "the pin refresher never unpins" in `AGENTS.md` §7, so it needs the maintainer's approval and a test in `tests/offline-cache.sh` showing that an outage never drops a pin and a real deletion does. **Effort:** small to medium.
+**Done:** the pin refresher checks apparently missing paths against fresh backend listings. Three confirmed absences let normal cache cleanup reclaim the copy. A successful ancestor listing must confirm a missing folder. Errors leave the count and pin intact, and a restart clears the in-memory count. See [Offline behaviour](rclone-patches.md#offline-behaviour-vfs-offlinepatch).
 
 ### 15. Keep folder listings on disk for offline use
 
@@ -191,7 +191,6 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 Found while working on the items above. Each is now planned as an item (12–17); they stay listed here until they ship.
 
 - **Proton's cryptographic model change will stop the drive until rclone and the CLI follow.** See [item 12](#12-follow-protons-cryptographic-model-change).
-- **Pins of files deleted on another device stay in the pin list** until the file is deleted through the mount. See [item 14](#14-clean-up-pins-of-files-deleted-on-another-device).
 - **Offline, only folders opened since the mount started are listed.** Listings are kept in memory, not on disk. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
 - **The drive cannot be mounted offline.** The backend signs in when the mount starts. See [item 16](#16-mount-without-a-connection).
 - **The pin refresher does not react to Drive events yet**: kept files that change elsewhere are fetched at its next 30 min round. See [item 17](#17-event-based-sync).
