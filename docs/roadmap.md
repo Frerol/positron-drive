@@ -17,7 +17,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 9 | One check for the interface language rule | Done |
 | 10 | A "kept" badge in Dolphin | Done |
 | 11 | The drive is mounted only while the app is open | Done |
-| 12 | Follow Proton's cryptographic model change | In progress: watched, users told; upgrade waits for upstream. **Time-critical** (end of 2026 or early 2027) |
+| 12 | Follow Proton's cryptographic model change | Done for v0.4.0 (`f2f3e28`: watched, users told). The upgrade waits for upstream and ships in a later version, **time-critical** (end of 2026 or early 2027) |
 | 13 | Detect an expired session while mounted, without reading log text | Planned |
 | 14 | Clean up pins of files deleted on another device | Planned |
 | 15 | Keep folder listings on disk for offline use | Planned |
