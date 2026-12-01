@@ -37,7 +37,7 @@ integration** shows cache badges and pin actions. The project is independent and
 
 ## 2. Current status
 - Latest release: **v0.4.0-rc3** (2026-12-01), a release candidate for v0.4.0; the final v0.4.0 follows the manual checklist. Check `git log` and `gh release list --repo Frerol/positron-drive` for what changed since.
-- GitHub Actions defines checks for pushes and pull requests and a weekly rclone patch check. There is no issue tracker workflow yet.
+- GitHub Actions defines checks for pushes and pull requests, a weekly rclone patch check and a weekly check of Proton's announcements (roadmap item 12). There is no issue tracker workflow yet.
 - Planned improvements, their order and known limitations: [docs/roadmap.md](docs/roadmap.md). Mark an item done there (with its commit) when it ships.
 - Update this section only when a release ships or the plan changes. Do not track individual tasks here.
 
@@ -55,7 +55,7 @@ integration** shows cache badges and pin actions. The project is independent and
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/build-dolphin-plugins.sh` | Builds the Dolphin plugins into an AppDir (used by the AppImage build; for development with `APPDIR=… control dolphin-sync`) | compile check in `tests/language-rule.sh` |
 | `scripts/update-rclone.sh` | Standalone patched rclone build/test/install/rollback | runs both FUSE tests |
-| `.github/workflows/` | Push and pull request checks and a weekly rclone patch check | [CI jobs](docs/testing.md#continuous-integration) |
+| `.github/workflows/` | Push and pull request checks, a weekly rclone patch check and a weekly check of Proton's SDK status and CLI version (`.github/proton/` holds the recorded status) | [CI jobs](docs/testing.md#continuous-integration) |
 | `tests/` | See [docs/testing.md](docs/testing.md) | — |
 | `docs/` | Documentation. `docs/appimage-guide.md` is shipped inside the AppImage | — |
 

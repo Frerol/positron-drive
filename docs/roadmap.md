@@ -17,7 +17,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 9 | One check for the interface language rule | Done |
 | 10 | A "kept" badge in Dolphin | Done |
 | 11 | The drive is mounted only while the app is open | Done |
-| 12 | Follow Proton's cryptographic model change | Planned, **time-critical** (end of 2026 or early 2027) |
+| 12 | Follow Proton's cryptographic model change | In progress: watched, users told; upgrade waits for upstream. **Time-critical** (end of 2026 or early 2027) |
 | 13 | Detect an expired session while mounted, without reading log text | Planned |
 | 14 | Clean up pins of files deleted on another device | Planned |
 | 15 | Keep folder listings on disk for offline use | Planned |
@@ -141,9 +141,10 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Plan:**
 
-- **Watch.** Add a scheduled workflow, next to `rclone-latest.yml`, that fails (and so notifies the maintainer) when the *Current Status* section of the SDK README or the latest Proton Drive CLI version changes, and record the date and migration notes here when Proton publishes them.
+- **Watch.** **Done**: [`proton-upstream.yml`](../.github/workflows/proton-upstream.yml) runs every Monday and fails (and so notifies the maintainer) when the *Current Status* section of the SDK README differs from `.github/proton/sdk-current-status.md` or a CLI newer than the pinned one is tagged (`cli/vX.Y.Z`). See [Testing](testing.md#continuous-integration). Record the date and migration notes here when Proton publishes them.
+  - **2026-12-01:** the section (SDK commit `792634361d`, 2026-11-30) still says *end of 2026/early 2027*, an estimate that may shift, with no migration steps yet. The latest CLI is 0.9.0, the pinned one. rclone v1.76.0 (2026-11-06) is the latest rclone release, and its Proton Drive backend has had only maintenance commits since August 2026.
 - **Upgrade as soon as upstream does.** When rclone releases a backend for the new model, update `rclone_version`/`rclone_commit`, port the four patches (`docs/rclone-patches.md` § porting; `protondrive-keep-session.patch` touches the backend and will need the most care), and update the CLI and its checksum. Check that the wrapper's `configure --from-proton-cli-session` still reads the CLI's session; if not, update `wrapper_commit` or the controller's sign-in.
-- **Prepare users.** Before the switch, say in the README and the user guide that versions older than the upgraded one stop working on Proton's date, and release the upgrade early, so Gear Lever offers it in time.
+- **Prepare users.** **Started**: the README and the user guide (§9) ask users to keep the app up to date because versions that predate the change stop working. When the upgrade exists, name the first version that works with the new model and Proton's date there, and release it early, so Gear Lever offers it in time.
 - **If rclone lags:** consider contributing the backend change upstream; there is no safe way to keep the old model working after Proton's switch.
 
 **Effort:** medium for the app (pin update and patch port); depends on upstream timing.

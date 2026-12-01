@@ -60,6 +60,8 @@ GitHub Actions runs [CI](../.github/workflows/ci.yml) on every push and pull req
 
 The [latest rclone workflow](../.github/workflows/rclone-latest.yml) runs on Mondays at 05:23 UTC and can also be started manually. It checks and applies each patch in order in a temporary checkout of the latest GitHub release. The first GitHub run is pending.
 
+The [Proton announcements workflow](../.github/workflows/proton-upstream.yml) runs on Mondays at 05:41 UTC and can also be started manually. It runs `.github/workflows/check-proton-upstream.sh`, which fails when the *Current Status* section of the [Proton Drive SDK README](https://github.com/ProtonDriveApps/sdk#current-status) differs from `.github/proton/sdk-current-status.md`, or when a `cli/vX.Y.Z` tag newer than the CLI that `scripts/build-appimage.sh` downloads exists. That section is where Proton announces the date and migration steps of its cryptographic model change ([roadmap item 12](roadmap.md#12-follow-protons-cryptographic-model-change)). After reading a change, record it in the roadmap and copy the new section to the recorded file. For a run without network, set `PROTON_SDK_README` to a README file and `PROTON_CLI_TAGS` to a file of tags. The first GitHub run is pending.
+
 ## Writing tests
 
 - A test guards behaviour a plausible change could break: the controller's state rules and exit codes, the switch/rollback logic, the busy and pin rules of the patches.

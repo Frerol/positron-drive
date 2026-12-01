@@ -180,6 +180,8 @@ With **Gear Lever** (or another AppImage updater), the app is offered as an upda
 
 Keep the previous AppImage if you may want to go back, and only switch versions while unmounted. Your sign-in, cache and pins are kept. Going back to v0.3.0 or earlier after a newer version has started once is not supported, because the first start moves the installation.
 
+**Keep the app up to date.** Proton plans to move Proton Drive to a new encryption model around the end of 2026 or early 2027; the date may shift. Once it does, versions of Positron Drive that predate the change stop working until updated. A version that supports the new model will be released as soon as rclone and Proton's command-line tool support it, and its release notes will say so.
+
 ## 10. Troubleshooting
 
 | Problem | What to check |
