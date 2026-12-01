@@ -100,6 +100,7 @@ The window and tray menu change immediately. Dolphin uses the new language the n
 `~/ProtonDrive` behaves like a normal folder, but content is fetched on demand:
 
 - **Listing** folders asks Proton Drive for the directory entries. It needs a connection the first time.
+- **Changes made elsewhere** (on the web or another device) show up within about a minute, in folders you have opened since the drive was mounted.
 - **Reading** a file downloads the parts that are read into the VFS cache. Thumbnail and preview generators in file managers read files too, so browsing a folder of photos can download them.
 - **Writing** (copy in, edit, save) goes to the local cache first and is uploaded in the background. Closing the file does not mean the upload has finished; see [Uploads](#uploads).
 - **Before unmounting, shutting down or switching versions**, give uploads time to finish and check important files on the web or another device.

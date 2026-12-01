@@ -22,7 +22,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 14 | Clean up pins of files deleted on another device | Planned |
 | 15 | Keep folder listings on disk for offline use | Planned |
 | 16 | Mount without a connection | Planned |
-| 17 | Event-based sync | Implemented and checked with a real account; `--dir-cache-time` and the pin refresher still to follow |
+| 17 | Event-based sync | Implemented and checked with a real account; listings kept 40 min. The pin refresher reacting to events still to follow (after 14 and 15) |
 
 ## Done
 
@@ -184,8 +184,9 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 **Still to do:**
 
 1. **Check with a real account.** **Done** on 2026-12-01 with the maintainer's account, the installed app closed (two rclone processes on one session would refresh its tokens separately): the patched rclone from `b363ad6` mounted on a temporary folder with its own cache and `-vv`, while the maintainer changed a test folder on the web. A new folder with files, a file renamed, a new subfolder, a file moved into it, a file replaced by a new version (the mount then read the new content), a folder renamed, a file deleted and the folder deleted each showed up at the next one-minute poll (*invalidating directory cache* for the right folders), with no event errors in the log, and the saved session stayed intact.
-2. Raise `--dir-cache-time` in `control serve` (for example to 1 h), and let the pin refresher refresh kept files when an event names their folder, after items 14 and 15, which change the same refresher.
-3. Offer the three patches upstream (`go-proton-api`, `Proton-API-Bridge`, rclone), asking the maintainer before posting.
+2. Raise `--dir-cache-time` in `control serve`. **Done**: 40 min (the maintainer's choice on 2026-12-01, between 30 min and 1 h). If events stop working, a change made elsewhere shows up within 40 min instead of 5 min; free space is also refreshed at most every 40 min.
+3. Let the pin refresher refresh kept files when an event names their folder, after items 14 and 15, which change the same refresher.
+4. Offer the three patches upstream (`go-proton-api`, `Proton-API-Bridge`, rclone), asking the maintainer before posting.
 
 ## Known limitations
 
@@ -196,4 +197,4 @@ Found while working on the items above. Each is now planned as an item (12–17)
 - **Pins of files deleted on another device stay in the pin list** until the file is deleted through the mount. See [item 14](#14-clean-up-pins-of-files-deleted-on-another-device).
 - **Offline, only folders opened since the mount started are listed.** Listings are kept in memory, not on disk. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
 - **The drive cannot be mounted offline.** The backend signs in when the mount starts. See [item 16](#16-mount-without-a-connection).
-- **Folder listings still expire after 5 min** although Drive events now refresh changed folders; `--dir-cache-time` is raised in a later step. See [item 17](#17-event-based-sync).
+- **The pin refresher does not react to Drive events yet**: kept files that change elsewhere are fetched at its next 30 min round. See [item 17](#17-event-based-sync).

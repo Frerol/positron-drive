@@ -39,6 +39,7 @@ dolphin_env="${language_file%/positron-drive/language}/environment.d/positron-dr
 # rclone removes unused files that are not kept from the cache while the disk
 # has less free space than this.
 min_free_space=5G
+dir_cache_time=40m
 
 # Prints the interface language: the saved choice, else the system locale.
 ui_language() {
@@ -357,8 +358,12 @@ case "${1:-}" in
         limits=(--vfs-cache-min-free-space "$min_free_space")
         limit=$(cache_limit)
         if [[ "$limit" != off ]]; then limits+=(--vfs-cache-max-size "${limit}G"); fi
+        # Drive events refresh the folders that change, read every minute
+        # (--poll-interval), so listings may stay valid much longer than
+        # rclone's 5 min default and Proton is asked less often.
         exec "$bin/rclone-protondrive" mount "$remote:" "$mount" \
-            --vfs-cache-mode full "${limits[@]}" --rc --rc-no-auth --rc-addr "unix://$socket"
+            --vfs-cache-mode full "${limits[@]}" --dir-cache-time "$dir_cache_time" \
+            --rc --rc-no-auth --rc-addr "unix://$socket"
         ;;
     mount)
         "$bin/rclone-protondrive" listremotes | grep -Fxq "$remote:" ||

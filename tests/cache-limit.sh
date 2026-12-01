@@ -48,6 +48,7 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 test "$("$control" cache)" = 'off - -' || fail 'The default cache state is wrong.'
 "$control" serve
 grep -Fq -- '--vfs-cache-min-free-space 5G' "$TEST_LOG" || fail 'serve did not keep 5 GiB free.'
+grep -Fq -- '--dir-cache-time 40m' "$TEST_LOG" || fail 'serve did not keep listings for 40 min.'
 if grep -Fq -- '--vfs-cache-max-size' "$TEST_LOG"; then fail 'serve set a size limit by default.'; fi
 
 # A limit is saved and passed to the next mount.
