@@ -129,6 +129,15 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Effort:** medium. It changes the lifetime model described in [Architecture](architecture.md) ("the mount outlives the UI").
 
+## Open bugs
+
+Found while testing the v0.4.0 work and not fixed yet. Each is small; none loses data.
+
+- **Quit does nothing while an action runs.** `Settings::requestQuit()` returns at once while mounting, unmounting or another action is in progress, so choosing **Quit** then has no effect and the user must choose it again. It should wait for the action and then quit (or ask). `app/tray.cpp`.
+- **The window shows a generic error when mounting without the app's scope.** `control mount` refuses with *Open Positron Drive to mount the drive…* when `positron-drive-app.scope` is not active, but the window maps exit 1 to *The action failed. Check setup, FUSE and network access…*. It rarely happens, as the window only runs inside the scope (for example when the tray is started by hand during development). A distinct exit code would let the window show the real reason.
+- **`tests/uploads.sh` fails in a deep folder.** It binds a Unix socket under the test's temporary directory; with a long `TMPDIR` (for example a worktree path) the path passes the 108-byte limit (*AF_UNIX path too long*). Create the socket in a short directory instead.
+- **The fallback menu watches the AppImage runtime by PID.** In KDialog/Zenity mode, `AppRun` checks the runtime with `kill -0` every 2 s; if the PID were reused by another process, the menu would not notice that the runtime ended. The tray uses a pidfd and is not affected.
+
 ## Known limitations
 
 Found while working on the items above. Not planned yet.
