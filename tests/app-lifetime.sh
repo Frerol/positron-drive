@@ -64,8 +64,19 @@ grep -Fxq "Exec=\"$root/apps/a \\\\\$b\\\\\"c/Positron.AppImage\" --autostart" "
     fail "Exec is not quoted as the desktop entry rules ask: $(grep Exec "$autostart")"
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$autostart"; fi
 test "$("$control" status)" = 'unmounted enabled 0 none' || fail 'status does not report opening at login.'
+# An updater moving the AppImage: the next start points the entry at the new path.
+mkdir -p "$root/apps/new place"
+moved="$root/apps/new place/Positron.AppImage"
+: > "$moved"
+APPIMAGE="$moved" "$control" autostart-sync
+grep -Fxq "Exec=\"$moved\" --autostart" "$autostart" || fail "The entry still points at the old file: $(grep Exec "$autostart")"
+before=$(stat -c %Y.%i "$autostart")
+APPIMAGE="$moved" "$control" autostart-sync
+test "$before" = "$(stat -c %Y.%i "$autostart")" || fail 'Rewrote an entry that was already right.'
 "$control" auto-off
 [[ ! -e "$autostart" ]] || fail 'auto-off kept the autostart entry.'
+APPIMAGE="$moved" "$control" autostart-sync
+[[ ! -e "$autostart" ]] || fail 'autostart-sync turned opening at login on.'
 test "$("$control" status)" = 'unmounted disabled 0 none' || fail 'status still reports opening at login.'
 
 # A mount unit enabled by an earlier build (graphical-session.target wants it)

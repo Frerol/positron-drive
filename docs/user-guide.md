@@ -54,7 +54,7 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 | Control | What it does |
 | --- | --- |
 | **Mount Proton Drive** (switch) | On: starts the user service and waits up to 20 seconds for `~/ProtonDrive` to be ready. Off: unmounts. If files are still waiting to be uploaded, you are asked first (see [Uploads](#uploads)). |
-| **Open at login** (switch) | On: Positron Drive opens in the tray (without the window) when your desktop session starts and mounts the drive. Off: it no longer opens at login. It does **not** mount or unmount right now; the two switches are independent. Off by default. It remembers where the AppImage is: if you move or rename the file, turn the switch off and on again. |
+| **Open at login** (switch) | On: Positron Drive opens in the tray (without the window) when your desktop session starts and mounts the drive. Off: it no longer opens at login. It does **not** mount or unmount right now; the two switches are independent. Off by default. It follows the AppImage when it moves: if you move or rename the file, or Gear Lever updates it, open the app once from the new file. |
 | **Sign in and configure** | Runs the sign-in flow. Only available while unmounted. |
 | **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
 | **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |

@@ -161,6 +161,18 @@ write_autostart() {
     mv -fT -- "$autostart_file.new" "$autostart_file"
 }
 
+# Points the autostart entry, when the app opens at login, at the AppImage that
+# is running now: an updater such as Gear Lever may move or rename the file.
+sync_autostart() {
+    local path=${APPIMAGE:-}
+    [[ -f "$autostart_file" && "$path" == /* && -f "$path" ]] || return 0
+    local current
+    current=$(sed -n 's/^Exec=//p' "$autostart_file")
+    local expected
+    expected="\"$(sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' <<< "$path")\" --autostart"
+    [[ "$current" == "$expected" ]] || write_autostart
+}
+
 # Turns a mount unit enabled by an earlier build (it had an [Install] section)
 # into the autostart entry, so the drive still mounts at login.
 convert_enabled_unit() {
@@ -506,6 +518,9 @@ case "${1:-}" in
     dolphin-sync)
         sync_dolphin
         ;;
+    autostart-sync)
+        sync_autostart
+        ;;
     language)
         ui_language
         ;;
@@ -595,7 +610,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|pin|unpin [--notify] FILE|cache|set-cache-limit off|GIB|dolphin|set-dolphin on|off|dolphin-sync|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
+        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|pin|unpin [--notify] FILE|cache|set-cache-limit off|GIB|dolphin|set-dolphin on|off|dolphin-sync|autostart-sync|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
         exit 2
         ;;
 esac

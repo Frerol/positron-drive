@@ -89,6 +89,7 @@ Design principles:
 | `pin\|unpin [--notify] FILE` | `FILE` must be a regular file under `~/ProtonDrive/`. `pin` downloads it whole and pins it (`vfs/pin-file`, one-hour timeout); `unpin` returns it to normal cleanup. With `--notify` it also shows each message as a desktop notification (the Dolphin action uses it) | 0 with the result message; **4** when kept files would exceed the cache limit; 1 for other errors; 2 usage |
 | `dolphin` | The Dolphin integration state | `absent` (no `dolphin` command), `on` (the default) or `off`. Always 0 |
 | `set-dolphin on\|off` | Saves the choice atomically, then runs `dolphin-sync` | As `dolphin-sync`; **2** for another value |
+| `autostart-sync` | When the app opens at login and `$APPIMAGE` is set, rewrites the autostart entry if it points at another file (an updater such as Gear Lever may move or rename the AppImage). `AppRun` runs it at every start | Always 0 |
 | `dolphin-sync` | With Dolphin present: removes the old `install-dolphin.sh` setup when it is ours; when on, copies the plugins and badges from `$APPDIR/usr/lib/positron-drive/dolphin` (`.new` + `mv -fT`) and writes `~/.config/environment.d/positron-drive.conf`, printing *Log out and back in once…* the first time; when off, removes both. `AppRun` runs it at every start | 0; 1 with a message when on and `$APPDIR` has no plugins |
 | `cache` | Reads the cache limit and, while mounted, the cache use from `vfs/stats` | Prints `LIMIT USED PINNED`: `LIMIT` is `off` or the limit in GiB; `USED` and `PINNED` are the bytes in the cache and those of kept files, or `-` while unmounted or when rclone does not answer. Always 0 |
 | `set-cache-limit off\|GIB` | Saves the limit atomically (`off` deletes the file). While mounted, refuses a limit smaller than the kept files, which cleanup could never meet. The limit applies at the next mount | 0 (while mounted, with *The new limit applies the next time the drive is mounted.*); **4** when kept files exceed it; **2** for an invalid value |
@@ -145,7 +146,7 @@ The tray shows the problem in its menu and tooltip and adds a dot to its icon (a
 
 ### Open at login
 
-`auto-on` writes `~/.config/autostart/positron-drive.desktop`, which starts the AppImage with `--autostart` at login: the app opens in the tray without showing the window and mounts the drive. The unit has no `[Install]` section and cannot be enabled. `migrate` turns a unit enabled by an earlier build into the autostart entry, so users who mounted at login keep doing so. The entry holds the AppImage's path: after moving or renaming the file, turn the switch off and on again.
+`auto-on` writes `~/.config/autostart/positron-drive.desktop`, which starts the AppImage with `--autostart` at login: the app opens in the tray without showing the window and mounts the drive. The unit has no `[Install]` section and cannot be enabled. `migrate` turns a unit enabled by an earlier build into the autostart entry, so users who mounted at login keep doing so. The entry holds the AppImage's path; every start of the app (`autostart-sync`) points it at the AppImage that is running, so moving the file or an update by Gear Lever is followed once the app is opened from its new place.
 
 ### Free cached space
 

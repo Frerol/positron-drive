@@ -88,8 +88,10 @@ if ! systemctl --user daemon-reload; then
 fi
 # Restores the old unit's enabled and running state on the new unit.
 "$control" migrate || :
-# Installs or updates the Dolphin integration to match this AppImage.
+# Installs or updates the Dolphin integration to match this AppImage, and
+# points "Open at login" at this AppImage if it moved.
 "$control" dolphin-sync >/dev/null 2>&1 || :
+"$control" autostart-sync >/dev/null 2>&1 || :
 status=0
 "$appdir/usr/bin/positron-drive-tray" "$appdir" ${autostart:+"$autostart"} || status=$?
 # The fallback menu only replaces a tray that could not start: 127 when the
