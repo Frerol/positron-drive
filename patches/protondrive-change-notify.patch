@@ -1,0 +1,259 @@
+diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
+index c4d6e07..959a6f5 100644
+--- a/backend/protondrive/protondrive.go
++++ b/backend/protondrive/protondrive.go
+@@ -9,6 +9,7 @@ import (
+ 	"path"
+ 	"regexp"
+ 	"strings"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/coreos/go-semver/semver"
+@@ -231,6 +232,13 @@ type Fs struct {
+ 	pacer       *fs.Pacer                   // pacer for API calls
+ 	dirCache    *dircache.DirCache          // Map of directory path to directory id
+ 	protonDrive *protonDriveAPI.ProtonDrive // the Proton API bridging library
++	fileParents *linkParents                // folder of each listed file, for ChangeNotify
++}
++
++// linkParents maps the link ID of a file to the link ID of its folder.
++type linkParents struct {
++	mu      sync.Mutex
++	parents map[string]string
+ }
+ 
+ // Object describes an object
+@@ -592,6 +600,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
+ 		opt:   *opt,
+ 		ci:    ci,
+ 		pacer: fs.NewPacer(ctx, pacer.NewDefault(pacer.MinSleep(minSleep), pacer.MaxSleep(maxSleep), pacer.DecayConstant(decayConstant))),
++
++		fileParents: &linkParents{parents: make(map[string]string)},
+ 	}
+ 
+ 	f.features = (&fs.Features{
+@@ -796,6 +806,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+ 			if err != nil {
+ 				return nil, err
+ 			}
++			f.fileParents.mu.Lock()
++			f.fileParents.parents[foldersAndFiles[i].Link.LinkID] = folderLinkID
++			f.fileParents.mu.Unlock()
+ 			entries = append(entries, obj)
+ 		}
+ 	}
+@@ -1286,12 +1299,117 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+ }
+ 
+ // Check the interfaces are satisfied
++// ChangeNotify calls notifyFunc with the folders whose contents changed on
++// Proton Drive, read from the events of the volume every pollInterval.
++func (f *Fs) ChangeNotify(ctx context.Context, notifyFunc func(string, fs.EntryType), pollIntervalChan <-chan time.Duration) {
++	go func() {
++		// Reading the latest event ID first means changes made from now on
++		// are reported, even before the first tick.
++		eventID, err := f.protonDrive.GetLatestVolumeEventID(ctx)
++		if err != nil {
++			fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
++		}
++
++		var ticker *time.Ticker
++		var tickerC <-chan time.Time
++		for {
++			select {
++			case pollInterval, ok := <-pollIntervalChan:
++				if !ok {
++					if ticker != nil {
++						ticker.Stop()
++					}
++					return
++				}
++				if ticker != nil {
++					ticker.Stop()
++					ticker, tickerC = nil, nil
++				}
++				if pollInterval != 0 {
++					ticker = time.NewTicker(pollInterval)
++					tickerC = ticker.C
++				}
++			case <-tickerC:
++				if eventID == "" {
++					eventID, err = f.protonDrive.GetLatestVolumeEventID(ctx)
++					if err != nil {
++						fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
++					}
++					continue
++				}
++				// Errors, for example while offline, keep eventID, so the
++				// changes are read once Proton Drive can be reached again.
++				event, err := f.protonDrive.GetVolumeEvents(ctx, eventID)
++				if err != nil {
++					fs.Infof(f, "Failed to read Proton Drive events: %v", err)
++					continue
++				}
++				eventID = event.EventID
++				for _, dir := range f.changedDirs(event) {
++					notifyFunc(dir, fs.EntryDirectory)
++				}
++			}
++		}
++	}()
++}
++
++// changedDirs returns the paths of the known folders whose contents event
++// changes, and forgets the folder IDs and file parents it makes stale. Links
++// outside the folders listed so far are ignored: their folders are listed
++// afresh when first used.
++func (f *Fs) changedDirs(event proton.DriveEvent) []string {
++	if event.Refresh {
++		f.dirCache.Flush()
++		f.fileParents.mu.Lock()
++		f.fileParents.parents = make(map[string]string)
++		f.fileParents.mu.Unlock()
++		return []string{""}
++	}
++	seen := make(map[string]bool)
++	var dirs []string
++	add := func(linkID string) {
++		if dir, ok := f.dirCache.GetInv(linkID); ok && !seen[dir] {
++			seen[dir] = true
++			dirs = append(dirs, dir)
++		}
++	}
++	for _, linkEvent := range event.Events {
++		link := linkEvent.Link
++		add(link.ParentLinkID)
++		if dir, ok := f.dirCache.GetInv(link.LinkID); ok {
++			// A known folder changed. Notifying its old path also
++			// refreshes the folder that held it. A deleted, renamed or
++			// moved folder's path and those below it no longer hold
++			// those IDs; the root keeps its ID.
++			add(link.LinkID)
++			if dir != "" && (linkEvent.EventType == proton.LinkEventDelete || linkEvent.EventType == proton.LinkEventUpdateMetadata) {
++				f.dirCache.FlushDir(dir)
++			}
++			continue
++		}
++		f.fileParents.mu.Lock()
++		oldParent, known := f.fileParents.parents[link.LinkID]
++		if linkEvent.EventType == proton.LinkEventDelete {
++			delete(f.fileParents.parents, link.LinkID)
++		} else if known && link.ParentLinkID != "" {
++			f.fileParents.parents[link.LinkID] = link.ParentLinkID
++		}
++		f.fileParents.mu.Unlock()
++		if known {
++			// A file moved to another folder also leaves its old one.
++			add(oldParent)
++		}
++	}
++	return dirs
++}
++
+ var (
+ 	_ fs.Fs              = (*Fs)(nil)
+ 	_ fs.Mover           = (*Fs)(nil)
+ 	_ fs.DirMover        = (*Fs)(nil)
+ 	_ fs.DirCacheFlusher = (*Fs)(nil)
+ 	_ fs.Abouter         = (*Fs)(nil)
++	_ fs.ChangeNotifier  = (*Fs)(nil)
+ 	_ fs.Object          = (*Object)(nil)
+ 	_ fs.MimeTyper       = (*Object)(nil)
+ 	_ fs.IDer            = (*Object)(nil)
+diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
+index 8ec8ca2..c2125c7 100644
+--- a/backend/protondrive/protondrive_internal_test.go
++++ b/backend/protondrive/protondrive_internal_test.go
+@@ -10,6 +10,7 @@ import (
+ 
+ 	"github.com/rclone/go-proton-api"
+ 	"github.com/rclone/rclone/fs/config/configmap"
++	"github.com/rclone/rclone/lib/dircache"
+ 	"github.com/stretchr/testify/assert"
+ )
+ 
+@@ -128,3 +129,83 @@ func TestDropCachedCredentials(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func TestChangedDirs(t *testing.T) {
++	newFs := func() *Fs {
++		f := &Fs{fileParents: &linkParents{parents: map[string]string{"file": "A"}}}
++		f.dirCache = dircache.New("", "root", f)
++		f.dirCache.Put("", "root")
++		f.dirCache.Put("a", "A")
++		f.dirCache.Put("b", "B")
++		f.dirCache.Put("a/c", "C")
++		f.dirCache.Put("a/c/d", "D")
++		return f
++	}
++	changes := func(events ...proton.LinkEvent) proton.DriveEvent {
++		return proton.DriveEvent{EventID: "next", Events: events}
++	}
++	event := func(eventType proton.LinkEventType, linkID, parentLinkID string) proton.LinkEvent {
++		return proton.LinkEvent{EventType: eventType, Link: proton.Link{LinkID: linkID, ParentLinkID: parentLinkID}}
++	}
++	known := func(f *Fs, dir string) bool {
++		_, ok := f.dirCache.Get(dir)
++		return ok
++	}
++
++	t.Run("new file in a known folder", func(t *testing.T) {
++		f := newFs()
++		assert.Equal(t, []string{"a"}, f.changedDirs(changes(event(proton.LinkEventCreate, "new", "A"))))
++	})
++	t.Run("change in a folder not listed yet", func(t *testing.T) {
++		f := newFs()
++		assert.Empty(t, f.changedDirs(changes(event(proton.LinkEventCreate, "new", "unknown"))))
++	})
++	t.Run("several changes in one folder", func(t *testing.T) {
++		f := newFs()
++		assert.Equal(t, []string{"a"}, f.changedDirs(changes(
++			event(proton.LinkEventCreate, "x", "A"),
++			event(proton.LinkEventUpdate, "y", "A"),
++		)))
++	})
++	t.Run("file moved to another folder", func(t *testing.T) {
++		f := newFs()
++		assert.Equal(t, []string{"b", "a"}, f.changedDirs(changes(event(proton.LinkEventUpdateMetadata, "file", "B"))))
++		assert.Equal(t, "B", f.fileParents.parents["file"])
++	})
++	t.Run("file deleted", func(t *testing.T) {
++		f := newFs()
++		assert.Equal(t, []string{"a"}, f.changedDirs(changes(event(proton.LinkEventDelete, "file", ""))))
++		assert.NotContains(t, f.fileParents.parents, "file")
++	})
++	t.Run("folder renamed", func(t *testing.T) {
++		f := newFs()
++		assert.Equal(t, []string{"a", "a/c"}, f.changedDirs(changes(event(proton.LinkEventUpdateMetadata, "C", "A"))))
++		assert.False(t, known(f, "a/c"), "old path forgotten")
++		assert.False(t, known(f, "a/c/d"), "paths below forgotten")
++		assert.True(t, known(f, "a"))
++	})
++	t.Run("folder deleted", func(t *testing.T) {
++		f := newFs()
++		assert.Equal(t, []string{"a/c"}, f.changedDirs(changes(event(proton.LinkEventDelete, "C", ""))))
++		assert.False(t, known(f, "a/c"))
++	})
++	t.Run("folder changed in place", func(t *testing.T) {
++		f := newFs()
++		assert.Equal(t, []string{"a", "a/c"}, f.changedDirs(changes(event(proton.LinkEventUpdate, "C", "A"))))
++		assert.True(t, known(f, "a/c/d"), "IDs kept")
++	})
++	t.Run("root changed", func(t *testing.T) {
++		f := newFs()
++		assert.Equal(t, []string{""}, f.changedDirs(changes(event(proton.LinkEventUpdateMetadata, "root", ""))))
++		assert.True(t, known(f, ""), "root ID kept")
++		assert.True(t, known(f, "a/c"))
++	})
++	t.Run("events lost", func(t *testing.T) {
++		f := newFs()
++		ev := changes(event(proton.LinkEventCreate, "x", "A"))
++		ev.Refresh = true
++		assert.Equal(t, []string{""}, f.changedDirs(ev))
++		assert.False(t, known(f, "a"))
++		assert.Empty(t, f.fileParents.parents)
++	})
++}

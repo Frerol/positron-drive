@@ -98,11 +98,12 @@ jobs:
           go-version-file: ${{ runner.temp }}/rclone/go.mod
           cache: false
       - name: Check and apply the patches
-        run: bash .github/workflows/apply-rclone-patches.sh "$RUNNER_TEMP/rclone"
+        run: bash scripts/apply-rclone-patches.sh "$RUNNER_TEMP/rclone"
       - name: Test and build rclone
         run: |
           cd "$RUNNER_TEMP/rclone"
           go test ./vfs/... ./backend/protondrive/
+          (cd third_party/go-proton-api && go test -run TestDriveEventPaging .)
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/rclone-protondrive" .
       - name: Run the FUSE tests
         run: |

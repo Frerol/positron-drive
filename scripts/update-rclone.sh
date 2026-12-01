@@ -37,16 +37,9 @@ command -v "$go_cmd" >/dev/null
 work=$(mktemp -d)
 git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" \
     https://github.com/rclone/rclone.git "$work/rclone"
+GO="$go_cmd" "$repo/scripts/apply-rclone-patches.sh" "$work/rclone"
 (
     cd "$work/rclone"
-    git apply --check "$repo/patches/vfs-evict-file.patch"
-    git apply "$repo/patches/vfs-evict-file.patch"
-    git apply --check "$repo/patches/vfs-pin-file.patch"
-    git apply "$repo/patches/vfs-pin-file.patch"
-    git apply --check "$repo/patches/vfs-offline.patch"
-    git apply "$repo/patches/vfs-offline.patch"
-    git apply --check "$repo/patches/protondrive-keep-session.patch"
-    git apply "$repo/patches/protondrive-keep-session.patch"
     "$go_cmd" test ./backend/protondrive/
     "$go_cmd" build -trimpath -o "$work/rclone-protondrive" .
 )

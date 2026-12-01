@@ -36,14 +36,7 @@ download() {
 git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$rclone_version" \
     https://github.com/rclone/rclone.git "$work/rclone"
 test "$(git -C "$work/rclone" rev-parse HEAD)" = "$rclone_commit"
-git -C "$work/rclone" apply --check "$project/patches/vfs-evict-file.patch"
-git -C "$work/rclone" apply "$project/patches/vfs-evict-file.patch"
-git -C "$work/rclone" apply --check "$project/patches/vfs-pin-file.patch"
-git -C "$work/rclone" apply "$project/patches/vfs-pin-file.patch"
-git -C "$work/rclone" apply --check "$project/patches/vfs-offline.patch"
-git -C "$work/rclone" apply "$project/patches/vfs-offline.patch"
-git -C "$work/rclone" apply --check "$project/patches/protondrive-keep-session.patch"
-git -C "$work/rclone" apply "$project/patches/protondrive-keep-session.patch"
+GO="$go_cmd" "$project/scripts/apply-rclone-patches.sh" "$work/rclone"
 (
     cd "$work/rclone"
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 "$go_cmd" build -trimpath \
@@ -96,7 +89,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GO="$go_cmd" "$project/scripts/go-licenses
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GO="$go_cmd" "$project/scripts/go-licenses.sh" \
     "$work/wrapper" ./cmd/protondrive "$app/usr/share/licenses/protondrive-modules"
 install -m 0644 "$project/app/tray.cpp" "$project/app/dolphin/"{overlay.cpp,offline-actions.cpp,offline-actions.json} \
-    "$project/patches/"{vfs-evict-file,vfs-pin-file,vfs-offline,protondrive-keep-session}.patch \
+    "$project/patches/"*.patch \
     "$app/usr/share/source/"
 git -C "$work/wrapper" archive --format=tar.gz --prefix=protondrive-source/ HEAD \
     > "$app/usr/share/source/protondrive-source.tar.gz"

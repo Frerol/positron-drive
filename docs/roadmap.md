@@ -22,7 +22,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 14 | Clean up pins of files deleted on another device | Planned |
 | 15 | Keep folder listings on disk for offline use | Planned |
 | 16 | Mount without a connection | Planned |
-| 17 | Event-based sync | Planned |
+| 17 | Event-based sync | Implemented; waits for a check with a real account |
 
 ## Done
 
@@ -44,7 +44,7 @@ The tray used to know only "mounted" and "unmounted". It now tells apart *no con
 
 ### 6. Continuous integration
 
-Pushes and pull requests run the syntax, desktop entry, controller, Qt, interface language, patched rclone and FUSE checks. A weekly and manually triggered workflow checks whether the four patches apply to the latest rclone release. The push checks first passed on GitHub on 2026-11-30. See [Testing](testing.md#continuous-integration).
+Pushes and pull requests run the syntax, desktop entry, controller, Qt, interface language, patched rclone and FUSE checks. A weekly and manually triggered workflow checks whether the patches apply to the latest rclone release. The push checks first passed on GitHub on 2026-11-30. See [Testing](testing.md#continuous-integration).
 
 ## Planned
 
@@ -143,7 +143,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 - **Watch.** **Done**: [`proton-upstream.yml`](../.github/workflows/proton-upstream.yml) runs every Monday and fails (and so notifies the maintainer) when the *Current Status* section of the SDK README differs from `.github/proton/sdk-current-status.md` or a CLI newer than the pinned one is tagged (`cli/vX.Y.Z`). See [Testing](testing.md#continuous-integration). Record the date and migration notes here when Proton publishes them.
   - **2026-12-01:** the section (SDK commit `792634361d`, 2026-11-30) still says *end of 2026/early 2027*, an estimate that may shift, with no migration steps yet. The latest CLI is 0.9.0, the pinned one. rclone v1.76.0 (2026-11-06) is the latest rclone release, and its Proton Drive backend has had only maintenance commits since August 2026.
-- **Upgrade as soon as upstream does.** When rclone releases a backend for the new model, update `rclone_version`/`rclone_commit`, port the four patches (`docs/rclone-patches.md` § porting; `protondrive-keep-session.patch` touches the backend and will need the most care), and update the CLI and its checksum. Check that the wrapper's `configure --from-proton-cli-session` still reads the CLI's session; if not, update `wrapper_commit` or the controller's sign-in.
+- **Upgrade as soon as upstream does.** When rclone releases a backend for the new model, update `rclone_version`/`rclone_commit`, port the patches (`docs/rclone-patches.md` § porting; the two backend patches and the module patches will need the most care), and update the CLI and its checksum. Check that the wrapper's `configure --from-proton-cli-session` still reads the CLI's session; if not, update `wrapper_commit` or the controller's sign-in.
 - **Prepare users.** **Started**: the README and the user guide (§9) ask users to keep the app up to date because versions that predate the change stop working. When the upgrade exists, name the first version that works with the new model and Proton's date there, and release it early, so Gear Lever offers it in time.
 - **If rclone lags:** consider contributing the backend change upstream; there is no safe way to keep the old model working after Proton's switch.
 
@@ -177,7 +177,15 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Why:** Proton's guidelines ask clients to follow Drive events rather than poll. rclone's backend has no change notifications: the mount re-lists a folder when it is opened and its listing is older than 5 min, and the pin refresher checks the folders of kept files every 30 min. It never walks the tree, so the load is low, but it is polling.
 
-**Plan:** implement `ChangeNotify` in the Proton Drive backend using the Drive events API that `go-proton-api` exposes, and contribute it to rclone. Then the VFS invalidates only changed folders: raise `--dir-cache-time` a lot, and let the pin refresher react to events instead of its timer. Offer it upstream first; carry it as a fifth patch only if needed. **Effort:** large.
+**Plan:** implement `ChangeNotify` in the Proton Drive backend using the Drive events API that `go-proton-api` exposes, and contribute it to rclone. Then the VFS invalidates only changed folders: raise `--dir-cache-time` a lot, and let the pin refresher react to events instead of its timer. **Effort:** large.
+
+**Done so far** (2026-12-01): `protondrive-change-notify.patch` and two module patches, as the maintainer chose on 2026-12-01 ([rclone patches § Change notifications](rclone-patches.md#change-notifications-protondrive-change-notifypatch-and-the-module-patches)). `Proton-API-Bridge` gives the backend no access to events, and a second client on the same session would refresh its tokens separately and could get the session rejected, so the Bridge is patched. `go-proton-api`'s drive event paging repeated the same page, so it is patched too. The mount now reads Drive events every minute and refreshes only the folders they name. Tested with `TestChangedDirs`, `TestDriveEventPaging`, `go test ./vfs/...` and the FUSE tests; none of them reaches Proton.
+
+**Still to do:**
+
+1. **Check with a real account** (the maintainer; it needs the session, so the installed app must be closed meanwhile, as two rclone processes on one session would refresh its tokens separately). Run the patched rclone from a development build with `-vv` on a temporary mount point, change files and folders from the web or another device (create, edit, rename, move between folders, delete, delete a folder), and check that the log shows *invalidating directory cache* for the right folders within about a minute and the changes appear without waiting 5 min. Confirm which event types renames and moves use.
+2. Then raise `--dir-cache-time` in `control serve` (for example to 1 h), and let the pin refresher refresh kept files when an event names their folder, after items 14 and 15, which change the same refresher.
+3. Offer the three patches upstream (`go-proton-api`, `Proton-API-Bridge`, rclone), asking the maintainer before posting.
 
 ## Known limitations
 
@@ -188,4 +196,4 @@ Found while working on the items above. Each is now planned as an item (12–17)
 - **Pins of files deleted on another device stay in the pin list** until the file is deleted through the mount. See [item 14](#14-clean-up-pins-of-files-deleted-on-another-device).
 - **Offline, only folders opened since the mount started are listed.** Listings are kept in memory, not on disk. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
 - **The drive cannot be mounted offline.** The backend signs in when the mount starts. See [item 16](#16-mount-without-a-connection).
-- **No event-based sync.** The mount polls lightly instead of following Drive events. See [item 17](#17-event-based-sync).
+- **Event-based sync is not yet checked against Proton**, and `--dir-cache-time` stays at 5 min until it is. See [item 17](#17-event-based-sync).

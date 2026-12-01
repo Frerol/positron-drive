@@ -1,13 +1,21 @@
 # rclone patches
 
-The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with three patches, applied in this order:
+The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with five rclone patches, applied in this order, and patches for two Go modules its Proton Drive backend uses. [`scripts/apply-rclone-patches.sh`](../scripts/apply-rclone-patches.sh) applies them all; the build, `update-rclone.sh` and CI use it.
 
 | Patch | Adds |
 | --- | --- |
 | [`patches/vfs-evict-file.patch`](../patches/vfs-evict-file.patch) | rc call `vfs/evict-file` and `Cache.Evict` |
 | [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, and pin checks in cleanup and eviction. Depends on the first patch |
 | [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: last known listings, fingerprint tolerance and the pin refresher. Depends on the second patch |
-| [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error. Touches only `backend/protondrive`; applied last |
+| [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error. Touches only `backend/protondrive` |
+| [`patches/protondrive-change-notify.patch`](../patches/protondrive-change-notify.patch) | `ChangeNotify` for the Proton Drive backend: the mount follows Drive events. Touches only `backend/protondrive`; needs the two module patches below |
+
+| Module patch | For | Adds |
+| --- | --- | --- |
+| [`patches/go-proton-api-drive-events.patch`](../patches/go-proton-api-drive-events.patch) | `github.com/rclone/go-proton-api` v1.0.4 | Fixes the paging of `GetVolumeEvent` and `GetShareEvent`, which requested the second page again and again and returned a stale event ID. Test: `TestDriveEventPaging` |
+| [`patches/proton-api-bridge-drive-events.patch`](../patches/proton-api-bridge-drive-events.patch) | `github.com/rclone/Proton-API-Bridge` v1.0.5 | `GetLatestVolumeEventID` and `GetVolumeEvents`, which also drop the links the events name from the Bridge's link cache |
+
+The script takes each module at the version rclone's `go.mod` requires (the Go command checks it against `go.sum`), copies it to `third_party/` in the rclone checkout, patches it there and points a `go.mod` `replace` at it. It stops when rclone requires another version of a module, so a patch is never applied to code it was not written for.
 
 The resulting binary reports its version as `v1.76.0-positron-drive`.
 
@@ -73,9 +81,26 @@ Upstream rclone is built for a connected remote. Three changes make cached and p
 
 What still needs a connection: starting the mount (the Proton Drive backend signs in when it starts), folders never opened since the mount started, files never cached, and uploads (they wait in the cache).
 
+## Change notifications (`protondrive-change-notify.patch` and the module patches)
+
+Upstream, the Proton Drive backend has no `ChangeNotify`, so a mount sees changes made elsewhere only when a folder's listing is older than `--dir-cache-time` and is used again. Proton asks clients to follow Drive events instead.
+
+With the patch, rclone's VFS calls `ChangeNotify` once per mount. It reads the latest event ID of the volume that holds the main share, then every `--poll-interval` (1 min by default) asks for the events after it (`GET /drive/volumes/{id}/events/{eventID}`, all pages) and moves on to the returned ID. `changedDirs` turns the events into folder paths for the VFS, which marks those folders (and the folders holding them) as stale, so their next use lists them again:
+
+- A link whose parent folder is known (in the backend's `DirCache`) refreshes that folder.
+- A known folder that changed refreshes its path and its parent. When it was deleted, renamed or moved, its path and those below it are dropped from the `DirCache`; the root keeps its ID.
+- A listed file that moved also refreshes its old folder, which the backend remembers for each file it listed.
+- Links in folders not listed in this mount are ignored: those folders are listed afresh when used.
+- `Refresh` (Proton lost the event history) clears the `DirCache` and refreshes everything.
+
+An error, for example while offline, keeps the last event ID, so the changes are read once Proton can be reached again; it never drops a listing, a cached file or the session. Events for the mount's own changes refresh folders it already knows about, which costs one listing each. `TestChangedDirs` covers the cases above.
+
+Not checked against Proton yet, because the tests run without an account: that `MainShare.VolumeID` is set and the volume events endpoint answers for it, which event type renames and moves use (the patch assumes `UpdateMetadata`), and whether delete events carry the parent folder. A manual check with a real account is in [roadmap item 17](roadmap.md#17-event-based-sync).
+
 ## Porting to a new rclone release
 
 1. Read the rclone changelog for VFS cache changes: locking in `vfs/vfscache/cache.go` and `item.go`, writeback, handle lifetime, and the fields `Evict` reads (`opens`, `info.Dirty`, `graceTimer`, `closing`, `fd`, `pendingAccesses`, `beingReset`). A renamed or new "in use" state must be added to the busy check.
 2. Check that the patches still apply: `./scripts/update-rclone.sh vX.Y.Z --test-only`. It clones the tag, applies the patches, builds, and runs `tests/mount-cache.sh`, `tests/pin-cache.sh` and `tests/offline-cache.sh` without installing anything. Also run `go test ./vfs/... ./backend/protondrive/` in the patched tree.
 3. If a patch no longer applies, port it on a clean checkout of the tag, keeping the same behaviour, and regenerate it with `git diff` (each patch from the tag plus the patches before it). For `vfs-offline.patch`, re-check `Dir._readDir`, `Dir.cacheCleanup`, `Item._checkObject` and `fs.Fingerprint`.
+   If rclone requires a new version of `go-proton-api` or `Proton-API-Bridge`, the script says so. Check whether upstream fixed the paging or added events access (then drop that patch), otherwise port the module patch on a copy of the new version (`go mod download -json MODULE@VERSION` gives its folder), regenerate it with `git diff`, and update the version in the script's module list.
 4. Update `rclone_version` and `rclone_commit` in `scripts/build-appimage.sh` and the pin in [build.md](build.md), rebuild and run the [release checks](testing.md).

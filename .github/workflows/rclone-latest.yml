@@ -15,11 +15,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check patches in a temporary upstream checkout
+      - name: Clone the latest rclone release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh release view --repo rclone/rclone --json tagName --jq .tagName)
           printf 'Checking rclone %s\n' "$tag"
           git clone --depth 1 --branch "$tag" https://github.com/rclone/rclone.git "$RUNNER_TEMP/rclone"
-          bash .github/workflows/apply-rclone-patches.sh "$RUNNER_TEMP/rclone"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ runner.temp }}/rclone/go.mod
+          cache: false
+      - name: Apply the patches, including those for rclone's Go modules
+        run: bash scripts/apply-rclone-patches.sh "$RUNNER_TEMP/rclone"

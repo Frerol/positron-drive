@@ -166,7 +166,8 @@ rclone removes unused files that are not kept, oldest first, while the disk has 
 Proton asks personal projects not to poll its API or traverse the file tree often. What the app asks Proton for, and when:
 
 - **Sign-in**: `login` runs the official CLI's sign-in, then the wrapper's `configure`. Each mount start signs in once with the saved session.
-- **Folder listings**: only when a program opens a folder whose listing is older than `--dir-cache-time` (5 min). Nothing walks the tree in the background. The Proton Drive backend has no change notifications, so rclone does not poll for changes either.
+- **Folder listings**: only when a program opens a folder whose listing is older than `--dir-cache-time` (5 min), or that a Drive event marked as changed. Nothing walks the tree in the background.
+- **Drive events**: once at mount start, the latest event ID of the drive; then every `--poll-interval` (1 min, rclone's default) one request for the events since (more only when Proton pages them). Only the folders they name are refreshed, the next time they are used (see [rclone patches § Change notifications](rclone-patches.md#change-notifications-protondrive-change-notifypatch-and-the-module-patches)).
 - **File contents**: downloaded when read and not cached; uploaded after a write.
 - **Free space**: when a program asks for it (for example Dolphin's status bar), at most once per `--dir-cache-time`.
 - **Kept files**: every 30 min (`--vfs-pin-refresh-interval`, added by the offline patch), the pin refresher opens each pinned file. That re-lists the folders of pinned files whose listing is older than 5 min, and downloads files that changed.

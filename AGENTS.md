@@ -51,7 +51,8 @@ integration** shows cache badges and pin actions. The project is independent and
 | `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
 | `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, badge SVGs; built into the AppImage, installed by `control dolphin-sync` | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, `tests/dolphin.sh`, `tests/badges.sh`, manual |
-| `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` (backend only), against rclone v1.76.0 | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/` |
+| `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` and `protondrive-change-notify.patch` (backend only), against rclone v1.76.0; `go-proton-api-drive-events.patch` and `proton-api-bridge-drive-events.patch` for the Go modules the backend uses | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/`, `TestDriveEventPaging` in the patched `go-proton-api` |
+| `scripts/apply-rclone-patches.sh` | Applies every patch to an rclone checkout, including the module patches under `third_party/` (used by the build, `update-rclone.sh` and CI) | the CI rclone job and the weekly rclone check |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/build-dolphin-plugins.sh` | Builds the Dolphin plugins into an AppDir (used by the AppImage build; for development with `APPDIR=… control dolphin-sync`) | compile check in `tests/language-rule.sh` |
 | `scripts/update-rclone.sh` | Standalone patched rclone build/test/install/rollback | runs both FUSE tests |
@@ -144,7 +145,8 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - The icon sizes rendered in `scripts/build-appimage.sh` and loaded by `appIcon()` MUST stay the same list.
 
 **rclone patches**
-- Apply order is fixed: `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch`, then `protondrive-keep-session.patch`. Regenerate them with `git diff` from a clean checkout of the pinned tag; never hand-edit hunks.
+- Apply order is fixed: `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch`, then `protondrive-keep-session.patch`, then `protondrive-change-notify.patch`, then the module patches. Apply them only through `scripts/apply-rclone-patches.sh`. Regenerate them with `git diff` from a clean checkout of the pinned tag (module patches from the module version rclone's `go.sum` pins); never hand-edit hunks.
+- Change notifications MUST only mark folders stale, as an expired listing does. Handling an event, or an error reading events, never deletes a cached file, drops a pin or clears the session by itself.
 - `Cache.Evict` MUST refuse every "in use" state (`opens`, dirty, `graceTimer`, `closing`, `fd`, `pendingAccesses`, `beingReset`). Losing un-uploaded data is the worst possible bug here.
   When porting, re-check rclone's `Item` for new in-use states.
 - Take `c.mu` before `item.mu`, as rclone does. Pinned items MUST be skipped by every cleanup path (`removeNotInUse`, `retryFailedResets`, `purgeClean`) and refused by `Evict`. With `--vfs-cache-max-size`, pinning MUST refuse a file that would make the pinned files alone exceed it.
