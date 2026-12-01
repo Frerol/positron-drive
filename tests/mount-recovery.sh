@@ -43,10 +43,9 @@ case "$command" in
         ;;
     rclone-protondrive)
         [[ "$1" == mount && "$2" == positron-drive: && "$3" == "$HOME/ProtonDrive" ]]
-        # Proton's pattern: external-drive-{name}@{semver}-{channel}, where the
-        # name has only lowercase letters and underscores.
-        [[ "${RCLONE_PROTONDRIVE_APP_VERSION:-}" =~ ^external-drive-[a-z_]+@[0-9]+\.[0-9]+\.[0-9]+-stable$ ]]
-        [[ "$RCLONE_PROTONDRIVE_APP_VERSION" == external-drive-positron_drive@* ]]
+        # A backend option set outside rclone.conf (environment or flag) would
+        # make rclone rename the mount "positron-drive{hash}:".
+        [[ -z "${RCLONE_PROTONDRIVE_APP_VERSION:-}" && "$*" != *--protondrive-* ]]
         printf '%s\n' mount >> "$TEST_LOG"
         ;;
 esac
@@ -73,4 +72,19 @@ for state in foreign live; do
     fi
     test ! -s "$TEST_LOG"
 done
+# The app version is written to the remote in rclone.conf, once, in Proton's
+# pattern external-drive-{name}@{semver}-{channel} (name: lowercase letters and
+# underscores), leaving other lines and remotes as they were.
+config="$HOME/.local/share/positron-drive/rclone.conf"
+printf '%s\n' '[positron-drive]' 'type = protondrive' 'app_version = old' 'client_uid = u' 'client_access_token = a' \
+    'client_refresh_token = r' 'client_salted_key_pass = s' '' '[other]' 'type = local' 'app_version = keep' > "$config"
+printf '%s\n' absent > "$MOUNT_STATE"
+"$control" serve
+"$control" serve
+lines=$(awk '/^\[/ { s = $0 } s == "[positron-drive]" && /^app_version/' "$config")
+[[ "$lines" =~ ^app_version\ =\ external-drive-[a-z_]+@[0-9]+\.[0-9]+\.[0-9]+-stable$ &&
+   "$lines" == 'app_version = external-drive-positron_drive@'* ]] ||
+    { printf 'Unexpected app_version lines: %s\n' "$lines" >&2; exit 1; }
+grep -Fxq 'app_version = keep' "$config" && grep -Fxq 'client_refresh_token = r' "$config" ||
+    { printf '%s\n' 'Other settings changed.' >&2; exit 1; }
 printf '%s\n' 'Mount recovery, protection of existing mounts and the app version sent to Proton verified.'

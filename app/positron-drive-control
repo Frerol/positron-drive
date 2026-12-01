@@ -14,8 +14,12 @@ export RCLONE_CACHE_DIR="$root/cache"
 # Names this app to Proton in every API request, as Proton asks third-party
 # clients to do. Without it, rclone identifies itself as plain rclone. Proton
 # accepts only lowercase letters and underscores in the name: a hyphen makes it
-# refuse every request ("Invalid section name", code 2064).
-export RCLONE_PROTONDRIVE_APP_VERSION="external-drive-positron_drive@$version-stable"
+# refuse every request ("Invalid section name", code 2064). serve writes it to
+# the remote in rclone.conf: passing it as RCLONE_PROTONDRIVE_APP_VERSION or a
+# flag would make rclone name the mount "positron-drive{hash}:", with its own
+# cache folders, because a backend option set outside the config file changes
+# the remote's identity.
+app_version="external-drive-positron_drive@$version-stable"
 unit=positron-drive.service
 # The transient scope AppRun runs the app in; the mount unit is bound to it.
 app_scope=positron-drive-app.scope
@@ -246,6 +250,24 @@ tell() {
     fi
 }
 
+# Sets app_version in the remote's section of rclone.conf (replacing any other
+# value) and leaves everything else as it is. Atomic, and a no-op when it is
+# already set.
+write_app_version() {
+    [[ -f "$RCLONE_CONFIG" ]] || return 0
+    if awk -v section="[$remote]" -v line="app_version = $app_version" '
+        /^\[/ { inside = ($0 == section) }
+        inside && $0 == line { found = 1 }
+        END { exit !found }' "$RCLONE_CONFIG"; then
+        return 0
+    fi
+    awk -v section="[$remote]" -v line="app_version = $app_version" '
+        /^\[/ { inside = ($0 == section); print; if (inside) print line; next }
+        inside && /^[[:space:]]*app_version[[:space:]]*=/ { next }
+        { print }' "$RCLONE_CONFIG" > "$RCLONE_CONFIG.new"
+    mv -fT -- "$RCLONE_CONFIG.new" "$RCLONE_CONFIG"
+}
+
 wrapper() {
     "$bin/protondrive" --rclone-bin "$bin/rclone-protondrive" \
         --proton-drive-bin "$bin/proton-drive" --remote "$remote" "$@"
@@ -291,7 +313,8 @@ case "${1:-}" in
             systemctl --user reset-failed "$unit" 2>/dev/null || :
         fi
         "$bin/proton-drive" auth login
-        wrapper --backend rclone configure --from-proton-cli-session
+        # Only for the requests signing in makes; the mount reads it from rclone.conf.
+        RCLONE_PROTONDRIVE_APP_VERSION=$app_version wrapper --backend rclone configure --from-proton-cli-session
         if [[ "$retry" == true ]]; then
             systemctl --user start "$unit"
         fi
@@ -315,6 +338,7 @@ case "${1:-}" in
             exit 1
         fi
         mkdir -p -- "$mount"
+        write_app_version
         limits=(--vfs-cache-min-free-space "$min_free_space")
         limit=$(cache_limit)
         if [[ "$limit" != off ]]; then limits+=(--vfs-cache-max-size "${limit}G"); fi
