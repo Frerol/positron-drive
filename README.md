@@ -8,7 +8,7 @@ A community Linux AppImage for signing in to Proton Drive, mounting it as a fold
 
 **AI disclosure.** This project was developed with generative AI assistance. Codex and Claude Code helped write the interface, packaging scripts, rclone patches, tests, icon and documentation.
 
-**Documentation:** [user guide](docs/user-guide.md) · [architecture](docs/architecture.md) · [rclone patches](docs/rclone-patches.md) · [Dolphin integration](docs/dolphin-integration.md) · [building](docs/build.md) · [testing](docs/testing.md) · [all docs](docs/README.md)
+**Documentation:** [user guide](docs/user-guide.md) · [architecture](docs/architecture.md) · [rclone patches](docs/rclone-patches.md) · [Dolphin integration](docs/dolphin-integration.md) · [building](docs/build.md) · [testing](docs/testing.md) · [all docs](docs/README.md) · [security policy](SECURITY.md)
 
 ## Download and run
 
