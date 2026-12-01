@@ -61,7 +61,7 @@ The tray binary is dynamically linked to the build host's Qt 6. On hosts without
 
 The `version=` assignment at the top of `app/positron-drive-control` is the source of the app version. The build reads it using `bash app/positron-drive-control version` for the desktop metadata and the tray. At runtime, `AppRun` reads it from the bundled controller for `--versions` and the fallback About box.
 
-1. Set `version` at the top of `app/positron-drive-control` to the new release (without the `v`). It is sent to Proton as `external-drive-positron_drive@<version>-stable` (Proton accepts only lowercase letters and underscores in the name).
+1. Set `version` at the top of `app/positron-drive-control` to the new release (without the `v`), and `channel` to `beta` for a release candidate (`vX.Y.Z-rcN`, published as a GitHub pre-release) or `stable` for the final release; set it back to `beta` after a final release. Proton is told `external-drive-positron_drive@<version>-<channel>`, which its guidelines require to describe the build accurately (Proton accepts only lowercase letters and underscores in the name).
 2. Update dependency pins with upstream sources and checksums.
 3. Check that the rclone patches apply to the selected release. Review changes in VFS cache locking, writeback and handle lifetime before adapting them.
 4. Rebuild, verify the checksum, and run the [automated tests and the manual checklist](testing.md).

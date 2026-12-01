@@ -3,6 +3,9 @@ set -euo pipefail
 umask 077
 # The app's release, without the leading "v". Bump it with every release.
 version=0.4.0
+# The release channel Proton is told about: beta for release candidates and
+# builds between releases, stable only for a final release (docs/build.md).
+channel=beta
 root="$HOME/.local/share/positron-drive"
 bin="$root/bin"
 mount="$HOME/ProtonDrive"
@@ -19,7 +22,7 @@ export RCLONE_CACHE_DIR="$root/cache"
 # flag would make rclone name the mount "positron-drive{hash}:", with its own
 # cache folders, because a backend option set outside the config file changes
 # the remote's identity.
-app_version="external-drive-positron_drive@$version-stable"
+app_version="external-drive-positron_drive@$version-$channel"
 unit=positron-drive.service
 # The transient scope AppRun runs the app in; the mount unit is bound to it.
 app_scope=positron-drive-app.scope

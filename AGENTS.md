@@ -37,7 +37,7 @@ integration** shows cache badges and pin actions. The project is independent and
 
 ## 2. Current status
 - Latest release: **v0.3.0** (2026-11-29). Check `git log` and `gh release list --repo Frerol/positron-drive` for what changed since.
-- GitHub Actions defines checks for pushes and pull requests and a weekly rclone patch check. The first GitHub run is pending. There is no issue tracker workflow yet.
+- GitHub Actions defines checks for pushes and pull requests and a weekly rclone patch check. There is no issue tracker workflow yet.
 - Planned improvements, their order and known limitations: [docs/roadmap.md](docs/roadmap.md). Mark an item done there (with its commit) when it ships.
 - Update this section only when a release ships or the plan changes. Do not track individual tasks here.
 

@@ -82,7 +82,11 @@ printf '%s\n' absent > "$MOUNT_STATE"
 "$control" serve
 "$control" serve
 lines=$(awk '/^\[/ { s = $0 } s == "[positron-drive]" && /^app_version/' "$config")
-[[ "$lines" =~ ^app_version\ =\ external-drive-[a-z_]+@[0-9]+\.[0-9]+\.[0-9]+-stable$ &&
+channel=$(sed -n 's/^channel=//p' "$control")
+[[ "$channel" == stable || "$channel" == beta || "$channel" == alpha ]] ||
+    { printf 'Unknown release channel "%s".\n' "$channel" >&2; exit 1; }
+[[ "$lines" =~ ^app_version\ =\ external-drive-[a-z_]+@[0-9]+\.[0-9]+\.[0-9]+-(stable|beta|alpha)$ &&
+   "$lines" == *"-$channel" &&
    "$lines" == 'app_version = external-drive-positron_drive@'* ]] ||
     { printf 'Unexpected app_version lines: %s\n' "$lines" >&2; exit 1; }
 grep -Fxq 'app_version = keep' "$config" && grep -Fxq 'client_refresh_token = r' "$config" ||
