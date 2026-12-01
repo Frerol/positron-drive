@@ -9,7 +9,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 1 | Offline use of cached and pinned files | Done (`1ffc0d0`) |
 | 2 | Warn about pending uploads before unmounting | Done (`d4fc4b3`) |
 | 3 | Service problems in the tray, with notifications | Done (`5a4312e`) |
-| 4 | **Prepare for a public release** (Proton's third-party rules) | In progress (steps 1 to 6 done; step 7 before publishing), **top priority** |
+| 4 | **Prepare for a public release** (Proton's third-party rules) | Done (step 7 to repeat before each public release), **top priority** |
 | 5 | Disk space limits for the cache | Done |
 | 6 | Continuous integration | Done (first GitHub run pending) |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Done |
@@ -63,7 +63,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
    - **rclone:** MIT, *Copyright (C) 2012 by Nick Craig-Wood*. The notice is shipped as `usr/share/licenses/rclone.txt`, and the patches as source.
    - **Icon:** original artwork since `afa90a1`; nothing to credit.
    - **Project licence and Go module notices** (decided by the maintainer on 2026-11-30): `LICENSE` is now the project's own MIT licence (*Copyright (c) 2026 Thiago de Assis*); the build ships rclone's `COPYING` as its notice, and `scripts/go-licenses.sh` copies the notices of the Go standard library and of every module linked into `rclone-protondrive` (237) and `protondrive`, failing if one has none. **Done.**
-7. **Re-read the guidelines and Proton's terms** right before publishing, since the SDK is still pre-release and its rules may change.
+7. **Re-read the guidelines and Proton's terms.** **Done** on 2026-12-01, against the SDK README at commit `792634361d` (2026-11-30) and the Terms of Service last modified on 2026-11-05. The app meets the operational and product requirements (official endpoints, an `x-pm-appversion` in the required shape, no Proton branding, the third-party notice where credentials are asked for, caching and backoff), and the terms allow automated access that stays indistinguishable from a normal client. Findings: release candidates identify as `-stable` (see [Open bugs](#open-bugs)); there is no event-based sync, and Proton's cryptographic model change will need new rclone and CLI versions (see [Known limitations](#known-limitations)); and the guidelines cover personal, non-commercial projects, so the Ko-fi link is for the maintainer to weigh (voluntary donations, no paid features). Re-read them again right before each public release.
 
 **Effort:** medium (the rename and its migration are most of it).
 
@@ -136,11 +136,15 @@ Found while testing the v0.4.0 work and not fixed yet. Each is small; none loses
 - **Quit does nothing while an action runs.** `Settings::requestQuit()` returns at once while mounting, unmounting or another action is in progress, so choosing **Quit** then has no effect and the user must choose it again. It should wait for the action and then quit (or ask). `app/tray.cpp`.
 - **The window shows a generic error when mounting without the app's scope.** `control mount` refuses with *Open Positron Drive to mount the drive…* when `positron-drive-app.scope` is not active, but the window maps exit 1 to *The action failed. Check setup, FUSE and network access…*. It rarely happens, as the window only runs inside the scope (for example when the tray is started by hand during development). A distinct exit code would let the window show the real reason.
 - **`tests/uploads.sh` fails in a deep folder.** It binds a Unix socket under the test's temporary directory; with a long `TMPDIR` (for example a worktree path) the path passes the 108-byte limit (*AF_UNIX path too long*). Create the socket in a short directory instead.
+- **Release candidates identify as stable.** The controller always sends `external-drive-positron_drive@<version>-stable`, so v0.4.0-rc3 told Proton it was the stable 0.4.0. Proton's guidelines ask the value to represent the build accurately, with the `beta` or `alpha` channel for pre-releases. Make the channel part of the release step (for example a `channel=` line next to `version=`).
 - **The fallback menu watches the AppImage runtime by PID.** In KDialog/Zenity mode, `AppRun` checks the runtime with `kill -0` every 2 s; if the PID were reused by another process, the menu would not notice that the runtime ended. The tray uses a pidfd and is not affected.
 
 ## Known limitations
 
 Found while working on the items above. Not planned yet.
+
+- **Proton's cryptographic model change will break the drive until rclone and the CLI follow.** Proton plans a new cryptographic model for the end of 2026 or early 2027 (the SDK README says the date may shift); clients that only implement the current one will not interoperate. rclone's Proton Drive backend (`go-proton-api`, `Proton-API-Bridge`) and the bundled official CLI 0.9.0 implement the current one. Watch the SDK README and rclone's releases, then update the pinned rclone (porting the patches) and the CLI.
+- **No event-based sync.** Proton's guidelines ask clients to sync through Drive events rather than polling. rclone's backend has no change notifications, so the mount lists a folder when it is opened and its listing is older than 5 min, and the pin refresher checks the folders of kept files every 30 min; it never walks the tree. Using Drive events would need work in the backend.
 
 
 - **The drive cannot be mounted offline.** The Proton Drive backend signs in when the mount starts, so after a reboot without a connection nothing is available. Fixing it needs an offline start mode in the backend.
