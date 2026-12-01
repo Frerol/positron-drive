@@ -5,6 +5,7 @@
 set -euo pipefail
 rclone=$(realpath "$1")
 root=$(mktemp -d)
+export LANG=C XDG_CONFIG_HOME="$root/config"
 socket="$root/rc.sock"
 mount="$root/mount"
 cache="$root/cache"
@@ -47,13 +48,16 @@ go_offline() { kill "$server"; wait "$server" 2>/dev/null || :; server=; }
 # Pinned files are re-checked every 30 minutes by default, to keep API use low.
 grep -Eq -- '--vfs-pin-refresh-interval Duration .*\(default 30m0s\)' <<< "$("$rclone" mount --help)" ||
     { printf '%s\n' 'The pin refresh interval does not default to 30 minutes.' >&2; exit 1; }
+start_mount() {
+    "$rclone" mount server: "$mount" --config "$config" --cache-dir "$cache" \
+        --daemon --daemon-wait 12s --log-file "$root/mount.log" --vfs-cache-mode full -v \
+        --vfs-handle-caching 0s --dir-cache-time 1s --vfs-cache-poll-interval 200ms \
+        --vfs-cache-max-age 5s --vfs-pin-refresh-interval "$1" --vfs-write-back 1s \
+        --contimeout 1s --timeout 2s --low-level-retries 1 \
+        --rc --rc-no-auth --rc-addr "unix://$socket" || { cat "$root/mount.log"; return 1; }
+}
 go_online
-"$rclone" mount server: "$mount" --config "$config" --cache-dir "$cache" \
-    --daemon --daemon-wait 12s --log-file "$root/mount.log" --vfs-cache-mode full -v \
-    --vfs-handle-caching 0s --dir-cache-time 1s --vfs-cache-poll-interval 200ms \
-    --vfs-cache-max-age 5s --vfs-pin-refresh-interval 1s \
-    --contimeout 1s --timeout 2s --low-level-retries 1 \
-    --rc --rc-no-auth --rc-addr "unix://$socket" || { cat "$root/mount.log"; exit 1; }
+start_mount 1s
 call() { "$rclone" rc --unix-socket "$socket" "$@"; }
 cached="$cache/vfs/server/folder/doc"
 pins="$cache/vfsPins/server.json"
@@ -104,3 +108,31 @@ wait_for 15 grep -Fq 'folder/doc: vfs cache: dropped pin after three confirmed m
     fail 'Remote deletion changed the wrong pins.'
 wait_for 15 test ! -e "$cached" || fail 'Normal cleanup did not remove the unpinned copy.'
 printf '%s\n' 'Pins survive an outage and a remotely deleted file returns to normal cleanup after three confirmations.'
+
+# Start a fresh mount with the server available for backend initialization.
+# Delay pin refresh so the folder receives no live listing in the new mount.
+mkdir "$remote/folder/nested"
+printf 'kept across restart\n' > "$remote/folder/nested/doc"
+call vfs/refresh dir=folder >/dev/null
+call vfs/pin-file file=folder/nested/doc pinned=true >/dev/null
+fusermount3 -u "$mount"
+mount_stopped() { ! call rc/list >/dev/null 2>&1; }
+wait_for 10 mount_stopped || fail 'The first mount did not stop.'
+if [[ -S "$socket" ]]; then rm -f -- "$socket"; fi
+start_mount 1h
+go_offline
+test "$(ls "$mount/folder/nested")" = doc || fail 'The saved folder was not browsable after restart.'
+test "$(cat "$mount/folder/nested/doc")" = 'kept across restart' ||
+    fail 'The kept file could not be read from the saved listing.'
+grep -Fq 'folder/nested: Using a saved directory listing' "$root/mount.log" ||
+    fail 'The restarted mount did not load the saved directory listing.'
+printf 'offline edit\n' >> "$mount/folder/nested/doc"
+expected="$root/expected"
+printf 'kept across restart\noffline edit\n' > "$expected"
+cmp -s "$mount/folder/nested/doc" "$expected" || fail 'The offline edit was not readable from the cache.'
+test "$(cat "$remote/folder/nested/doc")" = 'kept across restart' ||
+    fail 'The server file changed while the server was stopped.'
+go_online
+wait_for 25 cmp -s "$expected" "$remote/folder/nested/doc" || fail 'The offline edit did not reach the server.'
+test "$(ls -A "$remote/folder/nested")" = doc || fail 'The offline edit created a second remote file.'
+printf '%s\n' 'Saved listings make kept files browsable after restart and offline edits upload after reconnecting.'

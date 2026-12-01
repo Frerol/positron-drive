@@ -154,6 +154,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - Pin writes are atomic (temp file, `Sync`, rename) and roll back the in-memory map on failure. Keep it that way.
 - Nothing may delete a complete cached copy, drop a pin, or clear the saved Proton session because of a network or remote error. Only Proton rejecting the session (HTTP 401, code 10013) clears it. A failed refresh keeps the last listing, and a fingerprint missing the hash counts as unchanged.
 - The pin refresher drops a pin only after three consecutive confirmed absences, each based on a successful remote listing fetched in that round. An outage, an error, or a stale, cached or failed listing never counts or drops a pin. A present file resets the count. Otherwise only the user or a delete or rename through the mount may drop a pin.
+- A saved listing is only a browsing fallback. It MUST NOT invalidate cached content, drop a pin or count towards pin deletion confirmation. Writeback from a saved object MUST resolve the live object and keep dirty data queued if that lookup fails.
 - The `local` backend turns listing errors into empty listings, so offline behaviour MUST be tested against a backend that reports errors (`tests/offline-cache.sh` uses `rclone serve sftp`).
 
 **Dolphin integration**

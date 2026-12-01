@@ -163,11 +163,11 @@ Logging out or shutting down also stops the mount; pending uploads resume at the
 
 While the drive is mounted, losing the connection does not hide what you already have:
 
-- Folders you opened since the drive was mounted keep their last known contents.
+- Previously listed folders keep their last known contents on disk. The app also saves the folders of kept files and their parent folders so you can browse to kept files after a restart.
 - Files fully in the cache, including every kept file, open and read normally.
-- Changes you save are kept in the cache and uploaded when the connection returns.
+- Edits to fully cached files are saved locally and uploaded when the connection returns.
 
-What needs a connection: mounting the drive (sign-in happens when it starts, so the drive cannot be mounted offline, for example right after a reboot), folders not opened since the mount started, and files that are not cached.
+Starting the mount still needs a connection for sign-in. Once mounted, opening a folder without a saved listing or reading file content that is missing from the cache also needs a connection.
 
 When a kept file changes on another device, the app downloads the new version by itself within about half an hour of the change becoming visible. The app checks kept files only every 30 minutes so that it does not query Proton Drive too often.
 

@@ -58,6 +58,7 @@ Design principles:
 | `~/.local/share/positron-drive/rclone.conf` | rclone config with the `positron-drive` remote. **Contains session credentials** | Wrapper during `login` |
 | `~/.local/share/positron-drive/cache/vfs/positron-drive/…` | Cached file data, mirroring the drive's paths | rclone |
 | `~/.local/share/positron-drive/cache/vfsMeta/positron-drive/…` | Per-file JSON metadata (size, cached ranges `Rs`, dirty flag) | rclone |
+| `~/.local/share/positron-drive/cache/vfsDirs/positron-drive/…` | Last successful folder listings and subsequent mount changes, stored as private JSON snapshots | Offline patch |
 | `~/.local/share/positron-drive/cache/vfsPins/positron-drive.json` | JSON object of pinned paths (relative to the mount) | Pin patch |
 | `$XDG_CONFIG_HOME/systemd/user/positron-drive.service` | User unit | `AppRun` |
 | `$XDG_RUNTIME_DIR/positron-drive/` (mode 0700) | `rc.sock`, the rclone remote-control socket, and `backend-state`, the Proton Drive backend state | systemd `RuntimeDirectory=` |
@@ -168,7 +169,7 @@ rclone removes unused files that are not kept, oldest first, while the disk has 
 Proton asks personal projects not to poll its API or traverse the file tree often. What the app asks Proton for, and when:
 
 - **Sign-in**: `login` runs the official CLI's sign-in, then the wrapper's `configure`. Each mount start signs in once with the saved session.
-- **Folder listings**: only when a program opens a folder whose listing is older than `--dir-cache-time` (40 min; rclone's default is 5 min), or that a Drive event marked as changed. Nothing walks the tree in the background.
+- **Folder listings**: when a program opens a folder whose listing is older than `--dir-cache-time` (40 min; rclone's default is 5 min) or that a Drive event marked as changed. Pinning and the pin refresher also fill missing snapshots along the kept file's path. Nothing walks the tree in the background.
 - **Drive events**: once at mount start, the latest event ID of the drive; then every `--poll-interval` (1 min, rclone's default) one request for the events since (more only when Proton pages them). Only the folders they name are refreshed, the next time they are used (see [rclone patches § Change notifications](rclone-patches.md#change-notifications-protondrive-change-notifypatch-and-the-module-patches)).
 - **File contents**: downloaded when read and not cached; uploaded after a write.
 - **Free space**: when a program asks for it (for example Dolphin's status bar), at most once per `--dir-cache-time`.
@@ -210,7 +211,7 @@ Each component reads the file whenever it needs the language, so a change applie
 
 - Linux x86-64 only. No Flatpak or Snap packaging.
 - One account and one mount point (`~/ProtonDrive`), both fixed.
-- Offline, only folders opened since the mount started and files already cached are available, and the mount cannot start without a connection. See [rclone patches § Offline behaviour](rclone-patches.md#offline-behaviour-vfs-offlinepatch).
+- Offline, the mount can serve in-memory or saved folder listings and fully cached files. Starting the mount requires a connection. See [rclone patches § Offline behaviour](rclone-patches.md#offline-behaviour-vfs-offlinepatch).
 - The Dolphin plugins are built against the build host's Qt 6 and KF6, so they need a host Qt and KF6 at least as new. Turning the integration on needs one log out and back in.
 - The tray reads the state by polling every 3 s, so changes from elsewhere appear with a short delay.
 - Only English and Brazilian Portuguese. Adding a language means adding a text to every pair listed in §6, so a translation framework would be worth it first.

@@ -1,8 +1,31 @@
 diff --git a/vfs/dir.go b/vfs/dir.go
-index 111c099..6d10c33 100644
+index 111c099..01c90d2 100644
 --- a/vfs/dir.go
 +++ b/vfs/dir.go
-@@ -81,15 +81,9 @@ func (d *Dir) cacheCleanup() {
+@@ -31,13 +31,15 @@ type Dir struct {
+ 	f            fs.Fs       // read only
+ 	cleanupTimer *time.Timer // read only: timer to call cacheCleanup
+ 
+-	mu      sync.RWMutex // protects the following
+-	parent  *Dir         // parent, nil for root
+-	path    string
+-	entry   fs.Directory
+-	read    time.Time         // time directory entry last read
+-	items   map[string]Node   // directory entries - can be empty but not nil
+-	virtual map[string]vState // virtual directory entries - may be nil
++	mu            sync.RWMutex // protects the following
++	parent        *Dir         // parent, nil for root
++	path          string
++	entry         fs.Directory
++	listingFailed bool              // the last remote listing attempt failed
++	listed        bool              // an in-memory listing exists, even when invalidated
++	read          time.Time         // time directory entry last read
++	items         map[string]Node   // directory entries - can be empty but not nil
++	virtual       map[string]vState // virtual directory entries - may be nil
+ 
+ 	modTimeMu sync.Mutex // protects the following
+ 	modTime   time.Time
+@@ -81,15 +83,9 @@ func (d *Dir) cacheCleanup() {
  		_ = recover()
  	}()
  
@@ -21,25 +44,89 @@ index 111c099..6d10c33 100644
  }
  
  // String converts it to printable
-@@ -538,7 +532,16 @@ func (d *Dir) _readDir() error {
- 		// We treat directory not found as empty because we
- 		// create directories on the fly
- 	} else if err != nil {
+@@ -239,6 +235,7 @@ func (d *Dir) ForgetAll() (hasVirtual bool) {
+ 	hasVirtual = d.hasVirtual()
+ 	if !hasVirtual {
+ 		d.read = time.Time{}
++		d.listed = false
+ 		d.items = make(map[string]Node)
+ 		d.cleanupTimer.Stop()
+ 	} else {
+@@ -405,6 +402,7 @@ func (d *Dir) rename(newParent *Dir, fsDir fs.Directory) {
+ 	d.entry = fsDir
+ 	d.path = fsDir.Remote()
+ 	newPath := d.path
++	d.listed = false
+ 	d.read = time.Time{}
+ 	d.mu.Unlock()
+ 
+@@ -533,12 +531,35 @@ func (d *Dir) _readDir() error {
+ 	} else {
+ 		return nil
+ 	}
++	store := d.vfs.snapshots
++	revision := store.begin(d.path)
+ 	entries, err := list.DirSorted(d.vfs.ctx, d.f, false, d.path)
+-	if err == fs.ErrorDirNotFound {
+-		// We treat directory not found as empty because we
+-		// create directories on the fly
+-	} else if err != nil {
 -		return err
-+		if d.read.IsZero() {
++	d.listingFailed = err != nil
++	retry := min(staleListingRetry, time.Duration(d.vfs.Opt.DirCacheTime))
++	retryRead := when.Add(retry - time.Duration(d.vfs.Opt.DirCacheTime))
++	var saved bool
++	if err == nil {
++		if store != nil {
++			store.finish(d.path, revision, makeSnapshot(d.vfs.ctx, d.path, entries))
++		}
++	} else {
++		store.finish(d.path, revision)
++		if d.listed {
++			fs.Errorf(d.path, "Using the last directory listing as refreshing it failed: %v", err)
++			d.read = retryRead
++			return nil
++		}
++		if !d.listed && d.vfs.Opt.CacheMode == vfscommon.CacheModeFull {
++			entries, saved = store.load(d.f, d.path)
++			if saved {
++				fs.Infof(d.path, "Using a saved directory listing as listing the remote failed: %v", err)
++			}
++		}
++		if !saved && err != fs.ErrorDirNotFound {
 +			return err
 +		}
-+		// Keep serving the last listing while the remote is unreachable
-+		// so cached files stay usable offline, and retry after a pause.
-+		dirCacheTime := time.Duration(d.vfs.Opt.DirCacheTime)
-+		retry := min(staleListingRetry, dirCacheTime)
-+		fs.Errorf(d.path, "Using the last directory listing (%v old) as refreshing it failed: %v", when.Sub(d.read).Round(time.Second), err)
-+		d.read = when.Add(retry - dirCacheTime)
-+		return nil
++		// Without a saved listing, treat a missing remote directory as
++		// empty because we create directories on the fly.
  	}
  
  	if d.vfs.Opt.BlockNormDupes { // do this only if requested, as it will have a performance hit
-@@ -581,6 +584,10 @@ func (d *Dir) _readDir() error {
+@@ -558,7 +579,7 @@ func (d *Dir) _readDir() error {
+ 		normalizedNames := make(map[string]struct{}, entries.Len())
+ 		filteredEntries := make(fs.DirEntries, 0)
+ 		for _, e := range entries {
+-			normName := fmt.Sprintf("%s-%T", operations.ToNormal(e.Remote(), !ci.NoUnicodeNormalization, (ci.IgnoreCaseSync || d.vfs.Opt.CaseInsensitive)), e) // include type to track objects and dirs separately
++			normName := fmt.Sprintf("%s-%v", operations.ToNormal(e.Remote(), !ci.NoUnicodeNormalization, (ci.IgnoreCaseSync || d.vfs.Opt.CaseInsensitive)), fs.DirEntryType(e)) // include type to track objects and dirs separately
+ 			_, found := normalizedNames[normName]
+ 			if found {
+ 				fs.Errorf(e.Remote(), "duplicate normalized names detected - skipping")
+@@ -570,21 +591,32 @@ func (d *Dir) _readDir() error {
+ 		entries = filteredEntries
+ 	}
+ 
+-	err = d._readDirFromEntries(entries, nil, time.Time{})
++	err = d._readDirFromEntries(entries, nil, time.Time{}, saved)
+ 	if err != nil {
+ 		return err
+ 	}
+ 
++	d.listed = !d.listingFailed || saved
+ 	d.read = time.Now()
++	if saved {
++		d.read = retryRead
++	}
+ 	d.cleanupTimer.Reset(time.Duration(d.vfs.Opt.DirCacheTime * 2))
+ 
  	return nil
  }
  
@@ -50,12 +137,1073 @@ index 111c099..6d10c33 100644
  // update d.items for each dir in the DirTree below this one and
  // set the last read time - must be called with the lock held
  func (d *Dir) _readDirFromDirTree(dirTree dirtree.DirTree, when time.Time) error {
+-	return d._readDirFromEntries(dirTree[d.path], dirTree, when)
++	err := d._readDirFromEntries(dirTree[d.path], dirTree, when, false)
++	d.listed = err == nil
++	d.listingFailed = err != nil
++	return err
+ }
+ 
+ // Remove the virtual directory entry leaf
+@@ -724,9 +756,12 @@ func (mv manageVirtuals) end(d *Dir) {
+ 
+ // update d.items and if dirTree is not nil update each dir in the DirTree below this one and
+ // set the last read time - must be called with the lock held
+-func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree, when time.Time) error {
++func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree, when time.Time, saved bool) error {
+ 	var err error
+-	mv := d._newManageVirtuals()
++	var mv manageVirtuals
++	if !saved {
++		mv = d._newManageVirtuals()
++	}
+ 	for _, entry := range entries {
+ 		name := path.Base(entry.Remote())
+ 		if d.vfs.Opt.Links {
+@@ -738,7 +773,11 @@ func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree
+ 			continue
+ 		}
+ 		node := d.items[name]
+-		if mv.add(d, name) {
++		// A disk listing cannot confirm a virtual create or delete.
++		if saved && (d.virtual[name] != vOK || node != nil) {
++			continue
++		}
++		if !saved && mv.add(d, name) {
+ 			continue
+ 		}
+ 		switch item := entry.(type) {
+@@ -779,7 +818,9 @@ func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree
+ 		}
+ 		d.items[name] = node
+ 	}
+-	mv.end(d)
++	if !saved {
++		mv.end(d)
++	}
+ 	return nil
+ }
+ 
+@@ -788,9 +829,20 @@ func (d *Dir) readDirTree() error {
+ 	d.mu.RLock()
+ 	f, path := d.f, d.path
+ 	d.mu.RUnlock()
++	store := d.vfs.snapshots
++	revision := store.begin(path)
+ 	when := time.Now()
+ 	fs.Debugf(path, "Reading directory tree")
+ 	dt, err := walk.NewDirTree(d.vfs.ctx, f, path, false, -1)
++	if store != nil && err == nil {
++		var snapshots []dirSnapshot
++		for _, dir := range dt.Dirs() {
++			snapshots = append(snapshots, makeSnapshot(d.vfs.ctx, dir, dt[dir]))
++		}
++		store.finish(path, revision, snapshots...)
++	} else {
++		store.finish(path, revision)
++	}
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -1113,6 +1165,8 @@ func (d *Dir) Mkdir(name string) (*Dir, error) {
+ 	fsDir := fs.NewDir(path, time.Now())
+ 	dir := newDir(d.vfs, d.f, d, fsDir)
+ 	d.addObject(dir)
++	record := snapshotMetadata(d.vfs.ctx, fsDir)
++	d.vfs.snapshots.edit("", path, &record)
+ 	if err = d.SetModTime(time.Now()); err != nil {
+ 		fs.Errorf(d, "Dir.Mkdir failed to set modtime on parent dir: %v", err)
+ 		return nil, err
+@@ -1142,6 +1196,7 @@ func (d *Dir) Remove() error {
+ 		fs.Errorf(d, "Dir.Remove failed to remove directory: %v", err)
+ 		return err
+ 	}
++	d.vfs.snapshots.edit(d.path, "", nil)
+ 	// The directory is gone, so no listing will resolve its virtual
+ 	// entries, which can only be deletes as it was empty. They must be
+ 	// removed now, or they will be counted in every parent and
+@@ -1269,6 +1324,13 @@ func (d *Dir) Rename(oldName, newName string, destDir *Dir) error {
+ 				oldDir.rename(destDir, newDir)
+ 			}
+ 		}
++		if d.vfs.snapshots != nil {
++			if d.vfs.cache != nil {
++				d.vfs.snapshots.setPins(d.vfs.cache.PinsForRefresh())
++			}
++			record := snapshotMetadata(d.vfs.ctx, newDir)
++			d.vfs.snapshots.edit(srcRemote, dstRemote, &record)
++		}
+ 	default:
+ 		err = fmt.Errorf("unknown type %T", oldNode)
+ 		fs.Errorf(d.path, "Dir.Rename error: %v", err)
+diff --git a/vfs/dir_snapshot.go b/vfs/dir_snapshot.go
+new file mode 100644
+index 0000000..53b0271
+--- /dev/null
++++ b/vfs/dir_snapshot.go
+@@ -0,0 +1,471 @@
++package vfs
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/json"
++	"fmt"
++	"os"
++	"path"
++	"path/filepath"
++	"slices"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/fs/config"
++	"github.com/rclone/rclone/fs/filter"
++	"github.com/rclone/rclone/fs/object"
++	"github.com/rclone/rclone/vfs/vfscache"
++	"github.com/rclone/rclone/vfs/vfscommon"
++)
++
++const (
++	maxSnapshotSize  = 4 << 20
++	maxSnapshotBytes = 32 << 20
++	maxSnapshots     = 4096
++)
++
++// Names are bytes so JSON preserves even names with invalid UTF-8.
++type snapshotEntry struct {
++	Name    []byte    `json:"n"`
++	Dir     bool      `json:"d,omitempty"`
++	Size    int64     `json:"s,omitempty"`
++	ModTime time.Time `json:"m"`
++}
++
++type dirSnapshot struct {
++	Path    []byte          `json:"path"`
++	Entries []snapshotEntry `json:"entries"`
++}
++
++type snapshotFile struct {
++	size    int64
++	modTime time.Time
++	order   uint64
++}
++
++type snapshotRead struct {
++	revision uint64
++	order    uint64
++}
++
++type snapshotStore struct {
++	mu       sync.Mutex
++	root     string
++	files    map[string]snapshotFile
++	bytes    int64
++	pinned   map[string]bool
++	revision uint64
++	order    uint64
++	listing  map[string]int
++}
++
++func newSnapshotStore(ctx context.Context, f fs.Fs, opt *vfscommon.Options) *snapshotStore {
++	// The application uses a full cache and an unfiltered view. A filtered
++	// mount must never load, replace or prune another mount's snapshots.
++	if opt.CacheMode != vfscommon.CacheModeFull || !filter.GetConfig(ctx).InActive() {
++		return nil
++	}
++	// Hash the root and remote identity independently of the directory path.
++	// Only use a literal remote name when it is a safe single component.
++	remote := f.Name()
++	if !snapshotLeaf(remote) || strings.ContainsAny(remote, "\\:") || len(remote) > 120 {
++		remote = snapshotKey(remote)
++	}
++	root := filepath.Join(config.GetCacheDir(), "vfsDirs", remote, snapshotKey(fs.ConfigString(f)))
++	return &snapshotStore{root: root, listing: make(map[string]int)}
++}
++
++func snapshotKey(name string) string {
++	return fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
++}
++
++func snapshotLeaf(leaf string) bool {
++	return leaf != "" && leaf != "." && leaf != ".." && !strings.ContainsAny(leaf, "/\x00")
++}
++
++func snapshotPath(name string) bool {
++	return name == "" || (name != "." && path.Clean(name) == name &&
++		!strings.HasPrefix(name, "/") && name != ".." &&
++		!strings.HasPrefix(name, "../") && !strings.ContainsRune(name, 0))
++}
++
++func snapshotParent(name string) string {
++	parent, _ := path.Split(name)
++	return strings.TrimSuffix(parent, "/")
++}
++
++func snapshotMetadata(ctx context.Context, entry fs.DirEntry) snapshotEntry {
++	_, isDir := entry.(fs.Directory)
++	return snapshotEntry{[]byte(path.Base(entry.Remote())), isDir, entry.Size(), entry.ModTime(ctx)}
++}
++
++func makeSnapshot(ctx context.Context, dir string, entries fs.DirEntries) dirSnapshot {
++	snapshot := dirSnapshot{Path: []byte(dir), Entries: make([]snapshotEntry, 0, len(entries))}
++	for _, entry := range entries {
++		record := snapshotMetadata(ctx, entry)
++		if snapshotLeaf(string(record.Name)) && path.Join(dir, string(record.Name)) == entry.Remote() {
++			snapshot.Entries = append(snapshot.Entries, record)
++		}
++	}
++	return snapshot
++}
++
++func (s *snapshotStore) filename(dir string) string {
++	return filepath.Join(s.root, snapshotKey(dir)+".json")
++}
++
++func readSnapshot(filename string) (snapshot dirSnapshot, err error) {
++	info, err := os.Stat(filename)
++	if err != nil {
++		return snapshot, err
++	}
++	if !info.Mode().IsRegular() || info.Size() > maxSnapshotSize {
++		return snapshot, fmt.Errorf("invalid directory snapshot size or type")
++	}
++	data, err := os.ReadFile(filename)
++	if err == nil {
++		err = json.Unmarshal(data, &snapshot)
++	}
++	return snapshot, err
++}
++
++// init indexes the bounded on-disk store once, without retaining its entries.
++func (s *snapshotStore) init() {
++	if s.files != nil {
++		return
++	}
++	s.files = make(map[string]snapshotFile)
++	files, err := os.ReadDir(s.root)
++	if err != nil && !os.IsNotExist(err) {
++		fs.Errorf(nil, "Unable to read saved directory listings: %v", err)
++	}
++	for _, file := range files {
++		if !file.Type().IsRegular() {
++			continue
++		}
++		if strings.HasPrefix(file.Name(), ".listing-") {
++			// A process may have stopped before it could rename the file.
++			// Give any other active writer time to finish.
++			if info, err := file.Info(); err == nil && time.Since(info.ModTime()) > 24*time.Hour {
++				_ = os.Remove(filepath.Join(s.root, file.Name()))
++			}
++			continue
++		}
++		if len(file.Name()) != 69 || !strings.HasSuffix(file.Name(), ".json") {
++			continue
++		}
++		filename := filepath.Join(s.root, file.Name())
++		snapshot, err := readSnapshot(filename)
++		dir := string(snapshot.Path)
++		if err != nil || !snapshotPath(dir) || filename != s.filename(dir) {
++			_ = os.Remove(filename)
++			continue
++		}
++		if info, err := file.Info(); err == nil {
++			s.files[dir] = snapshotFile{size: info.Size(), modTime: info.ModTime()}
++			s.bytes += info.Size()
++		}
++	}
++	s.trim()
++}
++
++func (s *snapshotStore) setPins(pins []*vfscache.PinRefresh) {
++	if s == nil {
++		return
++	}
++	pinned := make(map[string]bool)
++	for _, pin := range pins {
++		for dir := snapshotParent(pin.Name); !pinned[dir]; dir = snapshotParent(dir) {
++			pinned[dir] = true
++			if dir == "" {
++				break
++			}
++		}
++	}
++	s.mu.Lock()
++	s.pinned = pinned
++	s.mu.Unlock()
++}
++
++func (s *snapshotStore) remove(dir string) bool {
++	if err := os.Remove(s.filename(dir)); err != nil && !os.IsNotExist(err) {
++		fs.Errorf(dir, "Unable to remove saved directory listing: %v", err)
++		return false
++	}
++	s.bytes -= s.files[dir].size
++	delete(s.files, dir)
++	return true
++}
++
++func (s *snapshotStore) trim() {
++	for s.bytes > maxSnapshotBytes || len(s.files) > maxSnapshots {
++		var oldest string
++		found := false
++		for dir, file := range s.files {
++			if !found || (!s.pinned[dir] && s.pinned[oldest]) ||
++				(s.pinned[dir] == s.pinned[oldest] && file.modTime.Before(s.files[oldest].modTime)) {
++				oldest, found = dir, true
++			}
++		}
++		if !s.remove(oldest) {
++			break
++		}
++	}
++}
++
++// Atomic replacement keeps the previous snapshot readable on a failed write.
++func writeSnapshot(filename string, data []byte) error {
++	dir := filepath.Dir(filename)
++	if err := os.MkdirAll(dir, 0700); err != nil {
++		return err
++	}
++	tmp, err := os.CreateTemp(dir, ".listing-")
++	if err != nil {
++		return err
++	}
++	defer func() { _ = os.Remove(tmp.Name()) }()
++	_, err = tmp.Write(data)
++	if err == nil {
++		err = tmp.Sync()
++	}
++	if closeErr := tmp.Close(); err == nil {
++		err = closeErr
++	}
++	if err != nil {
++		return err
++	}
++	return os.Rename(tmp.Name(), filename)
++}
++
++func (s *snapshotStore) write(snapshot dirSnapshot, order uint64) {
++	dir := string(snapshot.Path)
++	data, err := json.Marshal(snapshot)
++	if err == nil && len(data) > maxSnapshotSize {
++		// An old version would report contents we now know to be stale.
++		s.remove(dir)
++		return
++	}
++	if err == nil {
++		err = writeSnapshot(s.filename(dir), data)
++	}
++	if err != nil {
++		fs.Errorf(dir, "Unable to save directory listing: %v", err)
++		return
++	}
++	s.bytes += int64(len(data)) - s.files[dir].size
++	s.files[dir] = snapshotFile{size: int64(len(data)), modTime: time.Now(), order: order}
++}
++
++func (s *snapshotStore) load(f fs.Fs, dir string) (fs.DirEntries, bool) {
++	if s == nil {
++		return nil, false
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	snapshot, err := readSnapshot(s.filename(dir))
++	if err != nil || string(snapshot.Path) != dir {
++		return nil, false
++	}
++	entries := make(fs.DirEntries, 0, len(snapshot.Entries))
++	for _, entry := range snapshot.Entries {
++		leaf := string(entry.Name)
++		if !snapshotLeaf(leaf) {
++			return nil, false
++		}
++		remote := path.Join(dir, leaf)
++		if entry.Dir {
++			entries = append(entries, fs.NewDir(remote, entry.ModTime).SetSize(entry.Size))
++		} else {
++			info := object.NewStaticObjectInfo(remote, entry.ModTime, entry.Size, true, nil, f)
++			entries = append(entries, &vfscache.SavedObject{ObjectInfo: info})
++		}
++	}
++	return entries, true
++}
++
++// begin/finish keep an in-flight listing from resurrecting paths superseded by
++// a mount operation or a successful listing of an ancestor.
++func (s *snapshotStore) begin(dir string) snapshotRead {
++	if s == nil {
++		return snapshotRead{}
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.listing[dir]++
++	s.order++
++	return snapshotRead{s.revision, s.order}
++}
++
++func (s *snapshotStore) finish(dir string, read snapshotRead, snapshots ...dirSnapshot) {
++	if s == nil {
++		return
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.listing[dir]--
++	if s.listing[dir] == 0 {
++		delete(s.listing, dir)
++	}
++	if read.revision != s.revision || len(snapshots) == 0 {
++		return
++	}
++	s.init()
++	for _, snapshot := range snapshots {
++		dir := string(snapshot.Path)
++		// A direct pin check and an ordinary listing may overlap. A
++		// late response from the older request must not win.
++		if snapshotPath(dir) && s.files[dir].order < read.order {
++			s.saveLive(snapshot, read.order)
++			s.trim()
++		}
++	}
++}
++
++func (s *snapshotStore) saveLive(snapshot dirSnapshot, order uint64) {
++	dir := string(snapshot.Path)
++	dirs := make(map[string]bool)
++	for _, entry := range snapshot.Entries {
++		if entry.Dir {
++			dirs[string(entry.Name)] = true
++		}
++	}
++	prefix := dir + "/"
++	if dir == "" {
++		prefix = ""
++	}
++	missing := func(child string) bool {
++		tail, beneath := strings.CutPrefix(child, prefix)
++		leaf, _, _ := strings.Cut(tail, "/")
++		return beneath && tail != "" && !dirs[leaf]
++	}
++	pruned := false
++	for child := range s.listing {
++		if missing(child) {
++			pruned = true
++			break
++		}
++	}
++	for child := range s.files {
++		if missing(child) && s.files[child].order <= order {
++			s.remove(child)
++			pruned = true
++		}
++	}
++	if pruned {
++		s.revision++
++	}
++	s.write(snapshot, order)
++}
++
++func (s *snapshotStore) has(dir string) bool {
++	if s == nil {
++		return true
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.init()
++	_, ok := s.files[dir]
++	return ok
++}
++
++// edit records a successful mount change. Directory moves also transfer
++// snapshots for descendants that have never been opened in this mount.
++func (s *snapshotStore) edit(old, new string, entry *snapshotEntry) {
++	if s == nil {
++		return
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.revision++
++	s.init()
++	if old != "" && old != new && (entry == nil || entry.Dir) {
++		s.editTree(old, new)
++	}
++	if old != "" && (new == "" || snapshotParent(old) != snapshotParent(new)) {
++		s.editParent(old, "", nil)
++	}
++	if new != "" {
++		s.editParent(old, new, entry)
++	}
++	s.trim()
++}
++
++func (s *snapshotStore) editTree(old, new string) {
++	var sources []string
++	for dir := range s.files {
++		switch {
++		case dir == old || strings.HasPrefix(dir, old+"/"):
++			sources = append(sources, dir)
++		case new != "" && (dir == new || strings.HasPrefix(dir, new+"/")):
++			s.remove(dir)
++		}
++	}
++	for _, dir := range sources {
++		if new != "" {
++			snapshot, err := readSnapshot(s.filename(dir))
++			if err == nil && string(snapshot.Path) == dir {
++				snapshot.Path = []byte(new + strings.TrimPrefix(dir, old))
++				s.write(snapshot, s.order)
++			}
++		}
++		s.remove(dir)
++	}
++}
++
++func (s *snapshotStore) editParent(old, new string, entry *snapshotEntry) {
++	dir := snapshotParent(new)
++	if new == "" {
++		dir = snapshotParent(old)
++	}
++	snapshot, err := readSnapshot(s.filename(dir))
++	if err != nil || string(snapshot.Path) != dir {
++		if entry == nil {
++			return
++		}
++		snapshot = dirSnapshot{Path: []byte(dir)}
++	}
++	snapshot.Entries = slices.DeleteFunc(snapshot.Entries, func(e snapshotEntry) bool {
++		remote := path.Join(dir, string(e.Name))
++		return remote == old || remote == new
++	})
++	if entry != nil {
++		snapshot.Entries = append(snapshot.Entries, *entry)
++	}
++	s.write(snapshot, s.order)
++}
++
++// savePinAncestors fills holes in the disk cache, including for pins saved
++// before listings were persisted. Normal VFS expiry governs other refreshes.
++func (vfs *VFS) savePinAncestors(filename string, checked map[string]bool) {
++	store := vfs.snapshots
++	if store == nil {
++		return
++	}
++	for dir := snapshotParent(filename); !checked[dir]; dir = snapshotParent(dir) {
++		checked[dir] = true
++		if !store.has(dir) {
++			node, err := vfs.Stat(dir)
++			if folder, ok := node.(*Dir); err == nil && ok && !store.has(dir) {
++				_ = folder.readDir()
++			}
++		}
++		if dir == "" {
++			break
++		}
++	}
++}
++
++func (vfs *VFS) listForPinRefresh(ctx context.Context, dir string) (fs.DirEntries, error) {
++	store := vfs.snapshots
++	revision := store.begin(dir)
++	entries, err := vfs.f.List(ctx, dir)
++	if err == nil && store != nil {
++		store.finish(dir, revision, makeSnapshot(ctx, dir, entries))
++	} else {
++		store.finish(dir, revision)
++	}
++	return entries, err
++}
+diff --git a/vfs/dir_snapshot_test.go b/vfs/dir_snapshot_test.go
+new file mode 100644
+index 0000000..74b3ec2
+--- /dev/null
++++ b/vfs/dir_snapshot_test.go
+@@ -0,0 +1,357 @@
++package vfs
++
++import (
++	"context"
++	"errors"
++	"io"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/fs/config"
++	"github.com/rclone/rclone/fs/hash"
++	"github.com/rclone/rclone/fs/object"
++	"github.com/rclone/rclone/fs/rc"
++	"github.com/rclone/rclone/vfs/vfscache"
++	"github.com/rclone/rclone/vfs/vfscommon"
++	"github.com/stretchr/testify/require"
++)
++
++var errSnapshotOffline = errors.New("test remote is offline")
++
++type snapshotTestRemote struct {
++	fs.Fs
++	offline atomic.Bool
++	lookups atomic.Int32
++	updates atomic.Int32
++	puts    atomic.Int32
++}
++
++func (r *snapshotTestRemote) List(ctx context.Context, dir string) (fs.DirEntries, error) {
++	if r.offline.Load() {
++		return nil, errSnapshotOffline
++	}
++	return r.Fs.List(ctx, dir)
++}
++
++func (r *snapshotTestRemote) NewObject(ctx context.Context, name string) (fs.Object, error) {
++	r.lookups.Add(1)
++	if r.offline.Load() {
++		return nil, errSnapshotOffline
++	}
++	o, err := r.Fs.NewObject(ctx, name)
++	if err != nil {
++		return nil, err
++	}
++	return &snapshotTestObject{o, &r.updates}, nil
++}
++
++func (r *snapshotTestRemote) Put(ctx context.Context, in io.Reader, src fs.ObjectInfo, options ...fs.OpenOption) (fs.Object, error) {
++	r.puts.Add(1)
++	if r.offline.Load() {
++		return nil, errSnapshotOffline
++	}
++	return r.Fs.Put(ctx, in, src, options...)
++}
++
++type snapshotTestObject struct {
++	fs.Object
++	updates *atomic.Int32
++}
++
++func (o *snapshotTestObject) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, options ...fs.OpenOption) error {
++	o.updates.Add(1)
++	return o.Object.Update(ctx, in, src, options...)
++}
++
++func snapshotTestVFS(t *testing.T) (remoteDir string, remote *snapshotTestRemote, start func() *VFS) {
++	t.Helper()
++	oldCache := config.GetCacheDir()
++	require.NoError(t, config.SetCacheDir(t.TempDir()))
++	t.Cleanup(func() { require.NoError(t, config.SetCacheDir(oldCache)) })
++	remoteDir = t.TempDir()
++	f, err := fs.NewFs(context.Background(), remoteDir)
++	require.NoError(t, err)
++	remote = &snapshotTestRemote{Fs: f}
++	opt := vfscommon.Opt
++	opt.CacheMode = vfscommon.CacheModeFull
++	opt.DirCacheTime = fs.Duration(time.Hour)
++	opt.PinRefreshInterval = 0
++	opt.HandleCaching = 0
++	opt.WriteBack = writeBackDelay
++	return remoteDir, remote, func() *VFS {
++		ctx, ci := fs.AddConfig(context.Background())
++		ci.Inplace = true
++		v := New(ctx, remote, &opt)
++		require.NotNil(t, v.snapshots)
++		require.NotNil(t, v.cache)
++		return v
++	}
++}
++
++func putSnapshotTestFile(t *testing.T, root, name, data string) {
++	t.Helper()
++	filename := filepath.Join(root, name)
++	require.NoError(t, os.MkdirAll(filepath.Dir(filename), 0700))
++	require.NoError(t, os.WriteFile(filename, []byte(data), 0600))
++}
++
++func TestSavedListingRoundTripAndObject(t *testing.T) {
++	_, remote, start := snapshotTestVFS(t)
++	v := start()
++	defer v.Shutdown()
++	store := v.snapshots
++	ctx := context.Background()
++	dir := strings.Repeat("long-name/", 500) + "end"
++	filename := dir + "/unicode-ç\xff"
++	modTime := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
++	entries := fs.DirEntries{
++		fs.NewDir(dir+"/child", modTime),
++		object.NewStaticObjectInfo(filename, modTime, 137, true, nil, remote),
++	}
++	store.finish(dir, store.begin(dir), makeSnapshot(ctx, dir, entries))
++	loaded, ok := store.load(remote, dir)
++	require.True(t, ok)
++	require.Len(t, loaded, 2)
++	require.Equal(t, entries[0].Remote(), loaded[0].Remote())
++	require.Equal(t, modTime, loaded[0].ModTime(ctx))
++	o := loaded[1].(fs.Object)
++	require.True(t, vfscache.IsSavedObject(o))
++	require.Equal(t, filename, o.Remote())
++	require.Equal(t, int64(137), o.Size())
++	require.Equal(t, modTime, o.ModTime(ctx))
++	_, err := o.Hash(ctx, hash.SHA1)
++	require.ErrorIs(t, err, vfscache.ErrSavedListing)
++	handle, err := o.Open(ctx)
++	require.Nil(t, handle)
++	require.ErrorIs(t, err, vfscache.ErrSavedListing)
++	require.ErrorIs(t, o.SetModTime(ctx, time.Now()), vfscache.ErrSavedListing)
++	require.ErrorIs(t, o.Update(ctx, strings.NewReader(""), o), vfscache.ErrSavedListing)
++	require.ErrorIs(t, o.Remove(ctx), vfscache.ErrSavedListing)
++	info, err := os.Stat(store.filename(dir))
++	require.NoError(t, err)
++	require.Equal(t, os.FileMode(0600), info.Mode().Perm())
++}
++
++func TestSavedListingAtomicReplacement(t *testing.T) {
++	dir := t.TempDir()
++	filename := filepath.Join(dir, "listing.json")
++	require.NoError(t, writeSnapshot(filename, []byte("first")))
++	old, err := os.Open(filename)
++	require.NoError(t, err)
++	defer func() { require.NoError(t, old.Close()) }()
++	require.NoError(t, writeSnapshot(filename, []byte("second")))
++	previous, err := io.ReadAll(old)
++	require.NoError(t, err)
++	require.Equal(t, "first", string(previous))
++	current, err := os.ReadFile(filename)
++	require.NoError(t, err)
++	require.Equal(t, "second", string(current))
++
++	blocked := filepath.Join(dir, "blocked")
++	require.NoError(t, os.Mkdir(blocked, 0700))
++	require.Error(t, writeSnapshot(blocked, []byte("cannot replace a directory")))
++	files, err := os.ReadDir(dir)
++	require.NoError(t, err)
++	require.Len(t, files, 2, "failed replacement must clean up its temporary file")
++}
++
++func TestSavedListingLiveAndMemoryTakePriority(t *testing.T) {
++	root, remote, start := snapshotTestVFS(t)
++	putSnapshotTestFile(t, root, "folder/old", "old")
++	v := start()
++	defer func() { v.Shutdown() }()
++	_, err := v.Stat("folder/old")
++	require.NoError(t, err)
++	folder, err := v.Stat("folder")
++	require.NoError(t, err)
++	// Put a different listing on disk to tell an in-memory fallback apart.
++	store := v.snapshots
++	onDisk := fs.DirEntries{fs.NewDir("folder/disk-only", time.Now())}
++	store.finish("folder", store.begin("folder"), makeSnapshot(v.ctx, "folder", onDisk))
++	remote.offline.Store(true)
++	v.root.changeNotify("folder", fs.EntryDirectory)
++	_, err = v.Stat("folder/old")
++	require.NoError(t, err)
++	_, err = v.Stat("folder/disk-only")
++	require.ErrorIs(t, err, ENOENT)
++	require.True(t, folder.(*Dir).listed)
++
++	v.Shutdown()
++	v = start()
++	_, err = v.Stat("folder/disk-only")
++	require.NoError(t, err)
++	require.NoError(t, os.Remove(filepath.Join(root, "folder/old")))
++	putSnapshotTestFile(t, root, "folder/new", "new")
++	remote.offline.Store(false)
++	v.root.changeNotify("folder", fs.EntryDirectory)
++	node, err := v.Stat("folder/new")
++	require.NoError(t, err)
++	require.False(t, vfscache.IsSavedObject(node.(*File).getObject()))
++	entries, ok := v.snapshots.load(remote, "folder")
++	require.True(t, ok)
++	require.Len(t, entries, 1)
++	require.Equal(t, "folder/new", entries[0].Remote())
++}
++
++func TestSavedListingOlderResponseCannotReplaceNewer(t *testing.T) {
++	_, remote, start := snapshotTestVFS(t)
++	v := start()
++	defer v.Shutdown()
++	store := v.snapshots
++	oldRead, newRead := store.begin("folder"), store.begin("folder")
++	for _, read := range []struct {
++		token snapshotRead
++		leaf  string
++	}{{newRead, "new"}, {oldRead, "old"}} {
++		entries := fs.DirEntries{fs.NewDir("folder/"+read.leaf, time.Now())}
++		store.finish("folder", read.token, makeSnapshot(v.ctx, "folder", entries))
++	}
++	entries, ok := store.load(remote, "folder")
++	require.True(t, ok)
++	require.Len(t, entries, 1)
++	require.Equal(t, "folder/new", entries[0].Remote())
++}
++
++func TestSavedListingNamespaceChanges(t *testing.T) {
++	root, remote, start := snapshotTestVFS(t)
++	putSnapshotTestFile(t, root, "source/child/file", "data")
++	putSnapshotTestFile(t, root, "vanished/child/external", "data")
++	require.NoError(t, os.Mkdir(filepath.Join(root, "destination"), 0700))
++	v := start()
++	defer func() { v.Shutdown() }()
++	for _, name := range []string{"source/child/file", "vanished/child/external"} {
++		_, err := v.Stat(name)
++		require.NoError(t, err)
++	}
++	// The child must move even when it is absent from the in-memory tree.
++	v.Shutdown()
++	v = start()
++	require.NoError(t, v.Rename("source", "destination/moved"))
++	for _, dir := range []string{"source", "source/child"} {
++		_, ok := v.snapshots.load(remote, dir)
++		require.False(t, ok, dir)
++	}
++	entries, ok := v.snapshots.load(remote, "destination/moved/child")
++	require.True(t, ok)
++	require.Len(t, entries, 1)
++	require.Equal(t, "destination/moved/child/file", entries[0].Remote())
++	require.NoError(t, v.Rename("destination/moved/child/file", "destination/moved/child/renamed"))
++	entries, ok = v.snapshots.load(remote, "destination/moved/child")
++	require.True(t, ok)
++	require.Len(t, entries, 1)
++	require.Equal(t, "destination/moved/child/renamed", entries[0].Remote())
++	require.NoError(t, v.Remove("destination/moved/child/renamed"))
++	require.NoError(t, v.Remove("destination/moved/child"))
++	_, ok = v.snapshots.load(remote, "destination/moved/child")
++	require.False(t, ok)
++
++	require.NoError(t, os.RemoveAll(filepath.Join(root, "vanished")))
++	// An in-flight listing from before the removal must not re-create it.
++	revision := v.snapshots.begin("vanished/child")
++	v.root.changeNotify("vanished", fs.EntryDirectory)
++	_, err := v.Stat("vanished")
++	require.ErrorIs(t, err, ENOENT)
++	v.snapshots.finish("vanished/child", revision, makeSnapshot(v.ctx, "vanished/child", nil))
++	for _, dir := range []string{"vanished", "vanished/child"} {
++		_, ok = v.snapshots.load(remote, dir)
++		require.False(t, ok, dir)
++	}
++}
++
++func TestSavedListingPinEmptyFile(t *testing.T) {
++	root, remote, start := snapshotTestVFS(t)
++	const filename = "parent/child/empty"
++	putSnapshotTestFile(t, root, filename, "")
++	v := start()
++	defer func() { v.Shutdown() }()
++	_, err := rcPinFile(v.ctx, rc.Params{"file": filename, "pinned": true})
++	require.NoError(t, err)
++	require.True(t, v.cache.Complete(filename))
++	for _, dir := range []string{"", "parent", "parent/child"} {
++		require.True(t, v.snapshots.has(dir), dir)
++	}
++
++	v.Shutdown()
++	remote.offline.Store(true)
++	v = start()
++	data, err := v.ReadFile(filename)
++	require.NoError(t, err)
++	require.Empty(t, data)
++	require.Len(t, v.cache.PinsForRefresh(), 1)
++}
++
++func TestSavedListingOfflineWriteback(t *testing.T) {
++	for _, restart := range []bool{false, true} {
++		name := "reconnect"
++		if restart {
++			name = "restart with pending upload"
++		}
++		t.Run(name, func(t *testing.T) { testSavedListingWriteback(t, restart) })
++	}
++}
++
++func testSavedListingWriteback(t *testing.T, restart bool) {
++	root, remote, start := snapshotTestVFS(t)
++	const filename = "folder/file"
++	putSnapshotTestFile(t, root, filename, "original")
++	putSnapshotTestFile(t, root, "folder/uncached", "missing local contents")
++	v := start()
++	defer func() { v.Shutdown() }()
++	data, err := v.ReadFile(filename)
++	require.NoError(t, err)
++	require.Equal(t, "original", string(data))
++	require.True(t, v.cache.Complete(filename))
++	require.NoError(t, v.cache.SetPinned(filename, true))
++
++	v.Shutdown()
++	remote.offline.Store(true)
++	v = start()
++	node, err := v.Stat(filename)
++	require.NoError(t, err)
++	require.True(t, vfscache.IsSavedObject(node.(*File).getObject()))
++	require.ErrorIs(t, v.Remove(filename), vfscache.ErrSavedListing)
++	require.ErrorIs(t, v.Rename(filename, "folder/renamed"), vfscache.ErrSavedListing)
++	require.ErrorIs(t, node.SetModTime(time.Now()), vfscache.ErrSavedListing)
++	require.True(t, v.cache.Complete(filename))
++	require.Len(t, v.cache.PinsForRefresh(), 1)
++	require.NoError(t, v.cache.SetPinned(filename, false))
++
++	incomplete, err := v.OpenFile("folder/uncached", os.O_WRONLY, 0)
++	require.NoError(t, err)
++	_, err = incomplete.WriteString("would leave holes")
++	require.ErrorIs(t, err, vfscache.ErrSavedListing)
++	require.NoError(t, incomplete.Close())
++
++	writer, err := v.OpenFile(filename, os.O_WRONLY|os.O_APPEND, 0)
++	require.NoError(t, err)
++	_, err = writer.WriteString(" plus offline edit")
++	require.NoError(t, err)
++	removed, busy, err := v.cache.Evict(filename)
++	require.NoError(t, err)
++	require.False(t, removed)
++	require.True(t, busy)
++	require.NoError(t, writer.Close())
++	require.Eventually(t, func() bool { return remote.lookups.Load() > 0 }, 5*time.Second, 10*time.Millisecond)
++	removed, busy, err = v.cache.Evict(filename)
++	require.NoError(t, err)
++	require.False(t, removed)
++	require.True(t, busy, "queued offline data must remain busy after close")
++	require.Zero(t, remote.puts.Load())
++
++	if restart {
++		v.Shutdown()
++		v = start()
++	}
++	remote.offline.Store(false)
++	require.Eventually(t, func() bool {
++		data, err := os.ReadFile(filepath.Join(root, filename))
++		return err == nil && string(data) == "original plus offline edit"
++	}, 10*time.Second, 20*time.Millisecond)
++	require.Positive(t, remote.updates.Load())
++	require.Zero(t, remote.puts.Load(), "the existing remote object must be updated")
++}
+diff --git a/vfs/file.go b/vfs/file.go
+index 11d63d8..57e0a26 100644
+--- a/vfs/file.go
++++ b/vfs/file.go
+@@ -17,6 +17,7 @@ import (
+ 	"github.com/rclone/rclone/fs"
+ 	"github.com/rclone/rclone/fs/log"
+ 	"github.com/rclone/rclone/fs/operations"
++	"github.com/rclone/rclone/vfs/vfscache"
+ 	"github.com/rclone/rclone/vfs/vfscommon"
+ )
+ 
+@@ -226,7 +227,11 @@ func (f *File) rename(ctx context.Context, destDir *Dir, newName string) error {
+ 	oldPendingRenameFun := f.pendingRenameFun
+ 	oldPath := f._cachePath()
+ 	newCacheName := f._fixCachePath(newName)
++	saved := vfscache.IsSavedObject(f.o)
+ 	f.mu.RUnlock()
++	if saved {
++		return vfscache.ErrSavedListing
++	}
+ 
+ 	if features := d.Fs().Features(); features.Move == nil && features.Copy == nil {
+ 		err := fmt.Errorf("Fs %q can't rename files (no server-side Move or Copy)", d.Fs())
+@@ -251,6 +256,9 @@ func (f *File) rename(ctx context.Context, destDir *Dir, newName string) error {
+ 		d := f.d
+ 		f.mu.RUnlock()
+ 		var newObject fs.Object
++		if vfscache.IsSavedObject(o) {
++			return vfscache.ErrSavedListing
++		}
+ 		// if o is nil then are writing the file so no need to rename the object
+ 		if o != nil {
+ 			if o.Remote() == newPath {
+@@ -278,6 +286,13 @@ func (f *File) rename(ctx context.Context, destDir *Dir, newName string) error {
+ 				fs.Infof(f.Path(), "File.Rename failed in Cache: %v", err)
+ 			}
+ 		}
++		if newObject != nil && d.vfs.snapshots != nil {
++			if d.vfs.cache != nil {
++				d.vfs.snapshots.setPins(d.vfs.cache.PinsForRefresh())
++			}
++			record := snapshotMetadata(ctx, newObject)
++			d.vfs.snapshots.edit(o.Remote(), newObject.Remote(), &record)
++		}
+ 		// Update the node with the new details
+ 		fs.Debugf(f.Path(), "Updating file with %v %p", newObject, f)
+ 		// f.rename(destDir, newObject)
+@@ -435,6 +450,12 @@ func (f *File) Size() int64 {
+ 		}
+ 	}
+ 
++	if vfscache.IsSavedObject(f.o) && f.d.vfs.cache != nil {
++		if size, complete := f.d.vfs.cache.CompleteSize(f._cachePath()); complete {
++			return nonNegative(size)
++		}
++	}
++
+ 	// if o is nil it isn't valid yet or there are writers, so return the size so far
+ 	if f._writingInProgress() {
+ 		return f.size.Load()
+@@ -455,6 +476,9 @@ func (f *File) SetModTime(modTime time.Time) error {
+ 		return EROFS
+ 	}
+ 
++	if vfscache.IsSavedObject(f.o) && !f._writingInProgress() {
++		return vfscache.ErrSavedListing
++	}
+ 	f.pendingModTime = modTime
+ 
+ 	// set the time of the file in the cache
+@@ -479,6 +503,9 @@ func (f *File) _applyPendingModTime() error {
+ 	}
+ 	defer func() { f.pendingModTime = time.Time{} }()
+ 
++	if vfscache.IsSavedObject(f.o) {
++		return vfscache.ErrSavedListing
++	}
+ 	if f.o == nil {
+ 		return errors.New("cannot apply ModTime, file object is not available")
+ 	}
+@@ -545,6 +572,10 @@ func (f *File) setObject(o fs.Object) {
+ 	f.mu.Unlock()
+ 
+ 	// Release File.mu before calling Dir method
++	if d.vfs.snapshots != nil {
++		record := snapshotMetadata(f.ctx, o)
++		d.vfs.snapshots.edit("", o.Remote(), &record)
++	}
+ 	d.addObject(f)
+ }
+ 
+@@ -664,7 +695,11 @@ func (f *File) Remove() (err error) {
+ 	defer log.Trace(f.Path(), "")("err=%v", &err)
+ 	f.mu.RLock()
+ 	d := f.d
++	saved := vfscache.IsSavedObject(f.o)
+ 	f.mu.RUnlock()
++	if saved {
++		return vfscache.ErrSavedListing
++	}
+ 
+ 	if d.vfs.Opt.ReadOnly {
+ 		return EROFS
+@@ -678,11 +713,15 @@ func (f *File) Remove() (err error) {
+ 
+ 	f.muRW.Lock() // muRW must be locked before mu to avoid
+ 	f.mu.Lock()   // deadlock in RWFileHandle.openPending and .close
+-	if f.o != nil {
+-		err = f.o.Remove(f.ctx)
++	o := f.o
++	if o != nil {
++		err = o.Remove(f.ctx)
+ 	}
+ 	f.mu.Unlock()
+ 	f.muRW.Unlock()
++	if o != nil && err == nil {
++		d.vfs.snapshots.edit(o.Remote(), "", nil)
++	}
+ 	if err != nil {
+ 		if wasWriting {
+ 			// Ignore error deleting file if was writing it as it may not be uploaded yet
 diff --git a/vfs/pin_refresh.go b/vfs/pin_refresh.go
 new file mode 100644
-index 0000000..ac33544
+index 0000000..ea286dc
 --- /dev/null
 +++ b/vfs/pin_refresh.go
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,157 @@
 +package vfs
 +
 +import (
@@ -93,22 +1241,28 @@ index 0000000..ac33544
 +		}
 +		ci := fs.GetConfig(ctx)
 +		round := pinRefreshRound{
-+			list:     vfs.f.List,
++			list:     vfs.listForPinRefresh,
 +			listings: make(map[string]pinRefreshListing),
 +			normalize: func(name string) string {
 +				return operations.ToNormal(name, !ci.NoUnicodeNormalization, ci.IgnoreCaseSync || vfs.Opt.CaseInsensitive)
 +			},
 +		}
-+		for _, pin := range cache.PinsForRefresh() {
++		pins := cache.PinsForRefresh()
++		vfs.snapshots.setPins(pins)
++		checked := make(map[string]bool)
++		for _, pin := range pins {
 +			if ctx.Err() != nil {
 +				return
 +			}
 +			node, err := vfs.Stat(pin.Name)
++			vfs.savePinAncestors(pin.Name, checked)
++			found := err == nil && !node.IsDir()
++			needsConfirmation := found && needsPinConfirmation(node.(*File))
 +			switch {
-+			case err == nil && !node.IsDir():
++			case found && !needsConfirmation:
 +				recordPinRefresh(cache, pin, true)
 +				vfs.refreshPin(cache, pin.Name)
-+			case errors.Is(err, ENOENT), errors.Is(err, fs.ErrorDirNotFound), err == nil:
++			case needsConfirmation, errors.Is(err, ENOENT), errors.Is(err, fs.ErrorDirNotFound), err == nil:
 +				// The local backend can log listing errors and return an
 +				// incomplete listing with nil error.
 +				if !vfs.f.Features().IsLocal {
@@ -195,6 +1349,18 @@ index 0000000..ac33544
 +		fs.Errorf(name, "vfs cache: failed to download pinned file again: %v", err)
 +	}
 +}
++
++// A file from a fallback listing cannot reset the missing-round count.
++// Confirm it against a fresh backend listing just as for a missing file.
++func needsPinConfirmation(file *File) bool {
++	file.mu.RLock()
++	saved := vfscache.IsSavedObject(file.o)
++	dir := file.d
++	file.mu.RUnlock()
++	dir.mu.RLock()
++	defer dir.mu.RUnlock()
++	return saved || dir.listingFailed
++}
 diff --git a/vfs/pin_refresh_test.go b/vfs/pin_refresh_test.go
 new file mode 100644
 index 0000000..39f356a
@@ -248,15 +1414,84 @@ index 0000000..39f356a
 +		})
 +	}
 +}
+diff --git a/vfs/rc_pin_file.go b/vfs/rc_pin_file.go
+index f158306..69b1635 100644
+--- a/vfs/rc_pin_file.go
++++ b/vfs/rc_pin_file.go
+@@ -42,15 +42,28 @@ func rcPinFile(_ context.Context, in rc.Params) (rc.Params, error) {
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		_, err = io.Copy(io.Discard, handle)
++		copied, err := io.Copy(io.Discard, handle)
++		if err == nil && copied == 0 {
++			// Reading an empty file does not open its cache item.
++			_, err = handle.Seek(0, io.SeekEnd)
++		}
++		if err == nil {
++			// Read-only handles can close with a grace period. Persist the
++			// downloaded ranges before reporting a durable pin.
++			err = v.cache.Item(name).Sync()
++		}
+ 		if err == nil {
+ 			err = v.cache.SetPinned(name, true)
+ 		}
+ 		if err := errors.Join(err, handle.Close()); err != nil {
+ 			return nil, err
+ 		}
++		v.snapshots.setPins(v.cache.PinsForRefresh())
++		v.savePinAncestors(name, make(map[string]bool))
+ 	} else if err := v.cache.SetPinned(name, false); err != nil {
+ 		return nil, err
++	} else {
++		v.snapshots.setPins(v.cache.PinsForRefresh())
+ 	}
+ 	return rc.Params{"pinned": pinned}, nil
+ }
+diff --git a/vfs/read_write.go b/vfs/read_write.go
+index 56b9c46..f78032e 100644
+--- a/vfs/read_write.go
++++ b/vfs/read_write.go
+@@ -104,6 +104,12 @@ func (fh *RWFileHandle) openPending() (err error) {
+ 		return fmt.Errorf("open RW handle failed to open cache file: %w", err)
+ 	}
+ 
++	if vfscache.IsSavedObject(o) && !fh.readOnly() && fh.flags&os.O_TRUNC == 0 &&
++		!fh.d.vfs.cache.Complete(fh.file.CachePath()) {
++		_ = fh.item.Close(nil)
++		return vfscache.ErrSavedListing
++	}
++
+ 	size := fh._size() // update size in file and read size
+ 	if fh.flags&os.O_APPEND != 0 {
+ 		fh.offset = size
 diff --git a/vfs/vfs.go b/vfs/vfs.go
-index 6c0cb7d..6a4b7c2 100644
+index 6c0cb7d..521f0ed 100644
 --- a/vfs/vfs.go
 +++ b/vfs/vfs.go
-@@ -385,6 +385,9 @@ func (vfs *VFS) SetCacheMode(cacheMode vfscommon.CacheMode) {
+@@ -183,6 +183,7 @@ type VFS struct {
+ 	root        *Dir
+ 	Opt         vfscommon.Options
+ 	cache       *vfscache.Cache
++	snapshots   *snapshotStore
+ 	cancel      context.CancelFunc
+ 	cancelCache context.CancelFunc
+ 	usageMu     sync.Mutex
+@@ -245,6 +246,8 @@ func New(ctx context.Context, f fs.Fs, opt *vfscommon.Options) *VFS {
+ 	// Put the VFS into the active cache
+ 	active[configName] = append(active[configName], vfs)
+ 
++	vfs.snapshots = newSnapshotStore(ctx, f, &vfs.Opt)
++
+ 	// Create root directory
+ 	vfs.root = newDir(vfs, f, nil, fsDir)
+ 
+@@ -385,6 +388,10 @@ func (vfs *VFS) SetCacheMode(cacheMode vfscommon.CacheMode) {
  		vfs.Opt.CacheMode = cacheMode
  		vfs.cancelCache = cancel
  		vfs.cache = cache
 +		if cacheMode == vfscommon.CacheModeFull {
++			vfs.snapshots.setPins(cache.PinsForRefresh())
 +			go vfs.refreshPins(ctx, cache)
 +		}
  	}
@@ -275,10 +1510,134 @@ index eda07f9..7276b39 100644
  	used          int64            // total size of files in the cache
  	outOfSpace    bool             // out of space
 diff --git a/vfs/vfscache/item.go b/vfs/vfscache/item.go
-index 66b0756..1f66344 100644
+index 66b0756..e51cdb9 100644
 --- a/vfs/vfscache/item.go
 +++ b/vfs/vfscache/item.go
-@@ -916,7 +916,11 @@ func (item *Item) _checkObject(o fs.Object) error {
+@@ -75,12 +75,13 @@ type Item struct {
+ 
+ // Info is persisted to backing store
+ type Info struct {
+-	ModTime     time.Time     // last time file was modified
+-	ATime       time.Time     // last time file was accessed
+-	Size        int64         // size of the file
+-	Rs          ranges.Ranges // which parts of the file are present
+-	Fingerprint string        // fingerprint of remote object
+-	Dirty       bool          // set if the backing file has been modified
++	ModTime         time.Time     // last time file was modified
++	ATime           time.Time     // last time file was accessed
++	Size            int64         // size of the file
++	Rs              ranges.Ranges // which parts of the file are present
++	Fingerprint     string        // fingerprint of remote object
++	ResolveOnUpload bool          `json:",omitempty"` // resolve a saved object before writing it back
++	Dirty           bool          // set if the backing file has been modified
+ }
+ 
+ // Items are a slice of *Item ordered by ATime
+@@ -619,7 +620,7 @@ func (item *Item) open(o fs.Object) (err error) {
+ 	item.mu.Lock()
+ 
+ 	// Create the downloaders
+-	if item.o != nil {
++	if item.o != nil && !IsSavedObject(item.o) {
+ 		item.downloaders = downloaders.New(item.c.ctx, item, item.c.opt, item.name, item.o)
+ 	}
+ 
+@@ -651,11 +652,23 @@ func (item *Item) _store(ctx context.Context, storeFn StoreFn) (err error) {
+ 	// Object has disappeared if cacheObj == nil
+ 	if cacheObj != nil {
+ 		o, name := item.o, item.name
++		if item.info.ResolveOnUpload && !item._present() {
++			return fmt.Errorf("vfs cache: saved-listing writeback has missing data: %w", ErrSavedListing)
++		}
++		resolve := item.info.ResolveOnUpload || IsSavedObject(o)
+ 		unlockMutexForCall(&item.mu, func() {
++			if resolve {
++				o, err = item.c.fremote.NewObject(ctx, name)
++				if errors.Is(err, fs.ErrorObjectNotFound) {
++					o = nil
++				} else if err != nil {
++					return
++				}
++			}
+ 			o, err = operations.Copy(ctx, item.c.fremote, o, name, cacheObj)
+ 		})
+ 		if err != nil {
+-			if errors.Is(err, fs.ErrorCantUploadEmptyFiles) {
++			if !resolve && errors.Is(err, fs.ErrorCantUploadEmptyFiles) {
+ 				fs.Errorf(name, "Writeback failed: %v", err)
+ 				return nil
+ 			}
+@@ -679,6 +692,7 @@ func (item *Item) _store(ctx context.Context, storeFn StoreFn) (err error) {
+ 
+ 	// Show item is clean and is eligible for cache removal
+ 	item.info.Dirty = false
++	item.info.ResolveOnUpload = false
+ 	err = item._save()
+ 	if err != nil {
+ 		fs.Errorf(item.name, "vfs cache: failed to write metadata file: %v", err)
+@@ -773,7 +787,7 @@ func (item *Item) _actualClose(storeFn StoreFn, syncWriteBack bool) (err error)
+ 	// FIXME It would be nice to do this asynchronously however it
+ 	// would require keeping the downloaders alive after the item
+ 	// has been closed
+-	if item.info.Dirty && item.o != nil {
++	if item.info.Dirty && item.o != nil && !item.info.ResolveOnUpload {
+ 		err = item._ensure(0, item.info.Size)
+ 		if err != nil {
+ 			return fmt.Errorf("vfs cache: failed to download missing parts of cache file: %w", err)
+@@ -820,10 +834,10 @@ func (item *Item) _actualClose(storeFn StoreFn, syncWriteBack bool) (err error)
+ 	// if the item hasn't been changed but has been completed then
+ 	// set the modtime from the object otherwise set it from the info
+ 	if item._exists() {
+-		if !item.info.Dirty && item.o != nil {
+-			item._setModTime(item.o.ModTime(item.c.ctx))
+-		} else {
++		if item.info.Dirty || item.o == nil {
+ 			item._setModTime(item.info.ModTime)
++		} else if !IsSavedObject(item.o) {
++			item._setModTime(item.o.ModTime(item.c.ctx))
+ 		}
+ 	}
+ 
+@@ -859,13 +873,16 @@ func (item *Item) _actualClose(storeFn StoreFn, syncWriteBack bool) (err error)
+ // metaDirty will be false.
+ func (item *Item) reload(ctx context.Context) error {
+ 	item.mu.Lock()
+-	dirty := item.info.Dirty
++	dirty, resolve := item.info.Dirty, item.info.ResolveOnUpload
+ 	item.mu.Unlock()
+ 	if !dirty {
+ 		return nil
+ 	}
+ 	// see if the object still exists
+-	obj, _ := item.c.fremote.NewObject(ctx, item.name)
++	var obj fs.Object
++	if !resolve {
++		obj, _ = item.c.fremote.NewObject(ctx, item.name)
++	}
+ 	// open the file with the object (or nil)
+ 	err := item.Open(obj)
+ 	if err != nil {
+@@ -898,7 +915,11 @@ func (item *Item) reload(ctx context.Context) error {
+ //
+ // call with lock held
+ func (item *Item) _checkObject(o fs.Object) error {
+-	if o == nil {
++	if IsSavedObject(o) {
++		// A saved listing carries no evidence of a remote change. Keep
++		// the fingerprint and size of any existing local copy intact.
++		item.info.ResolveOnUpload = true
++	} else if o == nil {
+ 		if item.info.Fingerprint != "" {
+ 			// no remote object && local object
+ 			// remove local object unless dirty
+@@ -912,11 +933,18 @@ func (item *Item) _checkObject(o fs.Object) error {
+ 			// OK
+ 		}
+ 	} else {
++		if !item.info.Dirty && item.opens == 0 {
++			item.info.ResolveOnUpload = false
++		}
+ 		remoteFingerprint := fs.Fingerprint(item.c.ctx, o, item.c.opt.FastFingerprint)
  		fs.Debugf(item.name, "vfs cache: checking remote fingerprint %q against cached fingerprint %q", remoteFingerprint, item.info.Fingerprint)
  		if item.info.Fingerprint != "" {
  			// remote object && local object
@@ -291,12 +1650,43 @@ index 66b0756..1f66344 100644
  				if !item.info.Dirty {
  					fs.Debugf(item.name, "vfs cache: removing cached entry as stale (remote fingerprint %q != cached fingerprint %q)", remoteFingerprint, item.info.Fingerprint)
  					item._remove("stale (remote is different)")
+@@ -1250,7 +1278,7 @@ func (item *Item) _ensure(offset, size int64) (err error) {
+ 	// Check to see if we are about to request data beyond of the size of
+ 	// the remote object. This can happen if the the cached range metadata
+ 	// is out of sync with the cache file after an unclean shutdown.
+-	if item.o != nil {
++	if item.o != nil && !IsSavedObject(item.o) {
+ 		if remoteSize := item.o.Size(); remoteSize >= 0 && offset+size > remoteSize {
+ 			beyond := ranges.Range{Pos: remoteSize, Size: offset + size - remoteSize}
+ 			if !item.info.Rs.Present(beyond) {
+@@ -1264,6 +1292,12 @@ func (item *Item) _ensure(offset, size int64) (err error) {
+ 	}
+ 	r := ranges.Range{Pos: offset, Size: size}
+ 	present := item.info.Rs.Present(r)
++	if IsSavedObject(item.o) {
++		if !present {
++			return ErrSavedListing
++		}
++		return nil
++	}
+ 	/* This statement simulates a cache space error for test purpose */
+ 	/* if present != true && item.info.Rs.Size() > 32*1024*1024 {
+ 		return errors.New("no space left on device")
+@@ -1318,7 +1352,7 @@ func (item *Item) _written(offset, size int64) {
+ //
+ // call with lock held
+ func (item *Item) _updateFingerprint() {
+-	if item.o == nil {
++	if item.o == nil || IsSavedObject(item.o) {
+ 		return
+ 	}
+ 	oldFingerprint := item.info.Fingerprint
 diff --git a/vfs/vfscache/offline.go b/vfs/vfscache/offline.go
 new file mode 100644
-index 0000000..3364d7f
+index 0000000..cf30044
 --- /dev/null
 +++ b/vfs/vfscache/offline.go
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,90 @@
 +package vfscache
 +
 +import (
@@ -371,15 +1761,21 @@ index 0000000..3364d7f
 +
 +// Complete reports whether the whole content of name is in the cache.
 +func (c *Cache) Complete(name string) bool {
++	_, complete := c.CompleteSize(name)
++	return complete
++}
++
++// CompleteSize returns the size of a fully cached file.
++func (c *Cache) CompleteSize(name string) (size int64, complete bool) {
 +	c.mu.Lock()
 +	item := c.item[name]
 +	c.mu.Unlock()
 +	if item == nil {
-+		return false
++		return 0, false
 +	}
 +	item.mu.Lock()
 +	defer item.mu.Unlock()
-+	return !item.beingReset && item._exists() && item._present()
++	return item.info.Size, !item.beingReset && item._exists() && item._present()
 +}
 diff --git a/vfs/vfscache/offline_test.go b/vfs/vfscache/offline_test.go
 new file mode 100644
@@ -501,6 +1897,52 @@ index 0000000..485412b
 +	require.NoError(t, err)
 +	require.False(t, dropped)
 +	require.True(t, c.pins[name])
++}
+diff --git a/vfs/vfscache/saved_object.go b/vfs/vfscache/saved_object.go
+new file mode 100644
+index 0000000..4d2019c
+--- /dev/null
++++ b/vfs/vfscache/saved_object.go
+@@ -0,0 +1,40 @@
++package vfscache
++
++import (
++	"context"
++	"errors"
++	"io"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/fs/hash"
++)
++
++// ErrSavedListing indicates an operation needs a live object.
++var ErrSavedListing = errors.New("operation requires a live remote object")
++
++// SavedObject carries only the metadata from a saved directory listing.
++type SavedObject struct {
++	fs.ObjectInfo
++}
++
++var _ fs.Object = (*SavedObject)(nil)
++
++func (*SavedObject) Hash(context.Context, hash.Type) (string, error) { return "", ErrSavedListing }
++func (*SavedObject) SetModTime(context.Context, time.Time) error     { return ErrSavedListing }
++func (*SavedObject) Open(context.Context, ...fs.OpenOption) (io.ReadCloser, error) {
++	return nil, ErrSavedListing
++}
++func (*SavedObject) Update(context.Context, io.Reader, fs.ObjectInfo, ...fs.OpenOption) error {
++	return ErrSavedListing
++}
++func (*SavedObject) Remove(context.Context) error { return ErrSavedListing }
++func (*SavedObject) Metadata(context.Context) (fs.Metadata, error) {
++	return nil, ErrSavedListing
++}
++
++// IsSavedObject reports whether o came from a saved listing.
++func IsSavedObject(o fs.Object) bool {
++	_, ok := o.(*SavedObject)
++	return ok
 +}
 diff --git a/vfs/vfscommon/options.go b/vfs/vfscommon/options.go
 index 927fff6..33d984f 100644

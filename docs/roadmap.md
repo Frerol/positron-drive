@@ -20,7 +20,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 12 | Follow Proton's cryptographic model change | Done for v0.4.0 (`f2f3e28`: watched, users told). The upgrade waits for upstream and ships in a later version, **time-critical** (end of 2026 or early 2027) |
 | 13 | Detect an expired session while mounted, without reading log text | Done |
 | 14 | Clean up pins of files deleted on another device | Done |
-| 15 | Keep folder listings on disk for offline use | Planned |
+| 15 | Keep folder listings on disk for offline use | Done |
 | 16 | Mount without a connection | Planned |
 | 17 | Event-based sync | Implemented and checked with a real account; listings kept 40 min. The pin refresher reacting to events still to follow (after 14 and 15) |
 
@@ -163,7 +163,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Why:** offline, only folders opened since the mount started are listed, because listings are kept in memory. After a remount without a connection (once item 16 exists) or a restart of rclone, kept files in unopened folders cannot be reached by browsing.
 
-**Plan:** in `vfs-offline.patch`, save each successful directory listing under the cache (for example `cache/vfsDirs/positron-drive/<path>.json`, written atomically) and load it when a listing fails and none is in memory. Prefer the folders of kept files: save those listings eagerly when pinning and in the pin refresher. Saved listings follow renames and deletes made through the mount, like pins. Test with `tests/offline-cache.sh`: kept files stay listed after the mount restarts while the server is stopped. **Effort:** medium.
+**Done.** The VFS saves successful folder listings under the cache and uses them after a failed remote listing if there is no listing in memory. Pinning and the pin refresher fill in the ancestors of kept files. Snapshots follow moves and deletes through the mount. An offline edit survives a restart and looks up the live object again before upload. See [Saved folder listings](rclone-patches.md#saved-folder-listings).
 
 ### 16. Mount without a connection
 
@@ -191,6 +191,6 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 Found while working on the items above. Each is now planned as an item (12–17); they stay listed here until they ship.
 
 - **Proton's cryptographic model change will stop the drive until rclone and the CLI follow.** See [item 12](#12-follow-protons-cryptographic-model-change).
-- **Offline, only folders opened since the mount started are listed.** Listings are kept in memory, not on disk. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
+- **Offline browsing requires a listing in memory or on disk.** Kept-file folders and their ancestors receive priority within the bounded listing cache. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
 - **The drive cannot be mounted offline.** The backend signs in when the mount starts. See [item 16](#16-mount-without-a-connection).
 - **The pin refresher does not react to Drive events yet**: kept files that change elsewhere are fetched at its next 30 min round. See [item 17](#17-event-based-sync).

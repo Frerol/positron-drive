@@ -6,7 +6,7 @@ The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964d
 | --- | --- |
 | [`patches/vfs-evict-file.patch`](../patches/vfs-evict-file.patch) | rc call `vfs/evict-file` and `Cache.Evict` |
 | [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, and pin checks in cleanup and eviction. Depends on the first patch |
-| [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: last known listings, fingerprint tolerance and pin refresh with confirmed remote deletion cleanup. Depends on the second patch |
+| [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: persistent folder listings, fingerprint tolerance and pin refresh with confirmed remote deletion cleanup. Depends on the second patch |
 | [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error and reports startup and session state. Touches only `backend/protondrive` |
 | [`patches/protondrive-change-notify.patch`](../patches/protondrive-change-notify.patch) | `ChangeNotify` for the Proton Drive backend: the mount follows Drive events. Touches only `backend/protondrive`; needs the two module patches below |
 
@@ -73,17 +73,27 @@ The backend also reports `ok` when startup succeeds, `offline` for a `proton.Net
 
 ## Offline behaviour (`vfs-offline.patch`)
 
-Upstream rclone is built for a connected remote. Three changes make cached and pinned files usable without a connection:
+Upstream rclone is built for a connected remote. These changes make cached and pinned files usable without a connection:
 
 | Change | Upstream behaviour | Patched behaviour |
 | --- | --- | --- |
-| **Last known listing** (`vfs/dir.go`) | When a directory listing is older than `--dir-cache-time` (5 min by default), the next access re-lists it; if that fails, the access fails (`EIO`), even for fully cached files. Listings unused for twice that time are forgotten. | If a refresh fails and the directory was listed before, the last listing is kept, the error is logged (*Using the last directory listing … as refreshing it failed*), and the remote is retried after `min(30 s, --dir-cache-time)`. Listings are no longer forgotten by the cleanup timer. A directory never listed in this mount still needs the remote. |
+| **Last known listing** (`vfs/dir.go`) | When a directory listing is older than `--dir-cache-time` (5 min by default), the next access re-lists it; if that fails, the access fails (`EIO`), even for fully cached files. Listings unused for twice that time are forgotten. | If a refresh fails and the directory was listed before, the last listing is kept, the error is logged (*Using the last directory listing … as refreshing it failed*), and the remote is retried after `min(30 s, --dir-cache-time)`. Listings are no longer forgotten by the cleanup timer. If the remote listing fails and there is no listing in memory, the VFS tries the saved listing and logs its use at info level. |
 | **Fingerprint tolerance** (`vfs/vfscache/item.go`, `offline.go`) | Opening a cached file compares the cache's fingerprint (`size,modtime,hash`) with the remote's. The Proton Drive backend fetches the hash over the network when the listing lacks it, and leaves it out when that fails, so the fingerprints differ and **the complete cached copy is deleted**. | A fingerprint that only lacks trailing parts counts as the same (`sameFingerprint`); the cached fingerprint is upgraded when the full one is available again. Unit-tested in `offline_test.go`. |
 | **Pin refresher** (`vfs/pin_refresh.go`) | A pinned file that changed on the remote loses its cached copy the next time it is opened, and stays incomplete. | With `--vfs-cache-mode full`, every `--vfs-pin-refresh-interval` (30 min by default, `0` disables it; a new option added by the patch) a background task opens each pinned file (which compares it with the current listing and drops a stale copy) and downloads it again if it is no longer complete. Three confirmed missing rounds remove the pin and return the cached copy to normal cleanup. |
 
 The refresher checks apparently missing paths with the backend's `List` method, bypassing the VFS directory cache. It reuses each direct listing within that round. If the parent returns `fs.ErrorDirNotFound`, the nearest ancestor it can list successfully must omit the next path component. Proton Drive treats a cached inactive folder as missing so that the refresher still needs a successful ancestor listing. Other listing errors and stale VFS listings do not confirm a deletion. Presence resets the count, and an inconclusive round leaves it alone. The count lives in memory and starts over at mount startup. The refresher uses the ordinary atomic pin write with rollback and logs successful removals at info level. It skips deletion confirmation on rclone's local backend because that backend can omit entries on error while returning a successful listing.
 
-What still needs a connection: starting the mount (the Proton Drive backend signs in when it starts), folders never opened since the mount started, files never cached, and uploads (they wait in the cache).
+### Saved folder listings
+
+For the app's full-cache, unfiltered mount, successful listings replace snapshots in `<cache dir>/vfsDirs/<remote>/<SHA-256 of the remote identity>/<SHA-256 of the folder path>.json`. Each snapshot stores its path and the names, types, sizes and modification times of its entries. Size and modification time are the metadata parts of rclone's fingerprint. Saving a listing does not make a hash request for every file. The file cache retains its existing fingerprints and cached ranges.
+
+Snapshots use a temporary 0600 file in the same directory, followed by a sync and an atomic rename. Typical entries take about 70–120 bytes each, depending on the length of the name, plus filesystem allocation overhead. Each remote root keeps up to 4,096 snapshots and 32 MiB of JSON, with a 4 MiB limit per listing. Cleanup prefers the folders of kept files and their ancestors, then retains newer snapshots before older ones. Removing the app's cache or data also removes the saved listings.
+
+Pinning and the pin refresher fill missing snapshots for the file's folder and its ancestors. Successful moves and deletes through the mount update the parent snapshots, move the saved subtree to its new path, or remove it. A successful parent listing that no longer contains a folder removes its saved subtree. Drive events mark the in-memory view stale so the next successful listing can replace the saved copy. Only direct backend listings can confirm a pin's absence.
+
+Files reconstructed from disk use metadata-only objects. Remote reads of uncached ranges, renames, deletes and remote metadata changes via these objects return an error. A saved object cannot invalidate a cached copy or replace its fingerprint. Editing a fully cached file or explicitly truncating it uses the ordinary dirty cache. Before writeback, rclone resolves the current backend object by path. A lookup failure keeps the upload queued. A confirmed missing object follows the normal creation path. The lookup requirement is saved with dirty cache metadata so it also applies after a restart. A non-truncating write that needs unavailable file content fails before accepting data.
+
+Starting the mount still requires a connection for Proton Drive sign-in. Folders without a listing, uncached file content and pending uploads need a connection.
 
 ## Change notifications (`protondrive-change-notify.patch` and the module patches)
 
