@@ -89,3 +89,34 @@ tray=$(pgrep -P "$apprun" -f "$root/tray" || :)
 if [[ -n "$tray" ]] && ! ends "$tray"; then fail 'The tray started although the runtime was gone.'; fi
 kill -KILL "$apprun" 2>/dev/null || :
 printf '%s\n' 'The tray ends when AppRun or the AppImage runtime is killed.'
+
+# Check the fallback's process identity without launching AppRun or a dialog.
+(
+    source "$project/app/AppRun"
+    # A process name with a space and a closing parenthesis exercises stat parsing.
+    bash -c 'printf "%s" "test ) runtime" > /proc/self/comm; while :; do sleep .1; done' &
+    fallback_runtime=$!
+    trap 'kill "$fallback_runtime" 2>/dev/null || :; wait "$fallback_runtime" 2>/dev/null || :' EXIT
+    for attempt in {1..50}; do
+        [[ $(cat "/proc/$fallback_runtime/comm") == "test ) runtime" ]] && break
+        sleep .02
+    done
+    [[ $(cat "/proc/$fallback_runtime/comm") == "test ) runtime" ]] || fail 'Could not set the fake runtime name.'
+    expected=$(sed 's/.*) //' "/proc/$fallback_runtime/stat" | cut -d ' ' -f 20)
+    [[ -n "$expected" ]] || fail 'Could not read the fake runtime start time.'
+    runtime_matches "$fallback_runtime" "$expected" || fail 'The fallback missed the original runtime.'
+    if runtime_matches "$fallback_runtime" "$((expected + 1))"; then
+        fail 'The fallback accepted a reused runtime PID.'
+    fi
+    runtime_matches "$fallback_runtime" '' || fail 'Without a start time, the fallback ended a running runtime.'
+    kill "$fallback_runtime"
+    wait "$fallback_runtime" 2>/dev/null || :
+    trap - EXIT
+    if runtime_matches "$fallback_runtime" "$expected"; then
+        fail 'The fallback accepted an ended runtime.'
+    fi
+    if runtime_matches "$fallback_runtime" ''; then
+        fail 'Without a start time, the fallback accepted an ended runtime.'
+    fi
+)
+printf '%s\n' 'The fallback checks the runtime start time as well as its PID.'

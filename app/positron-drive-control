@@ -367,7 +367,7 @@ case "${1:-}" in
         if ! systemctl --user is-active --quiet "$app_scope"; then
             say 'Open Positron Drive to mount the drive. It stays mounted while the app is open.' \
                 'Abra o Positron Drive para montar o drive. Ele fica montado enquanto o app estiver aberto.' >&2
-            exit 1
+            exit 7
         fi
         systemctl --user start "$unit"
         for attempt in {1..20}; do

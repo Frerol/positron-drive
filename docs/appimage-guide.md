@@ -20,4 +20,4 @@ The optional Dolphin integration from the project repository adds per-file badge
 
 ## System tray
 
-On desktops with a supported system tray and Qt 6 Widgets, launch the AppImage to open the setup window and display an icon in the tray. Close the setup window to keep the tray running. The tray menu shows mount status and opens the settings or mounted folder. **About** shows the Positron Drive version. Quitting the tray leaves the mount running under the user service. Desktop sessions without a supported tray can still use the setup window.
+On desktops with a supported system tray and Qt 6 Widgets, launch the AppImage to open the setup window and display an icon in the tray. Close the setup window to keep the tray running. The tray menu shows mount status and opens the settings or mounted folder. **About** shows the Positron Drive version. **Quit** waits for any settings action in progress and asks before unmounting a mounted drive. Desktop sessions without a supported tray can still use the setup window.

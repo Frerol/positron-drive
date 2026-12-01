@@ -1,4 +1,26 @@
 #!/bin/bash
+# Field 22 is the twentieth field after comm, which can contain spaces and ')'.
+runtime_start_time() {
+    local stat
+    local -a fields
+    stat=$(cat -- "/proc/$1/stat" 2>/dev/null) || return 1
+    read -r -a fields <<< "${stat##*)}"
+    [[ ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
+    [[ ${fields[0]} != Z && ${fields[0]} != X ]] || return 1
+    printf '%s\n' "${fields[19]}"
+}
+
+runtime_matches() {
+    local current
+    # Without a recorded start time, fall back to the PID alone rather than
+    # ending the app at once.
+    if [[ -z $2 ]]; then kill -0 "$1" 2>/dev/null; return; fi
+    current=$(runtime_start_time "$1") && [[ "$current" == "$2" ]]
+}
+
+# Allow the process identity check to be tested without starting the app.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 set -euo pipefail
 umask 077
 appdir=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -58,6 +80,13 @@ fi
 # its window (the tray watches the request file) and exits.
 app_scope=positron-drive-app.scope
 show_request="${XDG_RUNTIME_DIR:-/run/user/$UID}/positron-drive-app/show"
+if [[ -n ${APPIMAGE:-} && ( ${POSITRON_DRIVE_SCOPE:-} != "$app_scope" ||
+                            -z ${POSITRON_DRIVE_RUNTIME_PID:-} ) ]]; then
+    export POSITRON_DRIVE_RUNTIME_PID=$PPID
+    # Carry the original runtime identity across the systemd-run re-exec.
+    runtime_start=$(runtime_start_time "$POSITRON_DRIVE_RUNTIME_PID") || runtime_start=
+    export POSITRON_DRIVE_RUNTIME_START=$runtime_start
+fi
 if [[ ${POSITRON_DRIVE_SCOPE:-} != "$app_scope" ]]; then
     if systemctl --user is-active --quiet "$app_scope" 2>/dev/null; then
         mkdir -p -- "${show_request%/*}"
@@ -74,7 +103,6 @@ fi
 # (POSITRON_DRIVE_APPRUN_PID) or when the AppImage runtime that started AppRun,
 # which stays outside the scope, ends (POSITRON_DRIVE_RUNTIME_PID).
 export POSITRON_DRIVE_APPRUN_PID=$$
-if [[ -n ${APPIMAGE:-} ]]; then export POSITRON_DRIVE_RUNTIME_PID=$PPID; fi
 # --autostart (from the autostart entry): open in the tray and mount the drive.
 autostart=
 if [[ ${1:-} == --autostart ]]; then autostart=--autostart; fi
@@ -206,6 +234,11 @@ pick_file() {
     fi
 }
 
+mount_scope_message() {
+    message "$(t 'Open Positron Drive to mount the drive. It stays mounted while the app is open.' \
+        'Abra o Positron Drive para montar o drive. Ele fica montado enquanto o app estiver aberto.')"
+}
+
 run_task() {
     local task=$1 result code question
     shift
@@ -234,6 +267,8 @@ run_task() {
             if confirm "$question" "$(t 'Unmount anyway' 'Desmontar mesmo assim')" "$(t 'Keep mounted' 'Manter montado')"; then
                 run_task unmount --force
             fi
+        elif [[ "$task" == mount && "$code" == 7 ]]; then
+            mount_scope_message
         elif [[ "$task" == login ]]; then
             message "$(t 'Sign-in or setup failed. Check your browser, desktop keyring and secret-tool. Unmount before signing in again.' \
                 'Falha no login ou na configuração. Verifique o navegador, o chaveiro e o secret-tool. Desmonte o drive antes de entrar novamente.')"
@@ -282,11 +317,15 @@ quit_app() {
 # whole scope (this shell and any open dialog), which unmounts the drive.
 if [[ -n ${POSITRON_DRIVE_RUNTIME_PID:-} ]]; then
     (
-        while kill -0 "$POSITRON_DRIVE_RUNTIME_PID" 2>/dev/null; do sleep 2; done
+        while runtime_matches "$POSITRON_DRIVE_RUNTIME_PID" "${POSITRON_DRIVE_RUNTIME_START:-}"; do sleep 2; done
         systemctl --user stop "$app_scope"
     ) &
 fi
-if [[ -n "$autostart" ]]; then "$control" mount >/dev/null 2>&1 || :; fi
+if [[ -n "$autostart" ]]; then
+    status=0
+    "$control" mount >/dev/null 2>&1 || status=$?
+    if [[ "$status" == 7 ]]; then mount_scope_message; fi
+fi
 while :; do
     read -r mounted automatic uploads problem < <("$control" status)
     drive_state=$(t unmounted desmontado)

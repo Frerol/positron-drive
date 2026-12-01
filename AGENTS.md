@@ -119,7 +119,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 **Controller and service**
 - The controller is the **only** place that does work. UIs call it; they never call rclone, systemd or the Proton CLI themselves. The Dolphin action runs `control pin`/`unpin` too.
 - Its interface is a contract shared by `app/tray.cpp`, the fallback menu in `app/AppRun`, `tests/` and the docs: the `status` output (`mounted|unmounted enabled|disabled UPLOADS none|offline|signin|failed`),
-  the `release` exit codes (**3** busy, **4** pinned, 2 usage, 1 other), `set-cache-limit`'s **4** (kept files exceed the limit), the `cache` output (`LIMIT USED PINNED`) and `unmount`'s **5** (uploads pending; `--force` overrides). Change them everywhere at once, and update `docs/architecture.md` §4.
+  the `release` exit codes (**3** busy, **4** pinned, 2 usage, 1 other), `set-cache-limit`'s **4** (kept files exceed the limit), the `cache` output (`LIMIT USED PINNED`), `unmount`'s **5** (uploads pending; `--force` overrides), and `mount`'s **7** (app scope inactive). Change them everywhere at once, and update `docs/architecture.md` §4.
 - Never act on a mount whose source is not exactly `positron-drive:`. Only detach our own mount when `stat` reports *Transport endpoint is not connected*.
 - The rc API runs with `--rc-no-auth`, which is only safe because it listens on `unix://$XDG_RUNTIME_DIR/positron-drive/rc.sock` in a 0700 runtime directory. **Never** expose it on TCP.
 - Keep `umask 077` and the `RCLONE_CONFIG`/`RCLONE_CACHE_DIR` exports, so the app never touches the user's own rclone config or cache.

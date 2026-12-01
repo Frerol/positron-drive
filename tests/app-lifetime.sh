@@ -45,7 +45,9 @@ if grep -Fxq '[Install]' "$unit"; then fail 'The mount unit can still be enabled
 
 # Without the app (no scope), mount refuses and does not start the unit.
 : > "$TEST_LOG"
-if message=$("$control" mount 2>&1); then fail 'Mounted without the app.'; fi
+code=0
+message=$("$control" mount 2>&1) || code=$?
+[[ "$code" == 7 ]] || fail "Expected exit 7 without the app scope, got $code."
 [[ "$message" == *'Open Positron Drive to mount the drive'* ]] || fail "Unexpected message: $message"
 [[ ! -s "$TEST_LOG" ]] || fail "Acted without the app: $(cat "$TEST_LOG")"
 touch "$SCOPE_STATE"

@@ -46,7 +46,10 @@ case "$1" in
         if [[ -f "$HOME/problem" ]]; then problem=$(cat "$HOME/problem"); fi
         printf '%s %s %s %s\n' "$drive" "$auto" "$uploads" "$problem"
         ;;
-    mount) touch "$HOME/mounted" ;;
+    mount)
+        if [[ -f "$HOME/no-scope" ]]; then exit 7; fi
+        touch "$HOME/mounted"
+        ;;
     unmount)
         if [[ -f "$HOME/unmount-fails" ]]; then exit 1; fi
         if [[ -f "$HOME/uploads" && "${2:-}" != --force ]]; then cat "$HOME/uploads"; exit 5; fi
@@ -383,6 +386,30 @@ esac
     window.closeQuits = false;
     if (!QFile::remove(mountedFile) || !waitState(false, false)) {
         return 56;
+    }
+
+    // A quit requested while mounting must use the post-action status.
+    if (!writeFile("uploads", "3\n")) {
+        return 57;
+    }
+    auto deferredQuit = answerBox("quitQuestion", "Quit and unmount");
+    auto forceUnmount = answerBox("uploadsQuestion", "Unmount anyway");
+    window.mountAtStart();
+    window.requestQuit();
+    if (quitCalled || !waitFor([&] { return quitCalled; }) || !*deferredQuit || !*forceUnmount
+        || QFile::exists(mountedFile) || !QFile::remove(home.path() + "/uploads")) {
+        return 58;
+    }
+    if (!waitState(false, false) || !writeFile("no-scope", {})) {
+        return 59;
+    }
+    quitCalled = false;
+    window.mountAtStart();
+    window.requestQuit();
+    if (quitCalled || !waitFor([&] { return quitCalled; })
+        || !showsFeedback("Open Positron Drive to mount the drive. It stays mounted while the app is open.")
+        || !QFile::remove(home.path() + "/no-scope")) {
+        return 60;
     }
 
     // Choosing a language translates the window at once and saves the choice for

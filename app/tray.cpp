@@ -24,6 +24,7 @@
 #include <QRegularExpression>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QStyle>
@@ -259,6 +260,8 @@ QString ui(const char *english)
          "O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente."},
         {"Turn off \"Keep in cache\" in Dolphin before freeing this file.",
          "Desmarque \"Manter no cache\" no Dolphin antes de liberar este arquivo."},
+        {"Open Positron Drive to mount the drive. It stays mounted while the app is open.",
+         "Abra o Positron Drive para montar o drive. Ele fica montado enquanto o app estiver aberto."},
         {"The action failed. Check setup, FUSE and network access. "
          "For mount details, run journalctl --user -u positron-drive.service.",
          "A ação falhou. Verifique a configuração, o FUSE e a conexão. "
@@ -511,9 +514,10 @@ public:
                 unmountRequested = false; // the drive stays mounted, so a later drop is unexpected
             }
             if (action == "unmount" && code == 5 && status == QProcess::NormalExit) {
-                action.clear();
                 showFeedback({});
-                if (confirmUnmount(output.toInt())) {
+                const bool force = confirmUnmount(output.toInt());
+                action.clear();
+                if (force) {
                     run("unmount", {"--force"});
                 } else {
                     quitAfterUnmount = false; // "Keep mounted" also keeps the app open
@@ -531,6 +535,8 @@ public:
                 }
             } else if (action == "login") {
                 showFeedback(ui("Sign-in or setup failed. Check your browser, keyring and secret-tool."));
+            } else if (action == "mount" && code == 7 && status == QProcess::NormalExit) {
+                showFeedback(ui("Open Positron Drive to mount the drive. It stays mounted while the app is open."));
             } else if (action == "release" && code == 3) {
                 showFeedback(ui("The file is open or pending upload. Close it or wait, then try again."));
             } else if (action == "set-cache-limit" && code == 4) {
@@ -563,16 +569,22 @@ public:
         connect(&task, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
                 action.clear();
+                quitAfterUnmount = false;
                 showFeedback(ui("Could not start the Positron Drive controller."));
                 refresh();
             }
         });
-        connect(&probe, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+        connect(&probe, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             const auto state = probe.readAllStandardOutput().simplified().split(' ');
+            if (probeObsolete) {
+                probeObsolete = false;
+                refresh();
+                return;
+            }
             if (!action.isEmpty()) {
                 return;
             }
-            known = code == 0 && state.size() >= 2 && state.size() <= 4;
+            known = status == QProcess::NormalExit && code == 0 && state.size() >= 2 && state.size() <= 4;
             if (known) {
                 const QSignalBlocker first(&mounted);
                 const QSignalBlocker second(&automatic);
@@ -592,6 +604,7 @@ public:
                 }
             }
             updateControls();
+            quitIfRequested();
         });
         // "LIMIT USED PINNED"; USED and PINNED are "-" while not mounted.
         connect(&cacheProbe, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
@@ -630,9 +643,13 @@ public:
         });
         connect(&probe, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
+                probeObsolete = false;
                 known = false;
                 showFeedback(ui("Could not check the Positron Drive settings."));
                 updateControls();
+                if (action.isEmpty()) {
+                    quitIfRequested();
+                }
             }
         });
         connect(&timer, &QTimer::timeout, this, [this] { refresh(); });
@@ -649,8 +666,12 @@ public:
     // the user cancels, chooses "Keep mounted", or unmounting fails.
     void requestQuit()
     {
+        if (quitRequested || quitQuestionOpen) {
+            return;
+        }
         if (!action.isEmpty()) {
-            return; // an action is running; quit again once it ends
+            quitRequested = !quitAfterUnmount;
+            return;
         }
         if (known && !mounted.isChecked()) {
             if (onQuit) {
@@ -658,6 +679,7 @@ public:
             }
             return;
         }
+        const QScopedValueRollback guard(quitQuestionOpen, true);
         QMessageBox question(QMessageBox::Question, "Positron Drive", ui("Quitting Positron Drive unmounts the drive."),
                              QMessageBox::NoButton, isVisible() ? this : nullptr);
         question.setObjectName("quitQuestion");
@@ -707,6 +729,14 @@ protected:
     }
 
 private:
+    void quitIfRequested()
+    {
+        if (quitRequested) {
+            quitRequested = false;
+            requestQuit();
+        }
+    }
+
     // Asks whether to unmount while files still wait to be uploaded.
     bool confirmUnmount(int count)
     {
@@ -813,6 +843,7 @@ private:
         }
         known = false;
         if (probe.state() != QProcess::NotRunning) {
+            probeObsolete = true;
             probe.kill();
         }
         if (cacheProbe.state() != QProcess::NotRunning) {
@@ -872,6 +903,7 @@ private:
     QTimer timer;
     QString action;
     bool known = false;
+    bool probeObsolete = false;
     int uploads = 0;
     qint64 usedBytes = 0;
     qint64 pinnedBytes = 0;
@@ -880,6 +912,8 @@ private:
     QString problem = "none";
     int lastMounted = -1; // -1 unknown, 0 unmounted, 1 mounted
     bool unmountRequested = false;
+    bool quitRequested = false;
+    bool quitQuestionOpen = false;
     bool quitAfterUnmount = false;
 };
 

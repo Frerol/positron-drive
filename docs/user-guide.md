@@ -75,7 +75,7 @@ When Qt 6 Widgets is available and your desktop has a system tray, launching the
 - A **dot on the icon** means the drive is not running as it should: **amber** when there is no connection (it mounts by itself when the connection returns), **red** when the session expired or another error stopped it. The menu, the tooltip and the settings window say which.
 - The tray shows a **notification** when such a problem appears, when the drive mounts again after one, and when the drive stops being mounted without you turning it off in the window. Click it to open the settings.
 - Closing the settings window keeps the tray running.
-- **The drive is mounted only while Positron Drive is open.** **Quit** ends the app and unmounts the drive. When the drive is mounted, it asks first (**Quit and unmount** / **Cancel**); with files still waiting to be uploaded it also asks, and **Keep mounted** keeps the app open. If the drive cannot be unmounted, the app stays open and says so.
+- **The drive is mounted only while Positron Drive is open.** **Quit** waits for any settings action in progress, then ends the app and unmounts the drive. When the drive is mounted, it asks first (**Quit and unmount** / **Cancel**); with files still waiting to be uploaded it also asks, and **Keep mounted** keeps the app open. If the drive cannot be unmounted, the app stays open and says so.
 - If the app ends without asking (killed from the system monitor, logging out, shutting down), the drive is unmounted anyway. Pending uploads stay in the cache and are uploaded the next time you mount.
 - Launching the AppImage again while the app is running shows its window instead of starting a second copy.
 
@@ -195,6 +195,7 @@ Keep the previous AppImage if you may want to go back, and only switch versions 
 | *Transport endpoint is not connected* in the file manager | A previous rclone process died. Turn the mount on again; the service detaches the stale mount of this app automatically. |
 | No tray icon | Qt 6 Widgets installed? Does the desktop show tray icons (GNOME needs an AppIndicator extension)? The window still works without a tray. |
 | A file cannot be freed | It is open, being uploaded, inside rclone's short hold-open period, or pinned. Close it, wait a little, turn **Keep in cache** off if needed. |
+| *Open Positron Drive to mount the drive. It stays mounted while the app is open.* | Launch the AppImage and mount the drive from the app. |
 | Dolphin shows no badges or actions | See [Dolphin integration § Troubleshooting](dolphin-integration.md#troubleshooting). |
 | *A systemd user session is required…* | The app needs `systemctl --user`. It does not work in sessions without a systemd user manager. |
 
