@@ -9,16 +9,18 @@ project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 control="$project/app/positron-drive-control"
 export HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" XDG_CONFIG_HOME="$root/config"
 export LANG=C TEST_LOG="$root/actions" SERVICE_STATE="$root/state" SERVICE_LOG="$root/journal"
+export JOURNAL_READS="$root/journal-reads" MOUNT_SOURCE="$root/mount-source"
 unset LANGUAGE LC_ALL LC_MESSAGES
 bin="$HOME/.local/share/positron-drive/bin"
-mkdir -p "$root/mock" "$bin" "$HOME/ProtonDrive"
+state_file="$XDG_RUNTIME_DIR/positron-drive/backend-state"
+mkdir -p "$root/mock" "$bin" "$HOME/ProtonDrive" "${state_file%/*}"
 
 cat > "$root/mock/command" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 command=${0##*/}
 case "$command" in
-    findmnt) exit 1 ;;
+    findmnt) cat "$MOUNT_SOURCE" ;;
     systemctl)
         read -r active sub < "$SERVICE_STATE"
         case "$2" in
@@ -33,25 +35,26 @@ case "$command" in
             *) printf '%s\n' "${*:2}" >> "$TEST_LOG" ;;
         esac
         ;;
-    journalctl) cat "$SERVICE_LOG" ;;
-    secret-tool) ;;
+    journalctl) printf '%s\n' read >> "$JOURNAL_READS"; cat "$SERVICE_LOG" ;;
+    secret-tool|fusermount3) ;;
     proton-drive|protondrive) printf '%s\n' "$command $*" | cut -d' ' -f1-2 >> "$TEST_LOG" ;;
 esac
 MOCK
 chmod 0755 "$root/mock/command"
-for name in findmnt systemctl journalctl secret-tool; do ln -s "$root/mock/command" "$root/mock/$name"; done
+for name in findmnt systemctl journalctl secret-tool fusermount3; do ln -s "$root/mock/command" "$root/mock/$name"; done
 for name in proton-drive protondrive; do ln -s "$root/mock/command" "$bin/$name"; done
 export PATH="$root/mock:$PATH"
+: > "$MOUNT_SOURCE"
 # A saved session, as signing in leaves it.
 printf '%s\n' '[positron-drive]' 'type = protondrive' 'client_uid = u' 'client_access_token = a' \
     'client_refresh_token = r' 'client_salted_key_pass = s' > "$HOME/.local/share/positron-drive/rclone.conf"
 
-expect_problem() { # expect_problem PROBLEM ACTIVE SUB LOG
+expect_problem() { # expect_problem PROBLEM ACTIVE SUB LOG [MOUNTED]
     printf '%s %s\n' "$2" "$3" > "$SERVICE_STATE"
     printf '%s\n' "$4" > "$SERVICE_LOG"
     local got
     got=$("$control" status)
-    if [[ "$got" != "unmounted disabled 0 $1" ]]; then
+    if [[ "$got" != "${5:-unmounted} disabled 0 $1" ]]; then
         printf 'Expected problem %s for %s/%s, got "%s".\n' "$1" "$2" "$3" "$got" >&2
         exit 1
     fi
@@ -66,6 +69,27 @@ expect_problem failed failed failed 'The mount folder is already in use.'
 # Proton refusing requests for other reasons is not a reason to sign in again.
 expect_problem failed activating auto-restart "$init 429 POST https://drive-api.proton.me/auth/v4: The system has received too many requests recently. (Code=2011, Status=429)"
 expect_problem failed activating auto-restart "$init 400 POST https://drive-api.proton.me/auth/v4/info: Invalid section name (Code=2064, Status=400)"
+
+# Structured state takes precedence over a contradictory journal. Backend OK
+# still leaves a generic failure if the unit failed after backend startup.
+test -s "$JOURNAL_READS"
+: > "$JOURNAL_READS"
+for state in offline signin failed ok; do
+    printf '%s\n' "$state" > "$state_file"
+    expected=$state
+    if [[ "$state" == ok ]]; then expected=failed; fi
+    expect_problem "$expected" activating auto-restart "$init invalid refresh token"
+done
+printf '%s\n' signin > "$state_file"
+expect_problem none inactive dead ''
+printf '%s\n' positron-drive: > "$MOUNT_SOURCE"
+expect_problem signin active running '' mounted
+printf '%s\n' ok > "$state_file"
+expect_problem none active running '' mounted
+rm -f "$state_file"
+expect_problem none active running "$init invalid refresh token" mounted
+test ! -s "$JOURNAL_READS"
+: > "$MOUNT_SOURCE"
 
 # Without a saved session (the backend clears it when it cannot use it), status
 # asks to sign in whatever the log says, and serve exits 6 without starting rclone.
@@ -85,6 +109,20 @@ rm -f "$config"
 expect_problem signin failed failed 'anything'
 mv "$root/session" "$config"
 : > "$TEST_LOG"
+
+# Each serve attempt clears the previous state before exec and passes the
+# destination as a plain environment variable to a mount of positron-drive:.
+cat > "$bin/rclone-protondrive" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == mount && "$2" == positron-drive: ]]
+[[ "$POSITRON_DRIVE_BACKEND_STATE" == "$XDG_RUNTIME_DIR/positron-drive/backend-state" ]]
+[[ ! -e "$POSITRON_DRIVE_BACKEND_STATE" ]]
+printf 'ok\n' > "$POSITRON_DRIVE_BACKEND_STATE"
+MOCK
+printf '%s\n' signin > "$state_file"
+"$control" serve
+test "$(cat "$state_file")" = ok
 
 # Signing in while the mount keeps failing stops it, signs in and starts it again.
 printf '%s\n' 'activating auto-restart' > "$SERVICE_STATE"
@@ -110,4 +148,5 @@ awk '/^\[/ { section = $0 } section == "[Service]" && /^SuccessExitStatus=/ { pr
 grep -Eq '^RestartPreventExitStatus=(.*[[:space:]])?6([[:space:]]|$)' "$unit" &&
     grep -Eq '^RestartSteps=[1-9]' "$unit" && grep -Eq '^RestartMaxDelaySec=15min$' "$unit" ||
     { printf '%s\n' 'The unit retries without backoff or retries a missing session.' >&2; exit 1; }
-printf '%s\n' 'Service problems are classified, signing in recovers a failing mount, and a stopped unit is not failed, and retries back off.'
+grep -Fxq 'RuntimeDirectoryPreserve=restart' "$unit"
+printf '%s\n' 'Service state, journal fallback, sign-in recovery, and retry settings passed.'

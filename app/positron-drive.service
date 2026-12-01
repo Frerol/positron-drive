@@ -12,6 +12,8 @@ Type=simple
 ExecStart="%h/.local/share/positron-drive/bin/positron-drive-control" serve
 RuntimeDirectory=positron-drive
 RuntimeDirectoryMode=0700
+# Keep the backend state readable between automatic mount attempts.
+RuntimeDirectoryPreserve=restart
 Restart=on-failure
 # Stopping the unit sends SIGTERM; rclone then unmounts and exits with 143.
 # That is a clean stop, not a failure.

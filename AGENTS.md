@@ -123,6 +123,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
   the `release` exit codes (**3** busy, **4** pinned, 2 usage, 1 other), `set-cache-limit`'s **4** (kept files exceed the limit), the `cache` output (`LIMIT USED PINNED`), `unmount`'s **5** (uploads pending; `--force` overrides), and `mount`'s **7** (app scope inactive). Change them everywhere at once, and update `docs/architecture.md` §4.
 - Never act on a mount whose source is not exactly `positron-drive:`. Only detach our own mount when `stat` reports *Transport endpoint is not connected*.
 - The rc API runs with `--rc-no-auth`, which is only safe because it listens on `unix://$XDG_RUNTIME_DIR/positron-drive/rc.sock` in a 0700 runtime directory. **Never** expose it on TCP.
+- Use `POSITRON_DRIVE_BACKEND_STATE` as a plain environment variable so rclone keeps the exact mount source `positron-drive:`. The state file belongs in the private socket directory, preserved during service restarts. Keep journal matching as a fallback when the state file is absent.
 - Keep `umask 077` and the `RCLONE_CONFIG`/`RCLONE_CACHE_DIR` exports, so the app never touches the user's own rclone config or cache.
 - The unit's `ExecStart` MUST point at the copy in `~/.local/share/positron-drive/bin`, never into the AppImage: the AppImage mount disappears when it exits.
 - `AppRun` replaces binaries with `install` to a `.name.new` file then `mv -fT`, because the running service may be executing them. Keep that pattern for any file it installs.
@@ -146,7 +147,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 
 **rclone patches**
 - Apply order is fixed: `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch`, then `protondrive-keep-session.patch`, then `protondrive-change-notify.patch`, then the module patches. Apply them only through `scripts/apply-rclone-patches.sh`. Regenerate them with `git diff` from a clean checkout of the pinned tag (module patches from the module version rclone's `go.sum` pins); never hand-edit hunks.
-- Change notifications MUST only mark folders stale, as an expired listing does. Handling an event, or an error reading events, never deletes a cached file, drops a pin or clears the session by itself.
+- Change notifications MUST only mark folders stale, as an expired listing does. Handling an event, or an error reading events, never deletes a cached file or drops a pin. Only a confirmed session rejection clears the session.
 - `Cache.Evict` MUST refuse every "in use" state (`opens`, dirty, `graceTimer`, `closing`, `fd`, `pendingAccesses`, `beingReset`). Losing un-uploaded data is the worst possible bug here.
   When porting, re-check rclone's `Item` for new in-use states.
 - Take `c.mu` before `item.mu`, as rclone does. Pinned items MUST be skipped by every cleanup path (`removeNotInUse`, `retryFailedResets`, `purgeClean`) and refused by `Evict`. With `--vfs-cache-max-size`, pinning MUST refuse a file that would make the pinned files alone exceed it.

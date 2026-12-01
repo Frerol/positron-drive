@@ -189,7 +189,7 @@ Keep the previous AppImage if you may want to go back, and only switch versions 
 | --- | --- |
 | Sign-in fails | The browser opens links from apps; `secret-tool` is installed; the keyring is unlocked; the drive is unmounted. |
 | *Sign in and configure Proton Drive first.* | No `positron-drive:` remote exists yet. Sign in. |
-| *Your Proton session has expired* (red dot) | Choose **Sign in and configure**. The app stops the failing mount, signs you in and mounts again. |
+| *Your Proton session has expired* (red dot) | If the drive is still mounted, unmount it, choose **Sign in and configure**, and mount it again. If the unit is retrying a failed mount, the app pauses retries while you sign in and then mounts again. |
 | *No connection to Proton Drive* (amber dot) | Nothing to do: the drive mounts by itself when the connection returns. Check your network if it takes long. |
 | Mount switch turns itself off | Read the service log: `journalctl --user -u positron-drive.service -e`. Common causes: no network, expired session (sign in again), missing `fusermount3`. |
 | *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The app never takes over a foreign mount. |

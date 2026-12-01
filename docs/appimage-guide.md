@@ -12,6 +12,8 @@ This is a third-party application not officially supported by Proton.
 4. Choose **Free cached space** and select a file in the mounted folder to remove its cached content.
 5. Use **Language** to choose English, Português (Brasil) or the system default. The same choice applies to the optional Dolphin integration.
 
+If your Proton session expires while the drive is mounted, unmount it, choose **Sign in and configure**, then mount it again.
+
 Supporting files are installed in `~/.local/share/positron-drive`, and a systemd user unit is installed under `$XDG_CONFIG_HOME/systemd/user` (defaulting to `~/.config/systemd/user`). The unit is enabled only when requested. The app refuses to take over a path already mounted by another service. Sign-in takes place through the official Proton CLI and browser. The app has a separate rclone configuration and disk cache.
 
 To see the mount service log, run `journalctl --user -u positron-drive.service`. To stop the mount and disable autostart, run `systemctl --user disable --now positron-drive.service` after transfers finish.

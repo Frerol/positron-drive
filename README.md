@@ -32,6 +32,8 @@ The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `
 
 Close the setup window to keep the app available in a supported system tray. The tray shows mount status and can reopen the settings or the mounted folder. **Quit** waits for any settings action in progress and asks before unmounting a mounted drive. The tray starts when you launch the AppImage.
 
+If your Proton session expires while the drive is mounted, unmount it, choose **Sign in and configure**, then mount it again.
+
 The mount lists remote entries and downloads file content when applications read it. Copies and edits written into the mounted folder are saved to the local VFS cache and uploaded in the background. Verify important uploads on the web or on another device before unmounting. Preview generators can download content by reading the file. The current package exposes cache eviction through its own setup window. The optional Dolphin integration adds badges and a **Keep in cache** switch to the file context menu. Turning it on downloads the full file into the VFS cache and protects it from automatic cleanup across remounts; turning it off returns the file to normal cleanup. Turn it off before using **Free cached space**. This retains cached bytes while using the mount. Folders opened since mounting and cached files stay usable offline; mounting and unopened folders need a connection (see [Offline use](docs/user-guide.md#offline-use)). See [Dolphin integration](docs/dolphin-integration.md).
 
 ## Components and local state

@@ -7,7 +7,7 @@ The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964d
 | [`patches/vfs-evict-file.patch`](../patches/vfs-evict-file.patch) | rc call `vfs/evict-file` and `Cache.Evict` |
 | [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, and pin checks in cleanup and eviction. Depends on the first patch |
 | [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: last known listings, fingerprint tolerance and the pin refresher. Depends on the second patch |
-| [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error. Touches only `backend/protondrive` |
+| [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error and reports startup and session state. Touches only `backend/protondrive` |
 | [`patches/protondrive-change-notify.patch`](../patches/protondrive-change-notify.patch) | `ChangeNotify` for the Proton Drive backend: the mount follows Drive events. Touches only `backend/protondrive`; needs the two module patches below |
 
 | Module patch | For | Adds |
@@ -69,6 +69,8 @@ When the backend starts, it builds a client from the session saved in the config
 
 The patch adds `dropCachedCredentials`: the session is cleared, and the password login tried, only when Proton rejects it (`*proton.APIError` with HTTP 401, or code 10013, *invalid refresh token*). For any other error the backend returns *couldn't initialize a new proton drive instance: …* and leaves the session in place, so the next attempt can use it. `TestDropCachedCredentials` in `backend/protondrive/protondrive_internal_test.go` covers both kinds of error. When porting, re-check `newProtonDrive` and the error types of `go-proton-api` and `Proton-API-Bridge`.
 
+The backend also reports `ok` when startup succeeds, `offline` for a `proton.NetError`, URL or network error (including timeouts), `signin` for a rejected session, and `failed` for other startup errors. While running, the SDK's deauthentication callback and API errors that confirm a rejection report `signin`. The backend writes through a temporary file in the destination directory and renames it over the state file. It writes only when `POSITRON_DRIVE_BACKEND_STATE` is set. A plain environment variable keeps the mount source exactly `positron-drive:`; rclone backend overrides change the remote's name.
+
 ## Offline behaviour (`vfs-offline.patch`)
 
 Upstream rclone is built for a connected remote. Three changes make cached and pinned files usable without a connection:
@@ -93,7 +95,7 @@ With the patch, rclone's VFS calls `ChangeNotify` once per mount. It reads the l
 - Links in folders not listed in this mount are ignored: those folders are listed afresh when used.
 - `Refresh` (Proton lost the event history) clears the `DirCache` and refreshes everything.
 
-An error, for example while offline, keeps the last event ID, so the changes are read once Proton can be reached again; it never drops a listing, a cached file or the session. Events for the mount's own changes refresh folders it already knows about, which costs one listing each. `TestChangedDirs` covers the cases above.
+An error, for example while offline, keeps the last event ID, so the changes are read once Proton can be reached again; it keeps the listings and cached files. A confirmed session rejection follows the same sign-in handling as other backend operations. Events for the mount's own changes refresh folders it already knows about, which costs one listing each. `TestChangedDirs` covers the cases above.
 
 The automated tests run without an account. On 2026-12-01 the maintainer's account confirmed it against Proton ([roadmap item 17](roadmap.md#17-event-based-sync)): the volume events endpoint answers for `MainShare.VolumeID`, and new folders and files, a file renamed, moved to another folder or replaced by a new version, a folder renamed and a folder deleted each showed up at the next poll, with no event errors. The root is often notified along with a changed folder, which costs one root listing when it is next used.
 

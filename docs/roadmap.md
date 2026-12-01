@@ -18,7 +18,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 10 | A "kept" badge in Dolphin | Done |
 | 11 | The drive is mounted only while the app is open | Done |
 | 12 | Follow Proton's cryptographic model change | Done for v0.4.0 (`f2f3e28`: watched, users told). The upgrade waits for upstream and ships in a later version, **time-critical** (end of 2026 or early 2027) |
-| 13 | Detect an expired session while mounted, without reading log text | Planned |
+| 13 | Detect an expired session while mounted, without reading log text | Done |
 | 14 | Clean up pins of files deleted on another device | Planned |
 | 15 | Keep folder listings on disk for offline use | Planned |
 | 16 | Mount without a connection | Planned |
@@ -151,9 +151,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 ### 13. Detect an expired session while mounted, without reading log text
 
-**Why:** a session that Proton rejects while the drive is mounted goes unnoticed: rclone keeps the mount and individual operations fail. And the only problems the app recognises come from matching rclone's log text (*couldn't initialize a new proton drive instance* and a list of error words), which can change with any rclone update.
-
-**Plan:** extend `protondrive-keep-session.patch` so the backend reports its state in a small file, for example `$XDG_RUNTIME_DIR/positron-drive/backend-state` with one word: `ok`, `offline`, `signin` or `failed`, written atomically when starting succeeds or fails and whenever Proton rejects the session (`deAuthHandler`, HTTP 401, code 10013) while mounted. `control status` reads that file instead of the journal (keeping the journal as a fallback for an rclone without the patch), and reports `signin` while mounted too; the tray already notifies on a new problem. Add the file to `tests/service-state.sh` and a Go test for the writes. **Effort:** small to medium.
+**Done.** The Proton Drive backend publishes its startup result and session rejections in the private runtime state file. The controller recognizes an expired session even while the drive is mounted. Journal matching remains a fallback for rclone builds without state reporting. See [Service problems](architecture.md#service-problems).
 
 ### 14. Clean up pins of files deleted on another device
 
@@ -193,7 +191,6 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 Found while working on the items above. Each is now planned as an item (12–17); they stay listed here until they ship.
 
 - **Proton's cryptographic model change will stop the drive until rclone and the CLI follow.** See [item 12](#12-follow-protons-cryptographic-model-change).
-- **A session that expires while the drive is mounted is not detected**, and **problem detection reads rclone's log text** (*couldn't initialize a new proton drive instance*; re-check it when updating rclone). See [item 13](#13-detect-an-expired-session-while-mounted-without-reading-log-text).
 - **Pins of files deleted on another device stay in the pin list** until the file is deleted through the mount. See [item 14](#14-clean-up-pins-of-files-deleted-on-another-device).
 - **Offline, only folders opened since the mount started are listed.** Listings are kept in memory, not on disk. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
 - **The drive cannot be mounted offline.** The backend signs in when the mount starts. See [item 16](#16-mount-without-a-connection).

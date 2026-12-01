@@ -1,16 +1,8 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index c4d6e07..959a6f5 100644
+index 904ea57..baa7aaf 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
-@@ -9,6 +9,7 @@ import (
- 	"path"
- 	"regexp"
- 	"strings"
-+	"sync"
- 	"time"
- 
- 	"github.com/coreos/go-semver/semver"
-@@ -231,6 +232,13 @@ type Fs struct {
+@@ -238,6 +238,13 @@ type Fs struct {
  	pacer       *fs.Pacer                   // pacer for API calls
  	dirCache    *dircache.DirCache          // Map of directory path to directory id
  	protonDrive *protonDriveAPI.ProtonDrive // the Proton API bridging library
@@ -24,7 +16,7 @@ index c4d6e07..959a6f5 100644
  }
  
  // Object describes an object
-@@ -592,6 +600,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
+@@ -676,6 +683,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
  		opt:   *opt,
  		ci:    ci,
  		pacer: fs.NewPacer(ctx, pacer.NewDefault(pacer.MinSleep(minSleep), pacer.MaxSleep(maxSleep), pacer.DecayConstant(decayConstant))),
@@ -33,7 +25,7 @@ index c4d6e07..959a6f5 100644
  	}
  
  	f.features = (&fs.Features{
-@@ -796,6 +806,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -880,6 +889,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  			if err != nil {
  				return nil, err
  			}
@@ -43,7 +35,7 @@ index c4d6e07..959a6f5 100644
  			entries = append(entries, obj)
  		}
  	}
-@@ -1286,12 +1299,117 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1371,12 +1383,120 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
  }
  
  // Check the interfaces are satisfied
@@ -55,6 +47,7 @@ index c4d6e07..959a6f5 100644
 +		// are reported, even before the first tick.
 +		eventID, err := f.protonDrive.GetLatestVolumeEventID(ctx)
 +		if err != nil {
++			f.checkSession(err)
 +			fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
 +		}
 +
@@ -81,6 +74,7 @@ index c4d6e07..959a6f5 100644
 +				if eventID == "" {
 +					eventID, err = f.protonDrive.GetLatestVolumeEventID(ctx)
 +					if err != nil {
++						f.checkSession(err)
 +						fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
 +					}
 +					continue
@@ -89,6 +83,7 @@ index c4d6e07..959a6f5 100644
 +				// changes are read once Proton Drive can be reached again.
 +				event, err := f.protonDrive.GetVolumeEvents(ctx, eventID)
 +				if err != nil {
++					f.checkSession(err)
 +					fs.Infof(f, "Failed to read Proton Drive events: %v", err)
 +					continue
 +				}
@@ -162,20 +157,20 @@ index c4d6e07..959a6f5 100644
  	_ fs.MimeTyper       = (*Object)(nil)
  	_ fs.IDer            = (*Object)(nil)
 diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
-index 8ec8ca2..c2125c7 100644
+index 3eaca90..1aa26ac 100644
 --- a/backend/protondrive/protondrive_internal_test.go
 +++ b/backend/protondrive/protondrive_internal_test.go
-@@ -10,6 +10,7 @@ import (
+@@ -14,6 +14,7 @@ import (
  
  	"github.com/rclone/go-proton-api"
  	"github.com/rclone/rclone/fs/config/configmap"
 +	"github.com/rclone/rclone/lib/dircache"
  	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
  )
- 
-@@ -128,3 +129,83 @@ func TestDropCachedCredentials(t *testing.T) {
- 		})
- 	}
+@@ -203,3 +204,83 @@ func TestDeAuthReportsSignin(t *testing.T) {
+ 	require.NoError(t, err)
+ 	assert.Equal(t, "signin\n", string(state))
  }
 +
 +func TestChangedDirs(t *testing.T) {

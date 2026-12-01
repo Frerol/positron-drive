@@ -1,19 +1,120 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index 54f40d8..c4d6e07 100644
+index 54f40d8..904ea57 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
-@@ -351,6 +351,20 @@ func clearConfigMap(m configmap.Mapper) {
+@@ -6,9 +6,15 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"net"
++	"net/http"
++	"net/url"
++	"os"
+ 	"path"
++	"path/filepath"
+ 	"regexp"
+ 	"strings"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/coreos/go-semver/semver"
+@@ -222,7 +228,8 @@ type Options struct {
+ 
+ // Fs represents a remote proton drive
+ type Fs struct {
+-	name string // name of this remote
++	deAuth func()
++	name   string // name of this remote
+ 	// Notice that for ProtonDrive, it's attached under rootLink (usually /root)
+ 	root        string                      // the path we are working on.
+ 	opt         Options                     // parsed config options
+@@ -255,6 +262,17 @@ type Object struct {
+ // 429 rate-limit and 503 responses are retried inside go-proton-api's resty
+ // layer (see catchTooManyRequests / catchRetryAfter) using the Retry-After
+ // header, so we do not retry them again here.
++func (f *Fs) shouldRetry(ctx context.Context, err error) (bool, error) {
++	f.checkSession(err)
++	return shouldRetry(ctx, err)
++}
++
++func (f *Fs) checkSession(err error) {
++	if f.deAuth != nil && sessionRejected(err) {
++		f.deAuth()
++	}
++}
++
+ func shouldRetry(ctx context.Context, err error) (bool, error) {
+ 	if fserrors.ContextError(ctx, &err) {
+ 		return false, err
+@@ -330,7 +348,6 @@ func getConfigMap(m configmap.Mapper) (uid, accessToken, refreshToken, saltedKey
+ 	if saltedKeyPass, ok = m.Get(clientSaltedKeyPassKey); !ok {
+ 		return
+ 	}
+-	_saltedKeyPass = saltedKeyPass
+ 
+ 	// empty strings are considered "ok" by m.Get, which is not true business-wise
+ 	ok = accessToken != "" && uid != "" && refreshToken != "" && saltedKeyPass != ""
+@@ -351,14 +368,79 @@ func clearConfigMap(m configmap.Mapper) {
  	_saltedKeyPass = ""
  }
  
++const backendStateEnv = "POSITRON_DRIVE_BACKEND_STATE"
++
++func sessionRejected(err error) bool {
++	var apiErr *proton.APIError
++	return errors.As(err, &apiErr) && (apiErr.Status == http.StatusUnauthorized || apiErr.Code == proton.AuthRefreshTokenInvalid)
++}
++
++func backendState(err error) string {
++	if err == nil || errors.Is(err, fs.ErrorIsFile) {
++		return "ok"
++	}
++	if sessionRejected(err) {
++		return "signin"
++	}
++	var protonNetErr *proton.NetError
++	var urlErr *url.Error
++	var netErr net.Error
++	if errors.As(err, &protonNetErr) || errors.As(err, &urlErr) || errors.As(err, &netErr) {
++		return "offline"
++	}
++	return "failed"
++}
++
++func writeBackendState(state string) error {
++	name := os.Getenv(backendStateEnv)
++	if name == "" {
++		return nil
++	}
++	file, err := os.CreateTemp(filepath.Dir(name), ".backend-state-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(file.Name())
++	_, err = file.WriteString(state + "\n")
++	closeErr := file.Close()
++	if err != nil {
++		return err
++	}
++	if closeErr != nil {
++		return closeErr
++	}
++	return os.Rename(file.Name(), name)
++}
++
++func reportBackendState(state string) {
++	if err := writeBackendState(state); err != nil {
++		fs.Errorf(nil, "Couldn't write Proton Drive backend state: %v", err)
++	}
++}
++
 +// dropCachedCredentials clears the cached session from m and returns true
 +// when err shows that Proton rejected it (HTTP 401, or an invalid refresh
 +// token). Any other error (no connection, too many requests, a refused or
 +// failed request) leaves the session in place and returns false, so a
 +// temporary problem does not cost the user their session.
 +func dropCachedCredentials(err error, m configmap.Mapper) bool {
-+	var apiErr *proton.APIError
-+	if !errors.As(err, &apiErr) || (apiErr.Status != 401 && apiErr.Code != proton.AuthRefreshTokenInvalid) {
++	if !sessionRejected(err) {
 +		return false
 +	}
 +	clearConfigMap(m)
@@ -23,9 +124,26 @@ index 54f40d8..c4d6e07 100644
  func authHandler(auth proton.Auth) {
  	// fs.Debugf("authHandler called")
  	setConfigMap(_mapper, auth.UID, auth.AccessToken, auth.RefreshToken, _saltedKeyPass)
-@@ -494,13 +508,13 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+ }
  
- 		protonDrive /* credential will be nil since access credentials are passed in */, _, err := protonDriveAPI.NewProtonDrive(ctx, config, authHandler, deAuthHandler)
+-func deAuthHandler() {
+-	// fs.Debugf("deAuthHandler called")
+-	clearConfigMap(_mapper)
++func deAuthHandler(m configmap.Mapper) func() {
++	return sync.OnceFunc(func() {
++		clearConfigMap(m)
++		reportBackendState("signin")
++	})
+ }
+ 
+ func protonDriveAppVersionFromRcloneVersion(version string) string {
+@@ -492,15 +574,16 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+ 		config.ReusableCredential.RefreshToken = refreshToken
+ 		config.ReusableCredential.SaltedKeyPass = saltedKeyPass
+ 
+-		protonDrive /* credential will be nil since access credentials are passed in */, _, err := protonDriveAPI.NewProtonDrive(ctx, config, authHandler, deAuthHandler)
++		f.deAuth = deAuthHandler(m)
++		protonDrive /* credential will be nil since access credentials are passed in */, _, err := protonDriveAPI.NewProtonDrive(ctx, config, authHandler, f.deAuth)
  		if err != nil {
 -			fs.Debugf(f, "Cached credential doesn't work, clearing and using the fallback login method")
 -			// clear the access token on failure
@@ -43,24 +161,206 @@ index 54f40d8..c4d6e07 100644
  		} else {
  			fs.Debugf(f, "Used cached credential to initialize the ProtonDrive API")
  			return protonDrive, nil
+@@ -522,7 +605,8 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+ 		}
+ 		config.FirstLoginCredential.TwoFA = code
+ 	}
+-	protonDrive, auth, err := protonDriveAPI.NewProtonDrive(ctx, config, authHandler, deAuthHandler)
++	f.deAuth = deAuthHandler(m)
++	protonDrive, auth, err := protonDriveAPI.NewProtonDrive(ctx, config, authHandler, f.deAuth)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("couldn't initialize a new proton drive instance: %w", err)
+ 	}
+@@ -534,7 +618,21 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+ }
+ 
+ // NewFs constructs an Fs from the path, container:path
+-func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, error) {
++func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs, initErr error) {
++	if os.Getenv(backendStateEnv) != "" {
++		_, _, _, _, hadSession := getConfigMap(m)
++		defer func() {
++			state := backendState(initErr)
++			// A rejected saved session may have been cleared before a
++			// password fallback returned a different error.
++			if state != "ok" && hadSession {
++				if _, _, _, _, hasSession := getConfigMap(m); !hasSession {
++					state = "signin"
++				}
++			}
++			reportBackendState(state)
++		}()
++	}
+ 	// pacer is not used in NewFs()
+ 	_mapper = m
+ 
+@@ -649,7 +747,7 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
+ func (f *Fs) CleanUp(ctx context.Context) error {
+ 	return f.pacer.Call(func() (bool, error) {
+ 		err := f.protonDrive.EmptyTrash(ctx)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	})
+ }
+ 
+@@ -678,7 +776,7 @@ func (f *Fs) getObjectLink(ctx context.Context, remote string) (*proton.Link, er
+ 	var link *proton.Link
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		link, err = f.protonDrive.SearchByNameInActiveFolderByID(ctx, folderLinkID, leaf, true, false, proton.LinkStateActive)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return nil, err
+ 	}
+@@ -695,7 +793,7 @@ func (f *Fs) readMetaDataForLink(ctx context.Context, link *proton.Link) (*proto
+ 	var err error
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		fileSystemAttrs, err = f.protonDrive.GetActiveRevisionAttrs(ctx, link)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return nil, err
+ 	}
+@@ -764,7 +862,7 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+ 	var foldersAndFiles []*protonDriveAPI.ProtonDirectoryData
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		foldersAndFiles, err = f.protonDrive.ListDirectory(ctx, folderLinkID)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return nil, err
+ 	}
+@@ -800,7 +898,7 @@ func (f *Fs) FindLeaf(ctx context.Context, pathID, leaf string) (string, bool, e
+ 	var err error
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		link, err = f.protonDrive.SearchByNameInActiveFolderByID(ctx, pathID, leaf, false, true, proton.LinkStateActive)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return "", false, err
+ 	}
+@@ -822,7 +920,7 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
+ 	var err error
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		newID, err = f.protonDrive.CreateNewFolderByID(ctx, pathID, leaf)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return "", err
+ 	}
+@@ -919,7 +1017,7 @@ func (f *Fs) Rmdir(ctx context.Context, dir string) error {
+ 
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		err = f.protonDrive.MoveFolderToTrashByID(ctx, folderLinkID, true)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return err
+ 	}
+@@ -952,7 +1050,7 @@ func (f *Fs) About(ctx context.Context) (*fs.Usage, error) {
+ 	var err error
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		user, err = f.protonDrive.About(ctx)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return nil, err
+ 	}
+@@ -1002,6 +1100,7 @@ func (o *Object) Hash(ctx context.Context, t hash.Type) (string, error) {
+ 
+ 	// sha1 not cached: we fetch and try to obtain the sha1 of the link
+ 	fileSystemAttrs, err := o.fs.protonDrive.GetActiveRevisionAttrsByID(ctx, o.ID())
++	o.fs.checkSession(err)
+ 	if err != nil {
+ 		return "", err
+ 	}
+@@ -1069,7 +1168,7 @@ func (o *Object) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadClo
+ 	var err error
+ 	if err = o.fs.pacer.Call(func() (bool, error) {
+ 		reader, sizeOnServer, fileSystemAttrs, err = o.fs.protonDrive.DownloadFileByID(ctx, o.id, offset)
+-		return shouldRetry(ctx, err)
++		return o.fs.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return nil, err
+ 	}
+@@ -1115,7 +1214,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
+ 	var fileSystemAttrs *proton.RevisionXAttrCommon
+ 	if err = o.fs.pacer.CallNoRetry(func() (bool, error) {
+ 		linkID, fileSystemAttrs, err = o.fs.protonDrive.UploadFileByReader(ctx, folderLinkID, leaf, modTime, in, 0)
+-		return shouldRetry(ctx, err)
++		return o.fs.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return err
+ 	}
+@@ -1143,7 +1242,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
+ func (o *Object) Remove(ctx context.Context) error {
+ 	return o.fs.pacer.Call(func() (bool, error) {
+ 		err := o.fs.protonDrive.MoveFileToTrashByID(ctx, o.id)
+-		return shouldRetry(ctx, err)
++		return o.fs.shouldRetry(ctx, err)
+ 	})
+ }
+ 
+@@ -1172,7 +1271,7 @@ func (f *Fs) Purge(ctx context.Context, dir string) error {
+ 
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		err = f.protonDrive.MoveFolderToTrashByID(ctx, folderLinkID, false)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return err
+ 	}
+@@ -1190,7 +1289,7 @@ func (o *Object) MimeType(ctx context.Context) string {
+ func (f *Fs) Disconnect(ctx context.Context) error {
+ 	return f.pacer.Call(func() (bool, error) {
+ 		err := f.protonDrive.Logout(ctx)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	})
+ }
+ 
+@@ -1229,7 +1328,7 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
+ 	}
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		err = f.protonDrive.MoveFileByID(ctx, srcObj.id, dstDirectoryID, dstLeaf)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return nil, err
+ 	}
+@@ -1261,7 +1360,7 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+ 
+ 	if err = f.pacer.Call(func() (bool, error) {
+ 		err = f.protonDrive.MoveFolderByID(ctx, srcID, dstDirectoryID, dstLeaf)
+-		return shouldRetry(ctx, err)
++		return f.shouldRetry(ctx, err)
+ 	}); err != nil {
+ 		return err
+ 	}
 diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
-index 651d848..8ec8ca2 100644
+index 651d848..3eaca90 100644
 --- a/backend/protondrive/protondrive_internal_test.go
 +++ b/backend/protondrive/protondrive_internal_test.go
-@@ -4,10 +4,12 @@ import (
+@@ -4,11 +4,18 @@ import (
  	"context"
  	"errors"
  	"fmt"
++	"io"
++	"net"
 +	"net/url"
++	"os"
++	"path/filepath"
  	"regexp"
  	"testing"
  
  	"github.com/rclone/go-proton-api"
 +	"github.com/rclone/rclone/fs/config/configmap"
  	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
  )
  
-@@ -95,3 +97,34 @@ func TestShouldRetry(t *testing.T) {
+ var protonDriveAppVersionPattern = regexp.MustCompile(`(?i)^external-drive(-[a-z_]+)+@[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?-((stable|beta|RC|alpha)(([.-]?\d+)*)?)?([.-]?dev)?(\+.*)?$`)
+@@ -95,3 +102,104 @@ func TestShouldRetry(t *testing.T) {
  		})
  	}
  }
@@ -94,4 +394,74 @@ index 651d848..8ec8ca2 100644
 +			assert.Equal(t, !tc.drop, saved(m), "session kept")
 +		})
 +	}
++}
++
++func TestBackendState(t *testing.T) {
++	for _, tc := range []struct {
++		name string
++		err  error
++		want string
++	}{
++		{"success", nil, "ok"},
++		{"network error", &proton.NetError{}, "offline"},
++		{"URL error", &url.Error{Err: errors.New("connection lost")}, "offline"},
++		{"DNS error", &net.DNSError{Err: "no such host"}, "offline"},
++		{"timeout", fmt.Errorf("wrapped: %w", context.DeadlineExceeded), "offline"},
++		{"unauthorized", &proton.APIError{Status: 401}, "signin"},
++		{"invalid refresh token", fmt.Errorf("wrapped: %w", &proton.APIError{Code: proton.AuthRefreshTokenInvalid}), "signin"},
++		{"rate limited", &proton.APIError{Status: 429}, "failed"},
++		{"invalid request", &proton.APIError{Status: 400}, "failed"},
++		{"other error", errors.New("startup failed"), "failed"},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			assert.Equal(t, tc.want, backendState(tc.err))
++		})
++	}
++}
++
++func TestWriteBackendState(t *testing.T) {
++	dir := t.TempDir()
++	t.Chdir(dir)
++	t.Setenv(backendStateEnv, "")
++	require.NoError(t, os.Unsetenv(backendStateEnv))
++	require.NoError(t, writeBackendState("ok"))
++	entries, err := os.ReadDir(dir)
++	require.NoError(t, err)
++	require.Empty(t, entries)
++
++	name := filepath.Join(dir, "backend-state")
++	t.Setenv(backendStateEnv, name)
++	require.NoError(t, writeBackendState("ok"))
++	old, err := os.Open(name)
++	require.NoError(t, err)
++	defer old.Close()
++	require.NoError(t, writeBackendState("signin"))
++
++	current, err := os.ReadFile(name)
++	require.NoError(t, err)
++	assert.Equal(t, "signin\n", string(current))
++	previous, err := io.ReadAll(old)
++	require.NoError(t, err)
++	assert.Equal(t, "ok\n", string(previous), "an open reader keeps seeing the previous file")
++
++	targetDir := filepath.Join(dir, "directory")
++	require.NoError(t, os.Mkdir(targetDir, 0700))
++	t.Setenv(backendStateEnv, targetDir)
++	require.Error(t, writeBackendState("failed"))
++	entries, err = os.ReadDir(dir)
++	require.NoError(t, err)
++	require.Len(t, entries, 2, "a failed rename leaves no temporary file")
++}
++
++func TestDeAuthReportsSignin(t *testing.T) {
++	name := filepath.Join(t.TempDir(), "backend-state")
++	t.Setenv(backendStateEnv, name)
++	m := configmap.Simple{}
++	setConfigMap(m, "uid", "access", "refresh", "salted")
++	deAuthHandler(m)()
++	_, _, _, _, saved := getConfigMap(m)
++	assert.False(t, saved)
++	state, err := os.ReadFile(name)
++	require.NoError(t, err)
++	assert.Equal(t, "signin\n", string(state))
 +}

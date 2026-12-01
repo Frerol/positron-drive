@@ -290,6 +290,7 @@ QString ui(const char *english)
          "Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar."},
         {"Your Proton session has expired. Choose Sign in and configure to sign in again.",
          "Sua sessão do Proton expirou. Use Entrar e configurar para entrar novamente."},
+        {"Unmount the drive before signing in again.", "Desmonte o drive antes de entrar novamente."},
         {"The drive stopped because of an error. For details, run journalctl --user -u positron-drive.service.",
          "O drive parou por causa de um erro. Para ver os detalhes, execute journalctl --user -u positron-drive.service."},
         {"The drive is no longer mounted.", "O drive não está mais montado."},
@@ -334,12 +335,16 @@ QString ui(const char *one, const char *many, int count)
 }
 
 // The explanation shown for a problem reported by `control status`.
-QString problemText(const QString &problem)
+QString problemText(const QString &problem, bool mounted)
 {
     if (problem == "offline") {
         return ui("No connection to Proton Drive. The drive will mount when the connection returns.");
     }
     if (problem == "signin") {
+        if (mounted) {
+            return ui("Your Proton session has expired. Choose Sign in and configure to sign in again.")
+                   + " " + ui("Unmount the drive before signing in again.");
+        }
         return ui("Your Proton session has expired. Choose Sign in and configure to sign in again.");
     }
     if (problem == "failed") {
@@ -756,7 +761,7 @@ private:
 
     void showProblem()
     {
-        problemStatus.setText(problemText(problem));
+        problemStatus.setText(problemText(problem, mounted.isChecked()));
         problemStatus.setVisible(!problemStatus.text().isEmpty());
     }
 
@@ -773,7 +778,7 @@ private:
             return;
         }
         if (problem != previousProblem && problem != "none") {
-            onAlert(problemText(problem));
+            onAlert(problemText(problem, now == 1));
         } else if (before == 1 && now == 0) {
             onAlert(ui("The drive is no longer mounted."));
         } else if (before == 0 && now == 1 && previousProblem != "none") {

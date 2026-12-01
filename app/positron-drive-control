@@ -12,6 +12,7 @@ mount="$HOME/ProtonDrive"
 remote=positron-drive
 runtime="${XDG_RUNTIME_DIR:-/run/user/$UID}"
 socket="$runtime/positron-drive/rc.sock"
+backend_state_file="${socket%/*}/backend-state"
 export RCLONE_CONFIG="$root/rclone.conf"
 export RCLONE_CACHE_DIR="$root/cache"
 # Names this app to Proton in every API request, as Proton asks third-party
@@ -93,14 +94,22 @@ session_saved() {
 }
 
 # Prints why the mount service is not running as it should:
-#   none     it is running, stopped on purpose, or starting normally
+#   none     it is healthy, stopped on purpose, or starting normally
 #   offline  it keeps failing to start because Proton Drive cannot be reached
 #   signin   the saved session is missing or Proton no longer accepts it
 #   failed   it stopped or keeps restarting because of another error,
 #            including Proton refusing requests for other reasons (for
 #            example too many requests)
 service_problem() {
-    local active= sub= log line
+    local active= sub= log line backend_state= has_backend_state=false
+    if [[ -f "$backend_state_file" ]]; then
+        has_backend_state=true
+        { IFS= read -r backend_state < "$backend_state_file" || :; } 2>/dev/null
+    fi
+    if [[ "$1" == mounted ]]; then
+        if [[ "$backend_state" == signin ]]; then printf '%s\n' signin; else printf '%s\n' none; fi
+        return
+    fi
     while IFS= read -r line; do
         case "$line" in
             ActiveState=*) active=${line#*=} ;;
@@ -113,6 +122,13 @@ service_problem() {
     fi
     if ! session_saved; then
         printf '%s\n' signin
+        return
+    fi
+    if [[ "$has_backend_state" == true ]]; then
+        case "$backend_state" in
+            offline|signin) printf '%s\n' "$backend_state" ;;
+            *) printf '%s\n' failed ;;
+        esac
         return
     fi
     log=$(journalctl --user -u "$unit" -n 30 -o cat --no-pager 2>/dev/null || :)
@@ -305,8 +321,7 @@ case "${1:-}" in
         if [[ -f "$autostart_file" ]]; then
             automatic=enabled
         fi
-        problem=none
-        if [[ "$mounted" == unmounted ]]; then problem=$(service_problem); fi
+        problem=$(service_problem "$mounted")
         printf '%s %s %s %s\n' "$mounted" "$automatic" "$uploads" "$problem"
         ;;
     login)
@@ -336,6 +351,7 @@ case "${1:-}" in
         fi
         ;;
     serve)
+        rm -f -- "$backend_state_file"
         command -v fusermount3 >/dev/null
         # Without a saved session the backend would try a password login with
         # the placeholder on every restart. Exit 6 tells systemd not to restart
@@ -354,6 +370,8 @@ case "${1:-}" in
             exit 1
         fi
         mkdir -p -- "$mount"
+        # A killed rclone may have left its socket in the preserved runtime directory.
+        if [[ -S "$socket" ]]; then rm -f -- "$socket"; fi
         write_app_version
         limits=(--vfs-cache-min-free-space "$min_free_space")
         limit=$(cache_limit)
@@ -361,6 +379,7 @@ case "${1:-}" in
         # Drive events refresh the folders that change, read every minute
         # (--poll-interval), so listings may stay valid much longer than
         # rclone's 5 min default and Proton is asked less often.
+        export POSITRON_DRIVE_BACKEND_STATE="$backend_state_file"
         exec "$bin/rclone-protondrive" mount "$remote:" "$mount" \
             --vfs-cache-mode full "${limits[@]}" --dir-cache-time "$dir_cache_time" \
             --rc --rc-no-auth --rc-addr "unix://$socket"
