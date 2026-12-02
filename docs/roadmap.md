@@ -13,7 +13,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 5 | Disk space limits for the cache | Done |
 | 6 | Continuous integration | Done |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Done |
-| 8 | Version information and updates | Done (updates untested until the repository is public) |
+| 8 | Version information and updates | Done (the repository is public; an update offered by Gear Lever is still to check at the next release) |
 | 9 | One check for the interface language rule | Done |
 | 10 | A "kept" badge in Dolphin | Done |
 | 11 | The drive is mounted only while the app is open | Done |
@@ -104,7 +104,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Done.** The AppImage desktop entry carries `X-AppImage-Version`, the Qt and fallback About boxes show the version, and `--versions` prints it first. All use the release version set in the controller.
 
-**Done** (updates): the build embeds update information (`gh-releases-zsync|Frerol|positron-drive|latest|PositronDrive-*x86_64.AppImage.zsync`) and writes the `.zsync` with the zsyncmake bundled in the pinned appimagetool (checked on 2026-11-30 with a test AppImage; no new tool), and the release procedure attaches it. Gear Lever can only fetch it once the repository is public: check it at the first public release.
+**Done** (updates): the build embeds update information (`gh-releases-zsync|Frerol|positron-drive|latest|PositronDrive-*x86_64.AppImage.zsync`) and writes the `.zsync` with the zsyncmake bundled in the pinned appimagetool (checked on 2026-11-30 with a test AppImage; no new tool), and the release procedure attaches it. The repository is public, so Gear Lever can fetch it; still to check: with v0.4.0-rc6 integrated, Gear Lever offers the next release as an update and applies it.
 
 ### 9. One check for the interface language rule
 

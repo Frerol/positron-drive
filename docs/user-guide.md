@@ -179,7 +179,7 @@ When a kept file changes on another device, a Drive notification for its folder 
 
 ## 9. Updating
 
-With **Gear Lever** (or another AppImage updater), the app is offered as an update when a new version is released on GitHub: the AppImage carries its update information, and each release has the `.zsync` file updaters need. This works once the repository is public. Otherwise, by hand:
+With **Gear Lever** (or another AppImage updater), the app is offered as an update when a new version is released on GitHub: the AppImage carries its update information, and each release has the `.zsync` file updaters need. Otherwise, by hand:
 
 1. Let uploads finish, then **Quit** Positron Drive (this unmounts the drive).
 2. Launch the new AppImage. It refreshes the helper programs in `~/.local/share/positron-drive/bin` and the Dolphin integration.

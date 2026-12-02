@@ -73,7 +73,7 @@ The [Proton announcements workflow](../.github/workflows/proton-upstream.yml) ru
 
 Run in a test desktop profile or a throwaway user when possible.
 
-1. `--appimage-extract-and-run --versions` prints the Positron Drive version first, then rclone `v1.76.0-positron-drive`, Proton CLI 0.9.0 and the wrapper help. `--appimage-updateinformation` prints `gh-releases-zsync|Frerol|positron-drive|latest|PositronDrive-*x86_64.AppImage.zsync`, and `dist/` has the `.zsync` next to the AppImage. Once the repository is public: with the previous release integrated in Gear Lever, publishing this one makes Gear Lever offer the update.
+1. `--appimage-extract-and-run --versions` prints the Positron Drive version first, then rclone `v1.76.0-positron-drive`, Proton CLI 0.9.0 and the wrapper help. `--appimage-updateinformation` prints `gh-releases-zsync|Frerol|positron-drive|latest|PositronDrive-*x86_64.AppImage.zsync`, and `dist/` has the `.zsync` next to the AppImage. With the previous release integrated in Gear Lever, publishing this one makes Gear Lever offer the update.
 2. `sha256sum -c` passes for the AppImage.
 3. Launch: the settings window opens with the colour **icon** in its decoration, and the monochrome icon appears in the system tray, sharp at the tray's size. Switch the colour scheme between Breeze and Breeze Dark (System Settings → Colours & Themes): the tray icon turns dark or light to match, without restarting the app.
 4. Copy a large file into the drive: the window and tray show *Uploading 1 file…*. Turning **Mount Proton Drive** off asks first; *Keep mounted* leaves it on. Repeat in the KDialog/Zenity menu (see the fallback step below).
