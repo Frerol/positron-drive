@@ -22,7 +22,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 14 | Clean up pins of files deleted on another device | Done |
 | 15 | Keep folder listings on disk for offline use | Done |
 | 16 | Mount without a connection | Planned |
-| 17 | Event-based sync | Implemented and checked with a real account; listings kept 40 min. The pin refresher reacting to events still to follow (after 14 and 15) |
+| 17 | Event-based sync | Drive events checked with a real account. Listings kept 40 min. Batched events refresh present kept files. Only the 30 min round confirms absence. Upstream submission in progress |
 | 18 | "Keep in cache" for several selected files in Dolphin | Done; still to check in a real Dolphin |
 | 19 | Cache badges on folders in Dolphin | Done; still to check in a real Dolphin |
 
@@ -177,15 +177,15 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Why:** Proton's guidelines ask clients to follow Drive events rather than poll. rclone's backend has no change notifications: the mount re-lists a folder when it is opened and its listing is older than 5 min, and the pin refresher checks the folders of kept files every 30 min. It never walks the tree, so the load is low, but it is polling.
 
-**Plan:** implement `ChangeNotify` in the Proton Drive backend using the Drive events API that `go-proton-api` exposes, and contribute it to rclone. Then the VFS invalidates only changed folders: raise `--dir-cache-time` a lot, and let the pin refresher react to events instead of its timer. **Effort:** large.
+**Plan:** implement `ChangeNotify` in the Proton Drive backend using the Drive events API that `go-proton-api` exposes, and contribute it to rclone. Then the VFS invalidates only changed folders: raise `--dir-cache-time` a lot, and let the pin refresher react to events while keeping its timer as a fallback. **Effort:** large.
 
 **Done so far** (2026-12-01): `protondrive-change-notify.patch` and two module patches, as the maintainer chose on 2026-12-01 ([rclone patches § Change notifications](rclone-patches.md#change-notifications-protondrive-change-notifypatch-and-the-module-patches)). `Proton-API-Bridge` gives the backend no access to events, and a second client on the same session would refresh its tokens separately and could get the session rejected, so the Bridge is patched. `go-proton-api`'s drive event paging repeated the same page, so it is patched too. The mount now reads Drive events every minute and refreshes only the folders they name. Tested with `TestChangedDirs`, `TestDriveEventPaging`, `go test ./vfs/...` and the FUSE tests; none of them reaches Proton.
 
-**Still to do:**
+**Implementation and upstream submission:**
 
 1. **Check with a real account.** **Done** on 2026-12-01 with the maintainer's account, the installed app closed (two rclone processes on one session would refresh its tokens separately): the patched rclone from `b363ad6` mounted on a temporary folder with its own cache and `-vv`, while the maintainer changed a test folder on the web. A new folder with files, a file renamed, a new subfolder, a file moved into it, a file replaced by a new version (the mount then read the new content), a folder renamed, a file deleted and the folder deleted each showed up at the next one-minute poll (*invalidating directory cache* for the right folders), with no event errors in the log, and the saved session stayed intact.
 2. Raise `--dir-cache-time` in `control serve`. **Done**: 40 min (the maintainer's choice on 2026-12-01, between 30 min and 1 h). If events stop working, a change made elsewhere shows up within 40 min instead of 5 min; free space is also refreshed at most every 40 min.
-3. Let the pin refresher refresh kept files when an event names their folder, after items 14 and 15, which change the same refresher.
+3. **Done.** The offline VFS patch batches notifications for two seconds and refreshes present kept files. Directory events cover subfolders, file events cover the immediate parent, and a root event covers every pin. Only the periodic 30-minute round confirms absence and changes the confirmation count. `TestPinRefreshChangeNotify` covers directory, file and root scope, batching, early refresh and confirmation count preservation. The patched v1.76.0 checkout passed `go test ./vfs/... ./backend/protondrive/`. The same regression test failed on the nested pin with the previous refresher.
 4. Offer the three patches upstream. **Started** on 2026-12-01 with the maintainer's approval, each marked as written with an AI assistant: [rclone/go-proton-api#14](https://github.com/rclone/go-proton-api/pull/14) (the paging fix; its contribution policy asks contributors to certify sole authorship, so the pull request says openly why that cannot be stated literally) and [rclone/Proton-API-Bridge#11](https://github.com/rclone/Proton-API-Bridge/pull/11) (the events methods). The rclone pull request waits until a Bridge release has these methods; before opening it, run rclone's `make quicktest` and the Proton Drive backend tests against a real remote, as its contribution guide asks. When upstream releases include the changes, drop the matching patches here.
 
 ### 18. "Keep in cache" for several selected files in Dolphin
@@ -223,4 +223,4 @@ Found while working on the items above. Each is now planned as an item (12–17)
 - **Proton's cryptographic model change will stop the drive until rclone and the CLI follow.** See [item 12](#12-follow-protons-cryptographic-model-change).
 - **Offline browsing requires a listing in memory or on disk.** Kept-file folders and their ancestors receive priority within the bounded listing cache. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
 - **The drive cannot be mounted offline.** The backend signs in when the mount starts. See [item 16](#16-mount-without-a-connection).
-- **The pin refresher does not react to Drive events yet**: kept files that change elsewhere are fetched at its next 30 min round. See [item 17](#17-event-based-sync).
+- **Kept files fall back to the 30-minute refresh round when a folder notification is missed.** This includes changes made in folders the current mount has yet to list. See [item 17](#17-event-based-sync).
