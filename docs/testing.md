@@ -46,7 +46,7 @@ cd "$(mktemp -d)"
 /path/to/repo/tests/offline-cache.sh "$PWD/squashfs-root/usr/bin/rclone-protondrive"
 ```
 
-`scripts/update-rclone.sh vX.Y.Z --test-only` builds a patched rclone from a tag and runs the three FUSE tests. In a patched rclone tree, `go test ./vfs/...` runs rclone's own VFS tests plus `TestSameFingerprint`, `TestPinRefreshRound`, `TestRecordPinRefresh` and the `TestSavedListing…` tests for snapshot persistence, fallback, namespace changes and writeback.
+`scripts/update-rclone.sh vX.Y.Z --test-only` builds a patched rclone from a tag and runs the three FUSE tests. In a patched rclone tree, `go test ./vfs/...` runs rclone's own VFS tests plus `TestSameFingerprint`, `TestPinRefreshRound`, `TestRecordPinRefresh` and the `TestSavedListing…` tests for snapshot persistence, fallback, namespace changes and writeback. In `third_party/go-proton-api`, `go test -run 'TestDriveEventPaging|TestVerificationToken' .` tests the module patches; `TestBlockVerifier` in `third_party/Proton-API-Bridge` needs a module file that points at the patched `go-proton-api`, as the CI job does.
 
 Shell scripts should also pass `bash -n`. The build script runs it on `AppRun` and the controller, and validates the desktop file with `desktop-file-validate`.
 

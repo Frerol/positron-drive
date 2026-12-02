@@ -286,22 +286,33 @@ tell() {
     fi
 }
 
-# Sets app_version in the remote's section of rclone.conf (replacing any other
-# value) and leaves everything else as it is. Atomic, and a no-op when it is
-# already set.
-write_app_version() {
+# Sets KEY = VALUE in the remote's section of rclone.conf (replacing any other
+# value of KEY) and leaves everything else as it is. Atomic, and a no-op when it
+# is already set.
+write_remote_option() {
+    local key=$1 value=$2
     [[ -f "$RCLONE_CONFIG" ]] || return 0
-    if awk -v section="[$remote]" -v line="app_version = $app_version" '
+    if awk -v section="[$remote]" -v line="$key = $value" '
         /^\[/ { inside = ($0 == section) }
         inside && $0 == line { found = 1 }
         END { exit !found }' "$RCLONE_CONFIG"; then
         return 0
     fi
-    awk -v section="[$remote]" -v line="app_version = $app_version" '
+    awk -v section="[$remote]" -v key="$key" -v line="$key = $value" '
         /^\[/ { inside = ($0 == section); print; if (inside) print line; next }
-        inside && /^[[:space:]]*app_version[[:space:]]*=/ { next }
+        inside && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" { next }
         { print }' "$RCLONE_CONFIG" > "$RCLONE_CONFIG.new"
     mv -fT -- "$RCLONE_CONFIG.new" "$RCLONE_CONFIG"
+}
+
+# Options the mount must get from rclone.conf: set from the environment or a
+# flag, rclone would rename the mount positron-drive{hash}:.
+write_remote_options() {
+    write_remote_option app_version "$app_version"
+    # A failed upload leaves a draft that blocks every later upload of the same
+    # file ("a draft exist"); replace it, as Proton's apps offer to. Only
+    # drafts are replaced, never uploaded files.
+    write_remote_option replace_existing_draft true
 }
 
 wrapper() {
@@ -376,7 +387,7 @@ case "${1:-}" in
         mkdir -p -- "$mount"
         # A killed rclone may have left its socket in the preserved runtime directory.
         if [[ -S "$socket" ]]; then rm -f -- "$socket"; fi
-        write_app_version
+        write_remote_options
         limits=(--vfs-cache-min-free-space "$min_free_space")
         limit=$(cache_limit)
         if [[ "$limit" != off ]]; then limits+=(--vfs-cache-max-size "${limit}G"); fi

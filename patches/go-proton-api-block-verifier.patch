@@ -1,0 +1,94 @@
+diff --git a/block.go b/block.go
+index 74e89a6..898719b 100644
+--- a/block.go
++++ b/block.go
+@@ -32,6 +32,20 @@ func (c *Client) RequestBlockUpload(ctx context.Context, req BlockUploadReq) ([]
+ 	return res.UploadLinks, nil
+ }
+ 
++// GetRevisionVerification returns the data a draft revision's blocks are
++// verified against before upload.
++func (c *Client) GetRevisionVerification(ctx context.Context, volumeID, linkID, revisionID string) (RevisionVerification, error) {
++	var res RevisionVerification
++
++	if err := c.do(ctx, func(r *resty.Request) (*resty.Response, error) {
++		return r.SetResult(&res).Get("/drive/v2/volumes/" + volumeID + "/links/" + linkID + "/revisions/" + revisionID + "/verification")
++	}); err != nil {
++		return RevisionVerification{}, err
++	}
++
++	return res, nil
++}
++
+ func (c *Client) UploadBlock(ctx context.Context, bareURL, token string, block io.Reader) error {
+ 	return c.do(ctx, func(r *resty.Request) (*resty.Response, error) {
+ 		return r.
+diff --git a/block_types.go b/block_types.go
+index ad41611..cec84f3 100644
+--- a/block_types.go
++++ b/block_types.go
+@@ -28,6 +28,33 @@ type BlockUploadInfo struct {
+ 	Size         int64
+ 	EncSignature string
+ 	Hash         string
++	Verifier     *BlockVerifier `json:",omitempty"`
++}
++
++// BlockVerifier proves that a block was encrypted with the revision's content
++// key. Proton refuses block uploads without it (code 2000).
++type BlockVerifier struct {
++	Token string // base64 of the verification code XOR the start of the encrypted block
++}
++
++// RevisionVerification is what a draft revision's blocks are verified against.
++type RevisionVerification struct {
++	VerificationCode string // base64
++	ContentKeyPacket string // base64, the file's content key packet
++}
++
++// VerificationToken returns the token for an encrypted block: the
++// verification code XOR the start of the block, padded with zeros.
++func VerificationToken(verificationCode, encryptedBlock []byte) []byte {
++	token := make([]byte, len(verificationCode))
++	for i := range verificationCode {
++		var b byte
++		if i < len(encryptedBlock) {
++			b = encryptedBlock[i]
++		}
++		token[i] = verificationCode[i] ^ b
++	}
++	return token
+ }
+ 
+ type BlockUploadLink struct {
+diff --git a/block_verifier_test.go b/block_verifier_test.go
+new file mode 100644
+index 0000000..e55c5fa
+--- /dev/null
++++ b/block_verifier_test.go
+@@ -0,0 +1,25 @@
++package proton
++
++import (
++	"bytes"
++	"testing"
++)
++
++func TestVerificationToken(t *testing.T) {
++	code := []byte{0x0f, 0xf0, 0xaa, 0x55}
++	for _, tc := range []struct {
++		name  string
++		block []byte
++		want  []byte
++	}{
++		{"longer block", []byte{0xff, 0xff, 0x00, 0x55, 0x99}, []byte{0xf0, 0x0f, 0xaa, 0x00}},
++		{"shorter block is padded with zeros", []byte{0x0f}, []byte{0x00, 0xf0, 0xaa, 0x55}},
++		{"empty block", nil, code},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			if got := VerificationToken(code, tc.block); !bytes.Equal(got, tc.want) {
++				t.Fatalf("VerificationToken = %x, want %x", got, tc.want)
++			}
++		})
++	}
++}

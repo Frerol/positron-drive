@@ -103,7 +103,13 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/rclone"
           go test ./vfs/... ./backend/protondrive/
-          (cd third_party/go-proton-api && go test -run TestDriveEventPaging .)
+          (cd third_party/go-proton-api && go test -run 'TestDriveEventPaging|TestVerificationToken' .)
+          # The Bridge's own go.mod names the unpatched go-proton-api: test it
+          # against the patched copy through a separate module file.
+          (cd third_party/Proton-API-Bridge && cp go.mod go.test.mod && cp go.sum go.test.sum &&
+            go mod edit -modfile=go.test.mod -replace github.com/rclone/go-proton-api=../go-proton-api &&
+            go test -modfile=go.test.mod -run 'TestBlockVerifier|TestBlockEncrypt' . &&
+            rm -f go.test.mod go.test.sum)
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/rclone-protondrive" .
       - name: Run the FUSE tests
         run: |

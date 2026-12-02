@@ -26,8 +26,10 @@ for patch in vfs-evict-file vfs-pin-file vfs-offline protondrive-keep-session pr
     git -C "$upstream" apply "$repo/patches/$patch.patch"
 done
 
-# MODULE VERSION PATCH: Proton-API-Bridge has no access to Drive events, and
-# go-proton-api's drive event paging repeats the same page.
+# MODULE VERSION PATCH, in apply order: Proton-API-Bridge has no access to
+# Drive events, go-proton-api's drive event paging repeats the same page, and
+# neither sends the block verifier Proton requires for uploads. A module is
+# copied once; its patches apply in the order listed.
 while read -r module version patch; do
     printf 'Checking %s.patch for %s %s\n' "$patch" "$module" "$version"
     actual=$(cd -- "$upstream" && "$go_cmd" list -m -f '{{.Version}}' "$module")
@@ -40,13 +42,17 @@ while read -r module version patch; do
         sed -n 's/^[[:space:]]*"Dir": "\(.*\)",$/\1/p')
     [[ -d "$source" ]] || { printf 'Could not download %s %s.\n' "$module" "$version" >&2; exit 1; }
     target=third_party/${module##*/}
-    mkdir -p -- "$upstream/third_party"
-    cp -R -- "$source" "$upstream/$target"
-    chmod -R u+w -- "$upstream/$target"
+    if [[ ! -d "$upstream/$target" ]]; then
+        mkdir -p -- "$upstream/third_party"
+        cp -R -- "$source" "$upstream/$target"
+        chmod -R u+w -- "$upstream/$target"
+        (cd -- "$upstream" && "$go_cmd" mod edit -replace "$module=./$target")
+    fi
     git -C "$upstream" apply --check --directory="$target" "$repo/patches/$patch.patch"
     git -C "$upstream" apply --directory="$target" "$repo/patches/$patch.patch"
-    (cd -- "$upstream" && "$go_cmd" mod edit -replace "$module=./$target")
 done <<'MODULES'
 github.com/rclone/go-proton-api v1.0.4 go-proton-api-drive-events
 github.com/rclone/Proton-API-Bridge v1.0.5 proton-api-bridge-drive-events
+github.com/rclone/go-proton-api v1.0.4 go-proton-api-block-verifier
+github.com/rclone/Proton-API-Bridge v1.0.5 proton-api-bridge-block-verifier
 MODULES
