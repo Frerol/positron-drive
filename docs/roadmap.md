@@ -23,7 +23,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 15 | Keep folder listings on disk for offline use | Done |
 | 16 | Mount without a connection | Planned |
 | 17 | Event-based sync | Implemented and checked with a real account; listings kept 40 min. The pin refresher reacting to events still to follow (after 14 and 15) |
-| 18 | "Keep in cache" for several selected files in Dolphin | Planned |
+| 18 | "Keep in cache" for several selected files in Dolphin | Done; still to check in a real Dolphin |
 | 19 | Cache badges on folders in Dolphin | Planned |
 
 ## Done
@@ -199,6 +199,8 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 - Tests: multi-file pin and unpin, including the limit refusal partway, in `tests/dolphin.sh` (mocked).
 
 The wording of the summary notifications needs the maintainer's review. **Effort:** small.
+
+**Done** (2026-12-02): as planned, plus a start notification for several files (*Downloading N files to keep them in the cache…*) and a stop at any error, not only the limit, with *Files processed: N of M.* The maintainer approved the wording. Checked with the mocked tests only. **Still to do:** check the menu and notifications in a real Dolphin with the next build.
 
 ### 19. Cache badges on folders in Dolphin
 

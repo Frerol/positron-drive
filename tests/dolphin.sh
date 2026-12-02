@@ -26,6 +26,7 @@ case "${0##*/}" in
     rclone-protondrive)
         printf 'rc %s\n' "${*: -3}" >> "$TEST_LOG"
         answer=$(cat "$PIN_ANSWER")
+        if [[ "${*: -2:1}" == "file=${PIN_LIMIT_FILE:-}" ]]; then answer=limit; fi
         if [[ "$answer" == limit ]]; then
             printf '%s\n' 'Failed to rc: pinned files would exceed the cache size limit' >&2
             exit 1
@@ -126,6 +127,50 @@ if "$control" pin "$HOME/ProtonDrive/Docs/a.txt" >/dev/null 2>&1; then fail 'Rep
 if "$control" pin --notify "$root/outside.txt" 2>/dev/null; then fail 'Pinned a file outside the drive.'; fi
 grep -Fxq 'notify Select a file inside ~/ProtonDrive.' "$TEST_LOG" && ! grep -q '^rc' "$TEST_LOG" ||
     fail "Unexpected actions for a file outside the drive: $(cat "$TEST_LOG")"
+
+# A selection is processed in order and gets one summary notification. Pinning also announces the start.
+files=("$HOME/ProtonDrive/Docs/a.txt" "$HOME/ProtonDrive/Docs/b space.txt" "$HOME/ProtonDrive/c.txt")
+touch -- "${files[@]:1}"
+printf '%s\n' true > "$PIN_ANSWER"
+: > "$TEST_LOG"
+"$control" pin --notify "${files[@]}" >/dev/null
+expected=$(cat <<'LOG'
+notify Downloading 3 files to keep them in the cache…
+rc fs=positron-drive: file=Docs/a.txt pinned=true
+rc fs=positron-drive: file=Docs/b space.txt pinned=true
+rc fs=positron-drive: file=c.txt pinned=true
+notify 3 files are fully cached and protected from cache cleanup.
+LOG
+)
+[[ $(cat "$TEST_LOG") == "$expected" ]] || fail "Unexpected actions for multi-file pin: $(cat "$TEST_LOG")"
+
+printf '%s\n' false > "$PIN_ANSWER"
+: > "$TEST_LOG"
+"$control" unpin --notify "${files[@]}" >/dev/null
+expected=$(cat <<'LOG'
+rc fs=positron-drive: file=Docs/a.txt pinned=false
+rc fs=positron-drive: file=Docs/b space.txt pinned=false
+rc fs=positron-drive: file=c.txt pinned=false
+notify 3 files follow the normal cache cleanup rules again.
+LOG
+)
+[[ $(cat "$TEST_LOG") == "$expected" ]] || fail "Unexpected actions for multi-file unpin: $(cat "$TEST_LOG")"
+
+# If the second file would exceed the limit, leave the first pinned and stop.
+printf '%s\n' true > "$PIN_ANSWER"
+: > "$TEST_LOG"
+status=0
+message=$(PIN_LIMIT_FILE='Docs/b space.txt' "$control" pin --notify "${files[@]}" 2>&1 >/dev/null) || status=$?
+[[ "$status" == 4 && "$message" == 'Files processed: 1 of 3.'$'\n'* &&
+   "$message" == *'more space than the cache limit'* ]] || fail "Partial pin: exit $status, $message"
+expected=$(cat <<'LOG'
+notify Downloading 3 files to keep them in the cache…
+rc fs=positron-drive: file=Docs/a.txt pinned=true
+rc fs=positron-drive: file=Docs/b space.txt pinned=true
+LOG
+)
+[[ $(cat "$TEST_LOG") == "$expected"$'\n'"notify $message" ]] ||
+    fail "Unexpected actions for partial pin: $(cat "$TEST_LOG")"
 
 # Without Dolphin the integration is absent and nothing is installed.
 nodolphin="$root/no-dolphin"

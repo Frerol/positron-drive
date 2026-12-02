@@ -7,9 +7,9 @@ An optional part of the app for **KDE Plasma 6 / Dolphin** that shows how much o
 | Feature | Details |
 | --- | --- |
 | **Badges** | A filled **green check** on files that are **kept** (whole file cached and pinned: it stays and works offline); an **amber clock** on files whose whole content is cached but **temporarily** (not pinned: cleanup removes it an hour after its last use, or sooner when the cache passes its limit); a white check with a green outline on files that are only **partly cached or not cached** (they need the connection). Folders get no badge. Badges appear only while `~/ProtonDrive` is mounted by this app. |
-| **Keep in cache** (*Manter no cache*) switch | Checked while the file is pinned. Turning it on downloads the whole file and pins it, so rclone's automatic cleanup never removes it, even after a remount. Turning it off unpins it and the file goes back to the normal cleanup rules. |
+| **Keep in cache** (*Manter no cache*) switch | Checked when every selected file is pinned. Turning it on downloads and pins the selected files, so rclone's automatic cleanup keeps them even after a remount. Turning it off returns all selected files to normal cleanup. |
 
-The switch appears in the context menu of a **single regular file** under `~/ProtonDrive`. Desktop notifications report progress and the result. Labels and notifications follow the app's [language setting](user-guide.md#6-language), read each time a menu opens. Turn the switch off before using **Free cached space** on a pinned file. Pins follow files renamed or moved inside the mount, and are dropped when the file is deleted through the mount.
+The switch appears in the context menu of one or more **regular files** under `~/ProtonDrive`. Folders, symlinks and files outside the drive are ineligible. When pinning several files, a desktop notification announces the start of the download. A single summary notification reports the result of pinning or unpinning the selection. If a file would exceed the cache limit, pinning stops there and previously completed pins stay in place. Labels and notifications follow the app's [language setting](user-guide.md#6-language), read each time a menu opens. Turn the switch off before using **Free cached space** on a pinned file. Pins follow files renamed or moved inside the mount, and are dropped when the file is deleted through the mount.
 
 ## Turning it on and off
 
@@ -43,7 +43,7 @@ The plugins are built at AppImage build time against the build host's Qt 6 and K
 
 It reads cache files directly and never calls rclone, so badges cost no network traffic. Set `POSITRON_DRIVE_CACHE_DIR` in Dolphin's environment to point it at a different cache directory.
 
-**Switch** (`app/dolphin/offline-actions.cpp`, a `KAbstractFileItemActionPlugin`) reads the pin list `cache/vfsPins/positron-drive.json` when the menu opens to show the current state, and starts `positron-drive-control pin|unpin --notify PATH` as a detached process when toggled, so Dolphin never waits for a download. The controller checks that the path is a regular file under `~/ProtonDrive`, calls `vfs/pin-file` on the app's rc socket with a one-hour timeout, checks that the answer's `pinned` matches the request, and reports each step as a desktop notification. See [rclone patches](rclone-patches.md#vfspin-file) for what the call does.
+**Switch** (`app/dolphin/offline-actions.cpp`, a `KAbstractFileItemActionPlugin`) reads the pin list `cache/vfsPins/positron-drive.json` once for the selection in a background task when the menu opens. When toggled, it starts one detached `positron-drive-control pin|unpin --notify FILE...` process. The controller checks that all paths are regular files under `~/ProtonDrive`, calls `vfs/pin-file` for each in order on the app's rc socket with a one-hour timeout per call, and checks that each answer's `pinned` matches the request. See [rclone patches](rclone-patches.md#vfspin-file) for what the call does.
 
 ## Troubleshooting
 

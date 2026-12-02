@@ -1,15 +1,20 @@
 #include <KAbstractFileItemActionPlugin>
+#include <KFileItem>
 #include <KFileItemListProperties>
 #include <KPluginFactory>
 #include <QAction>
 #include <QDir>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QUrl>
 #include <QWidget>
+#include <QtConcurrentRun>
+
+#include <algorithm>
 
 namespace {
 // Same rule as language::effective() in app/tray.cpp and ui_language in the controller.
@@ -40,9 +45,7 @@ bool portuguese()
 }
 }
 
-// Whether rclone's pin list (vfsPins/positron-drive.json, written by
-// patches/vfs-pin-file.patch) protects this path, relative to the mount.
-bool pinned(const QString &relative)
+bool allPinned(const QStringList &paths, qsizetype mountLength)
 {
     const QString override = qEnvironmentVariable("POSITRON_DRIVE_CACHE_DIR");
     const QString cache = override.isEmpty()
@@ -51,7 +54,10 @@ bool pinned(const QString &relative)
     if (!file.open(QIODevice::ReadOnly)) {
         return false;
     }
-    return QJsonDocument::fromJson(file.readAll()).object().value(relative).toBool();
+    const auto pins = QJsonDocument::fromJson(file.readAll()).object();
+    return std::all_of(paths.cbegin(), paths.cend(), [&](const QString &path) {
+        return pins.value(path.mid(mountLength)).toBool();
+    });
 }
 
 class PositronDriveActions : public KAbstractFileItemActionPlugin
@@ -64,26 +70,42 @@ public:
 
     QList<QAction *> actions(const KFileItemListProperties &items, QWidget *parent) override
     {
-        const auto urls = items.urlList();
-        if (!items.isFile() || urls.size() != 1 || !urls.front().isLocalFile()) {
+        const auto selection = items.items();
+        if (selection.isEmpty()) {
             return {};
         }
 
         const QString mount = QDir::homePath() + "/ProtonDrive/";
-        const QString path = QDir::cleanPath(urls.front().toLocalFile());
-        if (!path.startsWith(mount)) {
-            return {};
+        QStringList paths;
+        for (const auto &item : selection) {
+            const auto url = item.url();
+            if (!url.isLocalFile()) {
+                return {};
+            }
+            const auto path = QDir::cleanPath(url.toLocalFile());
+            if (!path.startsWith(mount) || item.isLink() || !item.isRegularFile()) {
+                return {};
+            }
+            paths.append(path);
         }
 
-        // One switch: checked while the file is kept in the cache.
         auto *action = new QAction(portuguese() ? "Manter no cache" : "Keep in cache", parent);
         action->setCheckable(true);
-        action->setChecked(pinned(path.mid(mount.size())));
+        action->setEnabled(false);
+        auto *watcher = new QFutureWatcher<bool>(action);
+        connect(watcher, &QFutureWatcher<bool>::finished, action, [action, watcher] {
+            action->setChecked(watcher->result());
+            action->setEnabled(true);
+            watcher->deleteLater();
+        });
+        watcher->setFuture(QtConcurrent::run(allPinned, paths, mount.size()));
         // The controller does the work and shows the result as a notification;
         // it runs detached so Dolphin never waits for the download.
-        connect(action, &QAction::triggered, action, [path](bool keep) {
+        connect(action, &QAction::triggered, action, [paths](bool keep) {
+            QStringList args{keep ? "pin" : "unpin", "--notify"};
+            args.append(paths);
             QProcess::startDetached(QDir::homePath() + "/.local/share/positron-drive/bin/positron-drive-control",
-                                    {keep ? "pin" : "unpin", "--notify", path});
+                                    args);
         });
         return {action};
     }

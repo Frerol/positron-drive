@@ -55,7 +55,7 @@ int main()
 CPP
     c++ -std=c++20 -Wall -Wextra -fPIC dolphin-probe.cpp -o dolphin-probe \
         -I"$kf/KIOWidgets" -I"$kf/KIOCore" -I"$kf/KIO" -I"$kf/KCoreAddons" \
-        $widgets -lKF6KIOWidgets -lKF6KIOCore -lKF6CoreAddons
+        $widgets $(pkg-config --cflags --libs Qt6Concurrent) -lKF6KIOWidgets -lKF6KIOCore -lKF6CoreAddons
 fi
 
 variables=(LANGUAGE LC_ALL LC_MESSAGES LANG)

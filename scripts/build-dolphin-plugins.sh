@@ -42,7 +42,7 @@ cp "$project/app/dolphin/"{overlay.cpp,offline-actions.cpp,offline-actions.json}
     c++ -std=c++20 -Wall -Wextra -O2 -shared -fPIC -Wl,--no-undefined offline-actions.cpp \
         -o positron-drive-offline-actions.so -I"$kf/KIOWidgets" -I"$kf/KIOCore" \
         -I"$kf/KIO" -I"$kf/KCoreAddons" \
-        $(pkg-config --cflags --libs Qt6Widgets) -lKF6KIOWidgets -lKF6KIOCore -lKF6CoreAddons
+        $(pkg-config --cflags --libs Qt6Widgets Qt6Concurrent) -lKF6KIOWidgets -lKF6KIOCore -lKF6CoreAddons
 )
 install -D -m 0644 "$work/positron-drive-overlay.so" "$dest/plugins/kf6/overlayicon/positron-drive-overlay.so"
 install -D -m 0644 "$work/positron-drive-offline-actions.so" \

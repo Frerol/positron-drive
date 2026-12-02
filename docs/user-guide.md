@@ -122,12 +122,14 @@ Choose **Free cached space** (window or fallback menu) and pick a file under `~/
 
 Only single files can be freed, not folders.
 
-### Keep a file in the cache (KDE Dolphin)
+### Keep files in the cache (KDE Dolphin)
 
-With the [Dolphin integration](dolphin-integration.md) on (the **Dolphin integration** switch in the settings window, on by default when Dolphin is installed; log out and back in once after turning it on), right-click a file in `~/ProtonDrive` and use the **Keep in cache** (*Manter no cache*) switch. It is checked while the file is kept:
+With the [Dolphin integration](dolphin-integration.md) on (the **Dolphin integration** switch in the settings window, on by default when Dolphin is installed; log out and back in once after turning it on), select one or more regular files in `~/ProtonDrive`, then right-click the selection and use the **Keep in cache** (*Manter no cache*) switch. It is checked when all selected files are kept. Folders, symlinks and files outside the drive are ineligible.
 
-- Turning it **on** downloads the whole file and protects it from rclone's automatic cleanup, including after a remount or reboot.
-- Turning it **off** returns the file to normal cleanup.
+- Turning it **on** downloads each selected file in full and protects it from rclone's automatic cleanup, including after a remount or reboot. Files already kept stay kept.
+- Turning it **off** returns the selected files to normal cleanup.
+
+If a file would exceed the cache limit, the operation stops there. Files already kept in that operation stay kept. For a selection of several files, a notification appears when the download starts, and a single summary notification reports the result of pinning or unpinning.
 
 Dolphin also shows a badge on each file:
 

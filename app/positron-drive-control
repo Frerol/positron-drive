@@ -489,40 +489,72 @@ case "${1:-}" in
         fi
         ;;
     pin|unpin)
-        # pin|unpin [--notify] FILE: keeps a file in the cache (downloading it
-        # whole first) or returns it to normal cleanup. Used by the Dolphin action.
+        # Keep each completed change if a later file fails.
         action=$1
+        shift
         notify=
-        if [[ ${2:-} == --notify ]]; then notify=--notify; shift; fi
-        file=${2:-}
-        if [[ -z "$file" ]]; then
-            printf 'Usage: %s %s [--notify] FILE\n' "$0" "$action" >&2
+        if [[ ${1:-} == --notify ]]; then notify=--notify; shift; fi
+        if [[ -z ${1:-} ]]; then
+            say "Usage: $0 $action [--notify] FILE..." "Uso: $0 $action [--notify] ARQUIVO..." >&2
             exit 2
         fi
-        if [[ "$file" != "$mount/"* || -L "$file" || ! -f "$file" ]]; then
-            tell "$notify" "$(say 'Select a file inside ~/ProtonDrive.' 'Selecione um arquivo dentro de ~/ProtonDrive.')" >&2
-            exit 1
-        fi
+        for file in "$@"; do
+            if [[ "$file" != "$mount/"* || -L "$file" || ! -f "$file" ]]; then
+                tell "$notify" "$(say 'Select a file inside ~/ProtonDrive.' 'Selecione um arquivo dentro de ~/ProtonDrive.')" >&2
+                exit 1
+            fi
+        done
+
         pinned=false
         if [[ "$action" == pin ]]; then
             pinned=true
-            tell "$notify" "$(say 'Downloading the file to keep it in the cache…' 'Baixando o arquivo para mantê-lo no cache…')"
-        fi
-        if ! result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" --timeout 1h \
-            vfs/pin-file "fs=$remote:" "file=${file#"$mount/"}" "pinned=$pinned" 2>&1); then
-            if [[ "$result" == *'pinned files would exceed the cache size limit'* ]]; then
-                tell "$notify" "$(say 'Kept files would use more space than the cache limit. Raise the limit in the Positron Drive window, or stop keeping other files.' \
-                    'Os arquivos mantidos ocupariam mais espaço que o limite do cache. Aumente o limite na janela do Positron Drive ou deixe de manter outros arquivos.')" >&2
-                exit 4
+            if (( $# == 1 )); then
+                tell "$notify" "$(say 'Downloading the file to keep it in the cache…' 'Baixando o arquivo para mantê-lo no cache…')"
+            else
+                tell "$notify" "$(say "Downloading $# files to keep them in the cache…" \
+                    "Baixando $# arquivos para mantê-los no cache…")"
             fi
-            result=
         fi
-        if [[ ! "$result" =~ \"pinned\"[[:space:]]*:[[:space:]]*$pinned ]]; then
-            tell "$notify" "$(say 'Could not update the cache. Check the connection and free disk space.' \
-                'Não foi possível atualizar o cache. Verifique a conexão e o espaço livre em disco.')" >&2
-            exit 1
+
+        completed=0
+        status=0
+        for file in "$@"; do
+            if ! result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" --timeout 1h \
+                vfs/pin-file "fs=$remote:" "file=${file#"$mount/"}" "pinned=$pinned" 2>&1); then
+                if [[ "$result" == *'pinned files would exceed the cache size limit'* ]]; then
+                    message=$(say 'Kept files would use more space than the cache limit. Raise the limit in the Positron Drive window, or stop keeping other files.' \
+                        'Os arquivos mantidos ocupariam mais espaço que o limite do cache. Aumente o limite na janela do Positron Drive ou deixe de manter outros arquivos.')
+                    status=4
+                    break
+                fi
+                result=
+            fi
+            if [[ ! "$result" =~ \"pinned\"[[:space:]]*:[[:space:]]*$pinned ]]; then
+                message=$(say 'Could not update the cache. Check the connection and free disk space.' \
+                    'Não foi possível atualizar o cache. Verifique a conexão e o espaço livre em disco.')
+                status=1
+                break
+            fi
+            completed=$((completed + 1))
+        done
+
+        if (( status != 0 )); then
+            if (( $# > 1 )); then
+                summary=$(say "Files processed: $completed of $#." "Arquivos processados: $completed de $#.")
+                message="$summary"$'\n'"$message"
+            fi
+            tell "$notify" "$message" >&2
+            exit "$status"
         fi
-        if [[ "$action" == pin ]]; then
+        if (( $# > 1 )); then
+            if [[ "$action" == pin ]]; then
+                tell "$notify" "$(say "$completed files are fully cached and protected from cache cleanup." \
+                    "$completed arquivos estão completos no cache e protegidos da limpeza.")"
+            else
+                tell "$notify" "$(say "$completed files follow the normal cache cleanup rules again." \
+                    "$completed arquivos voltaram às regras normais de limpeza do cache.")"
+            fi
+        elif [[ "$action" == pin ]]; then
             tell "$notify" "$(say 'The file is fully cached and protected from cache cleanup.' 'O arquivo está completo no cache e protegido da limpeza.')"
         else
             tell "$notify" "$(say 'The file follows the normal cache cleanup rules again.' 'O arquivo voltou às regras normais de limpeza do cache.')"
@@ -637,7 +669,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|pin|unpin [--notify] FILE|cache|set-cache-limit off|GIB|dolphin|set-dolphin on|off|dolphin-sync|autostart-sync|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
+        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|pin|unpin [--notify] FILE...|cache|set-cache-limit off|GIB|dolphin|set-dolphin on|off|dolphin-sync|autostart-sync|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
         exit 2
         ;;
 esac

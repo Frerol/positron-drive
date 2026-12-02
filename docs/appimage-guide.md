@@ -18,7 +18,7 @@ Supporting files are installed in `~/.local/share/positron-drive`, and a systemd
 
 To see the mount service log, run `journalctl --user -u positron-drive.service`. To stop the mount and disable autostart, run `systemctl --user disable --now positron-drive.service` after transfers finish.
 
-The optional Dolphin integration from the project repository adds per-file badges and a **Keep in cache** switch. Turn it off before freeing a file's cached content. Starting the mount needs a connection. Once mounted, saved folder listings let you browse to kept files after a restart if the connection drops. Component licenses, the wrapper's corresponding source, and the patch for rclone v1.76.0 are in `usr/share` inside the image.
+The optional Dolphin integration from the project repository adds per-file badges and a **Keep in cache** switch for one or more selected regular files in the mounted drive. The switch is checked when all selected files are kept. Turning it on keeps the selection, and turning it off returns the selection to normal cache cleanup. Turn it off before freeing a file's cached content. Starting the mount needs a connection. Once mounted, saved folder listings let you browse to kept files after a restart if the connection drops. Component licenses, the wrapper's corresponding source, and the patch for rclone v1.76.0 are in `usr/share` inside the image.
 
 ## System tray
 
