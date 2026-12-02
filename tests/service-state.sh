@@ -86,6 +86,11 @@ printf '%s\n' positron-drive: > "$MOUNT_SOURCE"
 expect_problem signin active running '' mounted
 printf '%s\n' ok > "$state_file"
 expect_problem none active running '' mounted
+# Mounted read-only from the cache before the backend reached Proton Drive.
+printf '%s\n' offline > "$state_file"
+expect_problem offline active running '' mounted
+printf '%s\n' failed > "$state_file"
+expect_problem none active running '' mounted
 rm -f "$state_file"
 expect_problem none active running "$init invalid refresh token" mounted
 test ! -s "$JOURNAL_READS"
@@ -111,13 +116,15 @@ mv "$root/session" "$config"
 : > "$TEST_LOG"
 
 # Each serve attempt clears the previous state before exec and passes the
-# destination as a plain environment variable to a mount of positron-drive:.
+# destination as a plain environment variable to a mount of positron-drive:,
+# with the offline start turned on the same way.
 cat > "$bin/rclone-protondrive" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$1" == mount && "$2" == positron-drive: ]]
 [[ "$POSITRON_DRIVE_BACKEND_STATE" == "$XDG_RUNTIME_DIR/positron-drive/backend-state" ]]
 [[ ! -e "$POSITRON_DRIVE_BACKEND_STATE" ]]
+[[ "$POSITRON_DRIVE_OFFLINE_START" == 1 ]]
 printf 'ok\n' > "$POSITRON_DRIVE_BACKEND_STATE"
 MOCK
 printf '%s\n' signin > "$state_file"

@@ -136,3 +136,56 @@ go_online
 wait_for 25 cmp -s "$expected" "$remote/folder/nested/doc" || fail 'The offline edit did not reach the server.'
 test "$(ls -A "$remote/folder/nested")" = doc || fail 'The offline edit created a second remote file.'
 printf '%s\n' 'Saved listings make kept files browsable after restart and offline edits upload after reconnecting.'
+
+# Starting without a connection (protondrive-keep-session.patch). The real
+# Proton Drive backend gets a saved session and a proxy port that refuses
+# every connection: the mount starts read-only, keeps the session, never
+# tries a password login, and reports "offline" until it connects.
+fusermount3 -u "$mount"
+wait_for 10 mount_stopped || fail 'The second mount did not stop.'
+if [[ -S "$socket" ]]; then rm -f -- "$socket"; fi
+closed=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+proton_config="$root/proton.conf"
+cat > "$proton_config" <<CONFIG
+[positron-drive]
+type = protondrive
+username = test
+password = $("$rclone" obscure placeholder)
+client_uid = uid
+client_access_token = access
+client_refresh_token = refresh
+client_salted_key_pass = c2FsdGVk
+CONFIG
+state="$root/backend-state"
+# A saved listing of the root, as an earlier connected mount leaves it
+# (vfsDirs/<remote>/<SHA-256 of the remote>/<SHA-256 of the folder>.json).
+read -r remote_key _ < <(printf '%s' positron-drive: | sha256sum)
+read -r root_key _ < <(printf '' | sha256sum)
+mkdir -p "$root/proton-cache/vfsDirs/positron-drive/$remote_key"
+printf '{"path":"","entries":[{"n":"%s","d":true,"m":"2026-01-01T00:00:00Z"}]}' "$(printf kept | base64)" \
+    > "$root/proton-cache/vfsDirs/positron-drive/$remote_key/$root_key.json"
+start_proton() {
+    POSITRON_DRIVE_BACKEND_STATE="$state" POSITRON_DRIVE_OFFLINE_START="$1" \
+        "$rclone" mount positron-drive: "$mount" --config "$proton_config" --cache-dir "$root/proton-cache" \
+        --daemon --daemon-wait 12s --log-file "$root/proton.log" --vfs-cache-mode full -v \
+        --http-proxy "http://127.0.0.1:$closed" --contimeout 1s --timeout 2s --low-level-retries 1
+}
+start_proton '' 2>/dev/null && fail 'Without the offline start, the backend mounted without a connection.'
+test "$(cat "$state")" = offline || fail 'A failed start without a connection was not reported as offline.'
+start_proton 1 || { cat "$root/proton.log"; fail 'The backend did not start without a connection.'; }
+test "$(findmnt -nr -o SOURCE --mountpoint "$mount")" = positron-drive: ||
+    fail 'The offline mount source is not exactly positron-drive:.'
+test "$(cat "$state")" = offline || fail 'The offline start was not reported as offline.'
+test "$(ls "$mount")" = kept || fail 'The offline mount did not show the saved root listing.'
+for change in "touch $mount/new" "mkdir $mount/other" "rmdir $mount/kept" "mv $mount/kept $mount/moved"; do
+    error=$($change 2>&1) && fail "$change succeeded before connecting."
+    [[ "$error" == *'Read-only file system'* ]] || fail "$change failed with \"$error\" instead of a read-only error."
+done
+grep -Fq "starting read-only and connecting in the background" "$root/proton.log" ||
+    fail 'The log does not say the mount started read-only.'
+grep -Fxq 'client_refresh_token = refresh' "$proton_config" || fail 'The offline start changed the saved session.'
+if grep -Fq 'Using username and password' "$root/proton.log"; then
+    fail 'The offline start tried a password login.'
+fi
+fusermount3 -u "$mount"
+printf '%s\n' 'Without a connection the Proton Drive mount starts read-only, keeps the session and reports offline.'

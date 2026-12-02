@@ -21,7 +21,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 13 | Detect an expired session while mounted, without reading log text | Done |
 | 14 | Clean up pins of files deleted on another device | Done |
 | 15 | Keep folder listings on disk for offline use | Done |
-| 16 | Mount without a connection | Planned |
+| 16 | Mount without a connection | Done; still to check with a real account |
 | 17 | Event-based sync | Drive events checked with a real account. Listings kept 40 min. Batched events refresh present kept files. Only the 30 min round confirms absence. Upstream submission in progress |
 | 18 | "Keep in cache" for several selected files in Dolphin | Done; still to check in a real Dolphin |
 | 19 | Cache badges on folders in Dolphin | Done; still to check in a real Dolphin |
@@ -173,6 +173,8 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 **Plan:** with a saved session, let the backend start without reaching Proton: defer the sign-in and the root lookup to the first remote request, which fails while offline and is retried later, keeping the saved session (as `protondrive-keep-session.patch` does). With item 15, the mount then lists and opens kept files offline, and reconnects by itself. The tray shows `offline` meanwhile. Needs items 13 and 15 first, and care that nothing is uploaded or deleted against a half-started backend. **Effort:** large.
 
+**Done** (2026-12-02): the maintainer chose on 2026-12-02 that the drive is **read-only** until it connects, so nothing is queued against a backend that has not signed in. With `POSITRON_DRIVE_OFFLINE_START=1` (set by `control serve`) and a saved session, a startup that cannot reach Proton returns an unconnected backend that refuses every operation, and the VFS refuses changes with `EROFS` while serving saved listings and cached files ([rclone patches § Starting without a connection](rclone-patches.md#starting-without-a-connection)). The backend retries with the saved session (15 s, doubling up to 2 min), then reports `ok`, notifies the root so everything listed while offline is refreshed, and the drive works normally without remounting; a rejected session reports `signin`. `status` reports `offline` while mounted this way, and the tray and fallback menu say that cached files open but changes are blocked, and announce when the connection is back. Tested with `TestOfflineStart`, `TestChangeNotifyWaitsForConnection`, `TestWritesBlockedUntilConnected`, `tests/offline-cache.sh` (the Proton Drive backend mounted through a proxy that refuses connections), `tests/service-state.sh` and `tests/settings-toggle.cpp`; none of them reaches Proton. **Still to do:** check with the maintainer's account: restart without a network, open a kept file, see the *no connection* text, reconnect and see the drive become writable.
+
 ### 17. Event-based sync
 
 **Why:** Proton's guidelines ask clients to follow Drive events rather than poll. rclone's backend has no change notifications: the mount re-lists a folder when it is opened and its listing is older than 5 min, and the pin refresher checks the folders of kept files every 30 min. It never walks the tree, so the load is low, but it is polling.
@@ -222,5 +224,5 @@ Found while working on the items above. Each is now planned as an item (12–17)
 
 - **Proton's cryptographic model change will stop the drive until rclone and the CLI follow.** See [item 12](#12-follow-protons-cryptographic-model-change).
 - **Offline browsing requires a listing in memory or on disk.** Kept-file folders and their ancestors receive priority within the bounded listing cache. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
-- **The drive cannot be mounted offline.** The backend signs in when the mount starts. See [item 16](#16-mount-without-a-connection).
+- **A drive mounted without a connection is read-only until it reaches Proton Drive**, by the maintainer's choice, so nothing is queued against a backend that has not signed in. Changes saved before a restart are still uploaded once it connects. See [item 16](#16-mount-without-a-connection).
 - **Kept files fall back to the 30-minute refresh round when a folder notification is missed.** This includes changes made in folders the current mount has yet to list. See [item 17](#17-event-based-sync).

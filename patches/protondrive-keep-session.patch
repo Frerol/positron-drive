@@ -1,5 +1,5 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index 54f40d8..904ea57 100644
+index 54f40d8..733df47 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
 @@ -6,9 +6,15 @@ import (
@@ -18,7 +18,7 @@ index 54f40d8..904ea57 100644
  	"time"
  
  	"github.com/coreos/go-semver/semver"
-@@ -222,7 +228,8 @@ type Options struct {
+@@ -222,12 +228,14 @@ type Options struct {
  
  // Fs represents a remote proton drive
  type Fs struct {
@@ -28,7 +28,13 @@ index 54f40d8..904ea57 100644
  	// Notice that for ProtonDrive, it's attached under rootLink (usually /root)
  	root        string                      // the path we are working on.
  	opt         Options                     // parsed config options
-@@ -255,6 +262,17 @@ type Object struct {
+ 	ci          *fs.ConfigInfo              // global config
+ 	features    *fs.Features                // optional features
++	connected   chan struct{}               // closed once protonDrive and dirCache are set
+ 	pacer       *fs.Pacer                   // pacer for API calls
+ 	dirCache    *dircache.DirCache          // Map of directory path to directory id
+ 	protonDrive *protonDriveAPI.ProtonDrive // the Proton API bridging library
+@@ -255,6 +263,17 @@ type Object struct {
  // 429 rate-limit and 503 responses are retried inside go-proton-api's resty
  // layer (see catchTooManyRequests / catchRetryAfter) using the Retry-After
  // header, so we do not retry them again here.
@@ -46,7 +52,7 @@ index 54f40d8..904ea57 100644
  func shouldRetry(ctx context.Context, err error) (bool, error) {
  	if fserrors.ContextError(ctx, &err) {
  		return false, err
-@@ -330,7 +348,6 @@ func getConfigMap(m configmap.Mapper) (uid, accessToken, refreshToken, saltedKey
+@@ -330,7 +349,6 @@ func getConfigMap(m configmap.Mapper) (uid, accessToken, refreshToken, saltedKey
  	if saltedKeyPass, ok = m.Get(clientSaltedKeyPassKey); !ok {
  		return
  	}
@@ -54,7 +60,7 @@ index 54f40d8..904ea57 100644
  
  	// empty strings are considered "ok" by m.Get, which is not true business-wise
  	ok = accessToken != "" && uid != "" && refreshToken != "" && saltedKeyPass != ""
-@@ -351,14 +368,79 @@ func clearConfigMap(m configmap.Mapper) {
+@@ -351,14 +369,170 @@ func clearConfigMap(m configmap.Mapper) {
  	_saltedKeyPass = ""
  }
  
@@ -108,6 +114,97 @@ index 54f40d8..904ea57 100644
 +	}
 +}
 +
++// offlineStartEnv, when set to 1 together with a saved session, lets NewFs
++// return an Fs for the drive's root that is not connected yet when Proton
++// Drive cannot be reached, and connect in the background.
++const offlineStartEnv = "POSITRON_DRIVE_OFFLINE_START"
++
++// Delays between background connection attempts after an offline start.
++var (
++	offlineRetryMin = 15 * time.Second
++	offlineRetryMax = 2 * time.Minute
++)
++
++// errNotConnected is returned by every operation until an Fs that started
++// offline reaches Proton Drive.
++var errNotConnected = errors.New("not connected to Proton Drive yet")
++
++// closedChan is shared by every Fs that connected when it was made.
++var closedChan = func() chan struct{} {
++	c := make(chan struct{})
++	close(c)
++	return c
++}()
++
++// checkConnected returns errNotConnected until f has reached Proton Drive.
++func (f *Fs) checkConnected() error {
++	select {
++	case <-f.connected:
++		return nil
++	default:
++		return errNotConnected
++	}
++}
++
++// WritesBlocked reports whether f has not reached Proton Drive yet, so the
++// VFS refuses changes instead of queueing them.
++func (f *Fs) WritesBlocked() bool {
++	return f.checkConnected() != nil
++}
++
++// setDrive records a connected client and the directory cache it serves.
++func (f *Fs) setDrive(protonDrive *protonDriveAPI.ProtonDrive) {
++	f.protonDrive = protonDrive
++	f.dirCache = dircache.New(
++		f.sanitizePath(f.root),       /* root folder path */
++		protonDrive.MainShare.LinkID, /* real root ID is the root folder, since we can't go past this folder */
++		f,
++	)
++}
++
++// canStartOffline reports whether NewFs may return f unconnected after err.
++func canStartOffline(f *Fs, err error, m configmap.Mapper) bool {
++	if os.Getenv(offlineStartEnv) != "1" || f.root != "" || backendState(err) != "offline" {
++		return false
++	}
++	_, _, _, _, hasSession := getConfigMap(m)
++	return hasSession
++}
++
++// connectLater retries the sign-in with the saved session until it works or
++// Proton rejects the session, then lets f's operations through.
++func (f *Fs) connectLater(ctx context.Context, opt *Options, m configmap.Mapper, delay, maxDelay time.Duration) {
++	for {
++		select {
++		case <-ctx.Done():
++			return
++		case <-time.After(delay):
++		}
++		protonDrive, err := newProtonDrive(ctx, f, opt, m)
++		if err == nil {
++			f.setDrive(protonDrive)
++			if err = f.dirCache.FindRoot(ctx, false); err == nil {
++				close(f.connected)
++				fs.Logf(f, "Connected to Proton Drive")
++				reportBackendState("ok")
++				return
++			}
++		}
++		// Until it connects, f is offline for the app whatever the error.
++		state := "offline"
++		if _, _, _, _, hasSession := getConfigMap(m); !hasSession || sessionRejected(err) {
++			state = "signin"
++		}
++		reportBackendState(state)
++		if state == "signin" {
++			fs.Errorf(f, "Proton Drive rejected the saved session: %v", err)
++			return
++		}
++		fs.Logf(f, "Still can't reach Proton Drive, retrying in %v: %v", delay, err)
++		delay = min(2*delay, maxDelay)
++	}
++}
++
 +// dropCachedCredentials clears the cached session from m and returns true
 +// when err shows that Proton rejected it (HTTP 401, or an invalid refresh
 +// token). Any other error (no connection, too many requests, a refused or
@@ -137,7 +234,7 @@ index 54f40d8..904ea57 100644
  }
  
  func protonDriveAppVersionFromRcloneVersion(version string) string {
-@@ -492,15 +574,16 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+@@ -492,15 +666,16 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
  		config.ReusableCredential.RefreshToken = refreshToken
  		config.ReusableCredential.SaltedKeyPass = saltedKeyPass
  
@@ -161,7 +258,7 @@ index 54f40d8..904ea57 100644
  		} else {
  			fs.Debugf(f, "Used cached credential to initialize the ProtonDrive API")
  			return protonDrive, nil
-@@ -522,7 +605,8 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+@@ -522,7 +697,8 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
  		}
  		config.FirstLoginCredential.TwoFA = code
  	}
@@ -171,15 +268,19 @@ index 54f40d8..904ea57 100644
  	if err != nil {
  		return nil, fmt.Errorf("couldn't initialize a new proton drive instance: %w", err)
  	}
-@@ -534,7 +618,21 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+@@ -534,7 +710,25 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
  }
  
  // NewFs constructs an Fs from the path, container:path
 -func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, error) {
 +func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs, initErr error) {
++	startedOffline := false
 +	if os.Getenv(backendStateEnv) != "" {
 +		_, _, _, _, hadSession := getConfigMap(m)
 +		defer func() {
++			if startedOffline {
++				return
++			}
 +			state := backendState(initErr)
 +			// A rejected saved session may have been cleared before a
 +			// password fallback returned a different error.
@@ -194,8 +295,45 @@ index 54f40d8..904ea57 100644
  	// pacer is not used in NewFs()
  	_mapper = m
  
-@@ -649,7 +747,7 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
+@@ -593,16 +787,23 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
+ 
+ 	protonDrive, err := newProtonDrive(ctx, f, opt, m)
+ 	if err != nil {
+-		return nil, err
+-	}
+-	f.protonDrive = protonDrive
++		if !canStartOffline(f, err, m) {
++			return nil, err
++		}
++		// Kept files stay usable from the VFS cache: every operation fails
++		// with errNotConnected, and the VFS refuses changes, until the
++		// saved session works again.
++		fs.Logf(f, "Can't reach Proton Drive, starting read-only and connecting in the background: %v", err)
++		startedOffline = true
++		reportBackendState("offline")
++		f.connected = make(chan struct{})
++		go f.connectLater(ctx, opt, m, offlineRetryMin, offlineRetryMax)
++		return f, nil
++	}
++	f.connected = closedChan
++	f.setDrive(protonDrive)
+ 
+ 	root = f.sanitizePath(root)
+-	f.dirCache = dircache.New(
+-		root,                         /* root folder path */
+-		protonDrive.MainShare.LinkID, /* real root ID is the root folder, since we can't go past this folder */
+-		f,
+-	)
+ 	err = f.dirCache.FindRoot(ctx, false)
+ 	if err != nil {
+ 		// if the root directory is not found, the initialization will still work
+@@ -647,9 +848,12 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
+ 
+ // CleanUp deletes all files currently in trash
  func (f *Fs) CleanUp(ctx context.Context) error {
++	if err := f.checkConnected(); err != nil {
++		return err
++	}
  	return f.pacer.Call(func() (bool, error) {
  		err := f.protonDrive.EmptyTrash(ctx)
 -		return shouldRetry(ctx, err)
@@ -203,7 +341,17 @@ index 54f40d8..904ea57 100644
  	})
  }
  
-@@ -678,7 +776,7 @@ func (f *Fs) getObjectLink(ctx context.Context, remote string) (*proton.Link, er
+@@ -660,6 +864,9 @@ func (f *Fs) CleanUp(ctx context.Context) error {
+ // ErrorIsDir if possible without doing any extra work,
+ // otherwise ErrorObjectNotFound.
+ func (f *Fs) NewObject(ctx context.Context, remote string) (fs.Object, error) {
++	if err := f.checkConnected(); err != nil {
++		return nil, err
++	}
+ 	return f.newObject(ctx, remote)
+ }
+ 
+@@ -678,7 +885,7 @@ func (f *Fs) getObjectLink(ctx context.Context, remote string) (*proton.Link, er
  	var link *proton.Link
  	if err = f.pacer.Call(func() (bool, error) {
  		link, err = f.protonDrive.SearchByNameInActiveFolderByID(ctx, folderLinkID, leaf, true, false, proton.LinkStateActive)
@@ -212,7 +360,7 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -695,7 +793,7 @@ func (f *Fs) readMetaDataForLink(ctx context.Context, link *proton.Link) (*proto
+@@ -695,7 +902,7 @@ func (f *Fs) readMetaDataForLink(ctx context.Context, link *proton.Link) (*proto
  	var err error
  	if err = f.pacer.Call(func() (bool, error) {
  		fileSystemAttrs, err = f.protonDrive.GetActiveRevisionAttrs(ctx, link)
@@ -221,7 +369,17 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -764,7 +862,7 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -756,6 +963,9 @@ func (f *Fs) newObject(ctx context.Context, remote string) (fs.Object, error) {
+ // Notice that this function is expensive since everything on proton is encrypted
+ // So having a remote with 10k files, during operations like sync, might take a while and lots of bandwidth!
+ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
++	if err := f.checkConnected(); err != nil {
++		return nil, err
++	}
+ 	folderLinkID, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), false) // will handle ErrDirNotFound here
+ 	if err != nil {
+ 		return nil, err
+@@ -764,7 +974,7 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  	var foldersAndFiles []*protonDriveAPI.ProtonDirectoryData
  	if err = f.pacer.Call(func() (bool, error) {
  		foldersAndFiles, err = f.protonDrive.ListDirectory(ctx, folderLinkID)
@@ -230,7 +388,7 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -800,7 +898,7 @@ func (f *Fs) FindLeaf(ctx context.Context, pathID, leaf string) (string, bool, e
+@@ -800,7 +1010,7 @@ func (f *Fs) FindLeaf(ctx context.Context, pathID, leaf string) (string, bool, e
  	var err error
  	if err = f.pacer.Call(func() (bool, error) {
  		link, err = f.protonDrive.SearchByNameInActiveFolderByID(ctx, pathID, leaf, false, true, proton.LinkStateActive)
@@ -239,7 +397,7 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return "", false, err
  	}
-@@ -822,7 +920,7 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
+@@ -822,7 +1032,7 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
  	var err error
  	if err = f.pacer.Call(func() (bool, error) {
  		newID, err = f.protonDrive.CreateNewFolderByID(ctx, pathID, leaf)
@@ -248,7 +406,37 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return "", err
  	}
-@@ -919,7 +1017,7 @@ func (f *Fs) Rmdir(ctx context.Context, dir string) error {
+@@ -840,6 +1050,9 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
+ // will return the object and the error, otherwise will return
+ // nil and the error
+ func (f *Fs) Put(ctx context.Context, in io.Reader, src fs.ObjectInfo, options ...fs.OpenOption) (fs.Object, error) {
++	if err := f.checkConnected(); err != nil {
++		return nil, err
++	}
+ 	size := src.Size()
+ 	if size < 0 {
+ 		return nil, errCanNotUploadFileWithUnknownSize
+@@ -902,6 +1115,9 @@ func (f *Fs) createObject(ctx context.Context, remote string, modTime time.Time,
+ //
+ // Shouldn't return an error if it already exists
+ func (f *Fs) Mkdir(ctx context.Context, dir string) error {
++	if err := f.checkConnected(); err != nil {
++		return err
++	}
+ 	_, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), true)
+ 	return err
+ }
+@@ -910,6 +1126,9 @@ func (f *Fs) Mkdir(ctx context.Context, dir string) error {
+ //
+ // Return an error if it doesn't exist or isn't empty
+ func (f *Fs) Rmdir(ctx context.Context, dir string) error {
++	if err := f.checkConnected(); err != nil {
++		return err
++	}
+ 	folderLinkID, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), false)
+ 	if err == fs.ErrorDirNotFound {
+ 		return fmt.Errorf("[Rmdir] cannot find LinkID for dir %s (%s)", dir, f.sanitizePath(dir))
+@@ -919,7 +1138,7 @@ func (f *Fs) Rmdir(ctx context.Context, dir string) error {
  
  	if err = f.pacer.Call(func() (bool, error) {
  		err = f.protonDrive.MoveFolderToTrashByID(ctx, folderLinkID, true)
@@ -257,7 +445,24 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return err
  	}
-@@ -952,7 +1050,7 @@ func (f *Fs) About(ctx context.Context) (*fs.Usage, error) {
+@@ -937,6 +1156,9 @@ func (f *Fs) Precision() time.Duration {
+ // DirCacheFlush resets the directory cache - used in testing
+ // as an optional interface
+ func (f *Fs) DirCacheFlush() {
++	if f.checkConnected() != nil {
++		return
++	}
+ 	f.dirCache.ResetRoot()
+ 	f.protonDrive.ClearCache()
+ }
+@@ -948,11 +1170,14 @@ func (f *Fs) Hashes() hash.Set {
+ 
+ // About gets quota information
+ func (f *Fs) About(ctx context.Context) (*fs.Usage, error) {
++	if err := f.checkConnected(); err != nil {
++		return nil, err
++	}
+ 	var user *proton.User
  	var err error
  	if err = f.pacer.Call(func() (bool, error) {
  		user, err = f.protonDrive.About(ctx)
@@ -266,7 +471,7 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -1002,6 +1100,7 @@ func (o *Object) Hash(ctx context.Context, t hash.Type) (string, error) {
+@@ -1002,6 +1227,7 @@ func (o *Object) Hash(ctx context.Context, t hash.Type) (string, error) {
  
  	// sha1 not cached: we fetch and try to obtain the sha1 of the link
  	fileSystemAttrs, err := o.fs.protonDrive.GetActiveRevisionAttrsByID(ctx, o.ID())
@@ -274,7 +479,7 @@ index 54f40d8..904ea57 100644
  	if err != nil {
  		return "", err
  	}
-@@ -1069,7 +1168,7 @@ func (o *Object) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadClo
+@@ -1069,7 +1295,7 @@ func (o *Object) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadClo
  	var err error
  	if err = o.fs.pacer.Call(func() (bool, error) {
  		reader, sizeOnServer, fileSystemAttrs, err = o.fs.protonDrive.DownloadFileByID(ctx, o.id, offset)
@@ -283,7 +488,7 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -1115,7 +1214,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
+@@ -1115,7 +1341,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
  	var fileSystemAttrs *proton.RevisionXAttrCommon
  	if err = o.fs.pacer.CallNoRetry(func() (bool, error) {
  		linkID, fileSystemAttrs, err = o.fs.protonDrive.UploadFileByReader(ctx, folderLinkID, leaf, modTime, in, 0)
@@ -292,7 +497,7 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return err
  	}
-@@ -1143,7 +1242,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
+@@ -1143,7 +1369,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
  func (o *Object) Remove(ctx context.Context) error {
  	return o.fs.pacer.Call(func() (bool, error) {
  		err := o.fs.protonDrive.MoveFileToTrashByID(ctx, o.id)
@@ -301,7 +506,17 @@ index 54f40d8..904ea57 100644
  	})
  }
  
-@@ -1172,7 +1271,7 @@ func (f *Fs) Purge(ctx context.Context, dir string) error {
+@@ -1159,6 +1385,9 @@ func (o *Object) ID() string {
+ //
+ // Return an error if it doesn't exist
+ func (f *Fs) Purge(ctx context.Context, dir string) error {
++	if err := f.checkConnected(); err != nil {
++		return err
++	}
+ 	root := path.Join(f.root, dir)
+ 	if root == "" {
+ 		// we can't remove the root directory, but we can list the directory and delete every folder and file in here
+@@ -1172,7 +1401,7 @@ func (f *Fs) Purge(ctx context.Context, dir string) error {
  
  	if err = f.pacer.Call(func() (bool, error) {
  		err = f.protonDrive.MoveFolderToTrashByID(ctx, folderLinkID, false)
@@ -310,8 +525,13 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return err
  	}
-@@ -1190,7 +1289,7 @@ func (o *Object) MimeType(ctx context.Context) string {
+@@ -1188,9 +1417,12 @@ func (o *Object) MimeType(ctx context.Context) string {
+ 
+ // Disconnect the current user
  func (f *Fs) Disconnect(ctx context.Context) error {
++	if err := f.checkConnected(); err != nil {
++		return err
++	}
  	return f.pacer.Call(func() (bool, error) {
  		err := f.protonDrive.Logout(ctx)
 -		return shouldRetry(ctx, err)
@@ -319,7 +539,17 @@ index 54f40d8..904ea57 100644
  	})
  }
  
-@@ -1229,7 +1328,7 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
+@@ -1204,6 +1436,9 @@ func (f *Fs) Disconnect(ctx context.Context) error {
+ //
+ // If it isn't possible then return fs.ErrorCantMove
+ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object, error) {
++	if err := f.checkConnected(); err != nil {
++		return nil, err
++	}
+ 	srcObj, ok := src.(*Object)
+ 	if !ok {
+ 		fs.Debugf(src, "Can't move - not same remote type")
+@@ -1229,7 +1464,7 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
  	}
  	if err = f.pacer.Call(func() (bool, error) {
  		err = f.protonDrive.MoveFileByID(ctx, srcObj.id, dstDirectoryID, dstLeaf)
@@ -328,7 +558,17 @@ index 54f40d8..904ea57 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -1261,7 +1360,7 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1248,6 +1483,9 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
+ //
+ // If destination exists then return fs.ErrorDirExists
+ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string) error {
++	if err := f.checkConnected(); err != nil {
++		return err
++	}
+ 	srcFs, ok := src.(*Fs)
+ 	if !ok {
+ 		fs.Debugf(srcFs, "Can't move directory - not same remote type")
+@@ -1261,7 +1499,7 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
  
  	if err = f.pacer.Call(func() (bool, error) {
  		err = f.protonDrive.MoveFolderByID(ctx, srcID, dstDirectoryID, dstLeaf)
@@ -338,10 +578,10 @@ index 54f40d8..904ea57 100644
  		return err
  	}
 diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
-index 651d848..3eaca90 100644
+index 651d848..f64702b 100644
 --- a/backend/protondrive/protondrive_internal_test.go
 +++ b/backend/protondrive/protondrive_internal_test.go
-@@ -4,11 +4,18 @@ import (
+@@ -4,11 +4,21 @@ import (
  	"context"
  	"errors"
  	"fmt"
@@ -351,19 +591,109 @@ index 651d848..3eaca90 100644
 +	"os"
 +	"path/filepath"
  	"regexp"
++	"strings"
  	"testing"
++	"time"
  
  	"github.com/rclone/go-proton-api"
++	"github.com/rclone/rclone/fs"
 +	"github.com/rclone/rclone/fs/config/configmap"
  	"github.com/stretchr/testify/assert"
 +	"github.com/stretchr/testify/require"
  )
  
  var protonDriveAppVersionPattern = regexp.MustCompile(`(?i)^external-drive(-[a-z_]+)+@[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?-((stable|beta|RC|alpha)(([.-]?\d+)*)?)?([.-]?dev)?(\+.*)?$`)
-@@ -95,3 +102,104 @@ func TestShouldRetry(t *testing.T) {
+@@ -95,3 +105,191 @@ func TestShouldRetry(t *testing.T) {
  		})
  	}
  }
++
++// unreachableContext sends every Proton request through a proxy port that
++// refuses connections, as if the computer had no network.
++func unreachableContext(t *testing.T) context.Context {
++	t.Helper()
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	address := listener.Addr().String()
++	require.NoError(t, listener.Close())
++	ctx, ci := fs.AddConfig(context.Background())
++	ci.HTTPProxy = "http://" + address
++	ctx, cancel := context.WithCancel(ctx)
++	t.Cleanup(cancel)
++	return ctx
++}
++
++func savedSession() configmap.Simple {
++	m := configmap.Simple{}
++	// The salted key pass is base64, decoded before any request.
++	setConfigMap(m, "uid", "access", "refresh", "c2FsdGVk")
++	return m
++}
++
++func TestOfflineStart(t *testing.T) {
++	state := filepath.Join(t.TempDir(), "backend-state")
++	t.Setenv(backendStateEnv, state)
++	t.Setenv(offlineStartEnv, "1")
++	oldMin, oldMax := offlineRetryMin, offlineRetryMax
++	offlineRetryMin, offlineRetryMax = 10*time.Millisecond, 20*time.Millisecond
++	t.Cleanup(func() { offlineRetryMin, offlineRetryMax = oldMin, oldMax })
++	readState := func() string {
++		data, err := os.ReadFile(state)
++		require.NoError(t, err)
++		return strings.TrimSpace(string(data))
++	}
++
++	t.Run("starts unconnected and keeps the session", func(t *testing.T) {
++		ctx := unreachableContext(t)
++		m := savedSession()
++		f, err := NewFs(ctx, "remote", "", m)
++		require.NoError(t, err)
++		pd := f.(*Fs)
++		assert.True(t, pd.WritesBlocked())
++		assert.Equal(t, "offline", readState())
++		_, err = f.List(ctx, "")
++		assert.ErrorIs(t, err, errNotConnected)
++		_, err = f.NewObject(ctx, "file")
++		assert.ErrorIs(t, err, errNotConnected)
++		assert.ErrorIs(t, f.Mkdir(ctx, "folder"), errNotConnected)
++		assert.ErrorIs(t, f.Rmdir(ctx, "folder"), errNotConnected)
++		_, err = pd.About(ctx)
++		assert.ErrorIs(t, err, errNotConnected)
++		pd.DirCacheFlush()
++
++		// The background attempts fail the same way and keep everything.
++		time.Sleep(100 * time.Millisecond)
++		assert.True(t, pd.WritesBlocked())
++		assert.Equal(t, "offline", readState())
++		_, _, _, _, saved := getConfigMap(m)
++		assert.True(t, saved, "the saved session is kept")
++	})
++
++	for _, tc := range []struct {
++		name    string
++		env     string
++		root    string
++		session bool
++	}{
++		{"not asked for", "", "", true},
++		{"below the root", "1", "folder", true},
++		{"without a saved session", "1", "", false},
++	} {
++		t.Run("fails "+tc.name, func(t *testing.T) {
++			t.Setenv(offlineStartEnv, tc.env)
++			m := configmap.Simple{}
++			if tc.session {
++				m = savedSession()
++			}
++			_, err := NewFs(unreachableContext(t), "remote", tc.root, m)
++			require.Error(t, err)
++			assert.NotErrorIs(t, err, errNotConnected)
++			if tc.session {
++				assert.Equal(t, "offline", backendState(err), "%v", err)
++			}
++		})
++	}
++}
 +
 +func TestDropCachedCredentials(t *testing.T) {
 +	session := func() configmap.Simple {

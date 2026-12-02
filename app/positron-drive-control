@@ -95,7 +95,8 @@ session_saved() {
 
 # Prints why the mount service is not running as it should:
 #   none     it is healthy, stopped on purpose, or starting normally
-#   offline  it keeps failing to start because Proton Drive cannot be reached
+#   offline  it keeps failing to start because Proton Drive cannot be reached,
+#            or it is mounted read-only and has not reached Proton Drive yet
 #   signin   the saved session is missing or Proton no longer accepts it
 #   failed   it stopped or keeps restarting because of another error,
 #            including Proton refusing requests for other reasons (for
@@ -107,7 +108,10 @@ service_problem() {
         { IFS= read -r backend_state < "$backend_state_file" || :; } 2>/dev/null
     fi
     if [[ "$1" == mounted ]]; then
-        if [[ "$backend_state" == signin ]]; then printf '%s\n' signin; else printf '%s\n' none; fi
+        case "$backend_state" in
+            offline|signin) printf '%s\n' "$backend_state" ;;
+            *) printf '%s\n' none ;;
+        esac
         return
     fi
     while IFS= read -r line; do
@@ -380,6 +384,9 @@ case "${1:-}" in
         # (--poll-interval), so listings may stay valid much longer than
         # rclone's 5 min default and Proton is asked less often.
         export POSITRON_DRIVE_BACKEND_STATE="$backend_state_file"
+        # Without a connection the backend mounts read-only from the cache and
+        # keeps trying with the saved session (patches/protondrive-keep-session.patch).
+        export POSITRON_DRIVE_OFFLINE_START=1
         exec "$bin/rclone-protondrive" mount "$remote:" "$mount" \
             --vfs-cache-mode full "${limits[@]}" --dir-cache-time "$dir_cache_time" \
             --rc --rc-no-auth --rc-addr "unix://$socket"

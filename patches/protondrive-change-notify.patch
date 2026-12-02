@@ -1,8 +1,8 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index 904ea57..49b2cd2 100644
+index 733df47..b0511f4 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
-@@ -238,6 +238,13 @@ type Fs struct {
+@@ -239,6 +239,13 @@ type Fs struct {
  	pacer       *fs.Pacer                   // pacer for API calls
  	dirCache    *dircache.DirCache          // Map of directory path to directory id
  	protonDrive *protonDriveAPI.ProtonDrive // the Proton API bridging library
@@ -16,7 +16,7 @@ index 904ea57..49b2cd2 100644
  }
  
  // Object describes an object
-@@ -676,6 +683,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
+@@ -772,6 +779,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
  		opt:   *opt,
  		ci:    ci,
  		pacer: fs.NewPacer(ctx, pacer.NewDefault(pacer.MinSleep(minSleep), pacer.MaxSleep(maxSleep), pacer.DecayConstant(decayConstant))),
@@ -25,7 +25,7 @@ index 904ea57..49b2cd2 100644
  	}
  
  	f.features = (&fs.Features{
-@@ -864,6 +873,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -976,6 +985,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  		foldersAndFiles, err = f.protonDrive.ListDirectory(ctx, folderLinkID)
  		return f.shouldRetry(ctx, err)
  	}); err != nil {
@@ -35,7 +35,7 @@ index 904ea57..49b2cd2 100644
  		return nil, err
  	}
  
-@@ -880,6 +892,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -992,6 +1004,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  			if err != nil {
  				return nil, err
  			}
@@ -45,7 +45,7 @@ index 904ea57..49b2cd2 100644
  			entries = append(entries, obj)
  		}
  	}
-@@ -1371,12 +1386,120 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1510,12 +1525,135 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
  }
  
  // Check the interfaces are satisfied
@@ -55,16 +55,32 @@ index 904ea57..49b2cd2 100644
 +	go func() {
 +		// Reading the latest event ID first means changes made from now on
 +		// are reported, even before the first tick.
-+		eventID, err := f.protonDrive.GetLatestVolumeEventID(ctx)
-+		if err != nil {
-+			f.checkSession(err)
-+			fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
++		readLatest := func() string {
++			eventID, err := f.protonDrive.GetLatestVolumeEventID(ctx)
++			if err != nil {
++				f.checkSession(err)
++				fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
++			}
++			return eventID
++		}
++		var eventID string
++		var connectedC <-chan struct{}
++		if f.checkConnected() == nil {
++			eventID = readLatest()
++		} else {
++			connectedC = f.connected
 +		}
 +
 +		var ticker *time.Ticker
 +		var tickerC <-chan time.Time
 +		for {
 +			select {
++			case <-connectedC:
++				connectedC = nil
++				eventID = readLatest()
++				// Changes made while f was offline were never read as
++				// events, so everything listed so far may be stale.
++				notifyFunc("", fs.EntryDirectory)
 +			case pollInterval, ok := <-pollIntervalChan:
 +				if !ok {
 +					if ticker != nil {
@@ -81,12 +97,11 @@ index 904ea57..49b2cd2 100644
 +					tickerC = ticker.C
 +				}
 +			case <-tickerC:
++				if connectedC != nil {
++					continue
++				}
 +				if eventID == "" {
-+					eventID, err = f.protonDrive.GetLatestVolumeEventID(ctx)
-+					if err != nil {
-+						f.checkSession(err)
-+						fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
-+					}
++					eventID = readLatest()
 +					continue
 +				}
 +				// Errors, for example while offline, keep eventID, so the
@@ -167,18 +182,18 @@ index 904ea57..49b2cd2 100644
  	_ fs.MimeTyper       = (*Object)(nil)
  	_ fs.IDer            = (*Object)(nil)
 diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
-index 3eaca90..1aa26ac 100644
+index f64702b..2bfc1fd 100644
 --- a/backend/protondrive/protondrive_internal_test.go
 +++ b/backend/protondrive/protondrive_internal_test.go
-@@ -14,6 +14,7 @@ import (
- 
+@@ -17,6 +17,7 @@ import (
  	"github.com/rclone/go-proton-api"
+ 	"github.com/rclone/rclone/fs"
  	"github.com/rclone/rclone/fs/config/configmap"
 +	"github.com/rclone/rclone/lib/dircache"
  	"github.com/stretchr/testify/assert"
  	"github.com/stretchr/testify/require"
  )
-@@ -203,3 +204,83 @@ func TestDeAuthReportsSignin(t *testing.T) {
+@@ -293,3 +294,103 @@ func TestDeAuthReportsSignin(t *testing.T) {
  	require.NoError(t, err)
  	assert.Equal(t, "signin\n", string(state))
  }
@@ -261,4 +276,24 @@ index 3eaca90..1aa26ac 100644
 +		assert.False(t, known(f, "a"))
 +		assert.Empty(t, f.fileParents.parents)
 +	})
++}
++
++// Before an offline start connects, ChangeNotify must accept the poll
++// interval at once, as the VFS waits for that, and must not use the client.
++func TestChangeNotifyWaitsForConnection(t *testing.T) {
++	f := &Fs{connected: make(chan struct{}), fileParents: &linkParents{parents: make(map[string]string)}}
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	intervals := make(chan time.Duration)
++	f.ChangeNotify(ctx, func(string, fs.EntryType) {
++		t.Error("nothing changes before connecting")
++	}, intervals)
++	select {
++	case intervals <- time.Millisecond:
++	case <-time.After(5 * time.Second):
++		t.Fatal("ChangeNotify did not accept the poll interval")
++	}
++	// Ticks while unconnected would panic on the nil client if they used it.
++	time.Sleep(50 * time.Millisecond)
++	close(intervals)
 +}

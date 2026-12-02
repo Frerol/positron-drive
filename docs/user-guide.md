@@ -171,7 +171,9 @@ While the drive is mounted, losing the connection does not hide what you already
 - Files fully in the cache, including every kept file, open and read normally.
 - Edits to fully cached files are saved locally and uploaded when the connection returns.
 
-Starting the mount still needs a connection for sign-in. Once mounted, opening a folder without a saved listing or reading file content that is missing from the cache also needs a connection.
+If the drive is mounted without a connection, for example after a restart away from any network, it mounts **read-only**: saved folder listings and cached files work as above, but creating, editing, renaming or deleting files fails until the app reaches Proton Drive. The tray shows *no connection* meanwhile. The app keeps trying in the background with your saved session, and says so when the connection is back; the drive then works normally without remounting. This needs a saved session: after signing out, or if Proton no longer accepts the session, you need a connection to sign in again.
+
+Opening a folder without a saved listing or reading file content that is missing from the cache needs a connection.
 
 When a kept file changes on another device, a Drive notification for its folder can trigger a download of the new version shortly after the next event poll. The app groups nearby notifications and checks all kept files every 30 minutes as a fallback.
 

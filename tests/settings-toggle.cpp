@@ -231,6 +231,25 @@ esac
         return 25;
     }
 
+    // Mounted read-only before reaching Proton: the offline text says so, and
+    // reaching Proton later is announced.
+    const QString readOnly = "No connection to Proton Drive. Files in the cache can be opened, but changes are "
+                             "blocked until the connection returns.";
+    if (!writeFile("mounted", {}) || (QTest::qWait(3500), alerts.size() != 3) || !writeFile("problem", "offline\n")
+        || !waitFor([&] { return alerts.size() == 4; }) || alerts.last() != readOnly
+        || !problem->isVisible() || problem->text() != readOnly) {
+        return 61;
+    }
+    if (!QFile::remove(home.path() + "/problem") || !waitFor([&] { return alerts.size() == 5; })
+        || alerts.last() != "The connection to Proton Drive is back. You can change files again."
+        || problem->isVisible()) {
+        return 62;
+    }
+    if (!QFile::remove(home.path() + "/mounted") || !waitFor([&] { return alerts.size() == 6; })
+        || alerts.last() != "The drive is no longer mounted.") {
+        return 63;
+    }
+
     // The cache limit follows the controller, shows the cache use while
     // mounted, and a refused limit leaves the choice at the real one.
     auto *cacheLimit = window.findChild<QComboBox *>("cacheLimit");

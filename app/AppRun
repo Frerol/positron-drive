@@ -337,8 +337,15 @@ while :; do
     fi
     question="Drive: $drive_state   |   $(t 'Open at login' 'Abrir ao iniciar a sessão'): $auto_state"
     case "${problem:-none}" in
-        offline) question+=$'\n\n'$(t 'No connection to Proton Drive. The drive will mount when the connection returns.' \
-            'Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar.') ;;
+        offline)
+            if [[ "$mounted" == mounted ]]; then
+                question+=$'\n\n'$(t 'No connection to Proton Drive. Files in the cache can be opened, but changes are blocked until the connection returns.' \
+                    'Sem conexão com o Proton Drive. Os arquivos no cache podem ser abertos, mas alterações ficam bloqueadas até a conexão voltar.')
+            else
+                question+=$'\n\n'$(t 'No connection to Proton Drive. The drive will mount when the connection returns.' \
+                    'Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar.')
+            fi
+            ;;
         signin)
             question+=$'\n\n'$(t 'Your Proton session has expired. Choose Sign in and configure to sign in again.' \
                 'Sua sessão do Proton expirou. Use Entrar e configurar para entrar novamente.')

@@ -1,5 +1,5 @@
 diff --git a/vfs/dir.go b/vfs/dir.go
-index 111c099..01c90d2 100644
+index 111c099..088bf62 100644
 --- a/vfs/dir.go
 +++ b/vfs/dir.go
 @@ -31,13 +31,15 @@ type Dir struct {
@@ -205,6 +205,33 @@ index 111c099..01c90d2 100644
  	if err != nil {
  		return err
  	}
+@@ -941,7 +993,7 @@ func (d *Dir) Size() int64 {
+ 
+ // SetModTime sets the modTime for this dir
+ func (d *Dir) SetModTime(modTime time.Time) error {
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return EROFS
+ 	}
+ 	d.modTimeMu.Lock()
+@@ -1067,7 +1119,7 @@ func (d *Dir) Create(name string, flags int) (*File, error) {
+ 		return nil, err
+ 	}
+ 	// node doesn't exist so create it
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return nil, EROFS
+ 	}
+ 	if err = d.SetModTime(time.Now()); err != nil {
+@@ -1082,7 +1134,7 @@ func (d *Dir) Create(name string, flags int) (*File, error) {
+ //
+ // It returns EINVAL if name isn't a single safe path element.
+ func (d *Dir) Mkdir(name string) (*Dir, error) {
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return nil, EROFS
+ 	}
+ 	if err := d.checkName(name); err != nil {
 @@ -1113,6 +1165,8 @@ func (d *Dir) Mkdir(name string) (*Dir, error) {
  	fsDir := fs.NewDir(path, time.Now())
  	dir := newDir(d.vfs, d.f, d, fsDir)
@@ -214,6 +241,15 @@ index 111c099..01c90d2 100644
  	if err = d.SetModTime(time.Now()); err != nil {
  		fs.Errorf(d, "Dir.Mkdir failed to set modtime on parent dir: %v", err)
  		return nil, err
+@@ -1123,7 +1177,7 @@ func (d *Dir) Mkdir(name string) (*Dir, error) {
+ 
+ // Remove the directory
+ func (d *Dir) Remove() error {
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return EROFS
+ 	}
+ 	// Check directory is empty first
 @@ -1142,6 +1196,7 @@ func (d *Dir) Remove() error {
  		fs.Errorf(d, "Dir.Remove failed to remove directory: %v", err)
  		return err
@@ -222,6 +258,33 @@ index 111c099..01c90d2 100644
  	// The directory is gone, so no listing will resolve its virtual
  	// entries, which can only be deletes as it was empty. They must be
  	// removed now, or they will be counted in every parent and
+@@ -1160,7 +1215,7 @@ func (d *Dir) Remove() error {
+ 
+ // RemoveAll removes the directory and any contents recursively
+ func (d *Dir) RemoveAll() error {
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return EROFS
+ 	}
+ 	// Remove contents of the directory
+@@ -1188,7 +1243,7 @@ func (d *Dir) DirEntry() (entry fs.DirEntry) {
+ // which must be a directory.  The entry to be removed may correspond
+ // to a file (unlink) or to a directory (rmdir).
+ func (d *Dir) RemoveName(name string) error {
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return EROFS
+ 	}
+ 	// fs.Debugf(path, "Dir.Remove")
+@@ -1209,7 +1264,7 @@ func (d *Dir) RemoveName(name string) error {
+ // It returns EINVAL if newName isn't a single safe path element.
+ func (d *Dir) Rename(oldName, newName string, destDir *Dir) error {
+ 	// fs.Debugf(d, "BEFORE\n%s", d.dump())
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return EROFS
+ 	}
+ 	if err := destDir.checkName(newName); err != nil {
 @@ -1269,6 +1324,13 @@ func (d *Dir) Rename(oldName, newName string, destDir *Dir) error {
  				oldDir.rename(destDir, newDir)
  			}
@@ -236,7 +299,7 @@ index 111c099..01c90d2 100644
  	default:
  		err = fmt.Errorf("unknown type %T", oldNode)
  		fs.Errorf(d.path, "Dir.Rename error: %v", err)
-diff --git b/vfs/dir_snapshot.go b/vfs/dir_snapshot.go
+diff --git a/vfs/dir_snapshot.go b/vfs/dir_snapshot.go
 new file mode 100644
 index 0000000..53b0271
 --- /dev/null
@@ -713,12 +776,12 @@ index 0000000..53b0271
 +	}
 +	return entries, err
 +}
-diff --git b/vfs/dir_snapshot_test.go b/vfs/dir_snapshot_test.go
+diff --git a/vfs/dir_snapshot_test.go b/vfs/dir_snapshot_test.go
 new file mode 100644
-index 0000000..74b3ec2
+index 0000000..536afb7
 --- /dev/null
 +++ b/vfs/dir_snapshot_test.go
-@@ -0,0 +1,357 @@
+@@ -0,0 +1,406 @@
 +package vfs
 +
 +import (
@@ -747,6 +810,7 @@ index 0000000..74b3ec2
 +type snapshotTestRemote struct {
 +	fs.Fs
 +	offline atomic.Bool
++	blocked atomic.Bool
 +	lookups atomic.Int32
 +	updates atomic.Int32
 +	puts    atomic.Int32
@@ -757,6 +821,10 @@ index 0000000..74b3ec2
 +		return nil, errSnapshotOffline
 +	}
 +	return r.Fs.List(ctx, dir)
++}
++
++func (r *snapshotTestRemote) WritesBlocked() bool {
++	return r.blocked.Load()
 +}
 +
 +func (r *snapshotTestRemote) NewObject(ctx context.Context, name string) (fs.Object, error) {
@@ -1076,8 +1144,52 @@ index 0000000..74b3ec2
 +	require.Positive(t, remote.updates.Load())
 +	require.Zero(t, remote.puts.Load(), "the existing remote object must be updated")
 +}
++
++// A backend that started without reaching its remote keeps the mount read
++// only: kept files stay readable and nothing is queued for upload until it
++// connects.
++func TestWritesBlockedUntilConnected(t *testing.T) {
++	root, remote, start := snapshotTestVFS(t)
++	const filename = "folder/file"
++	putSnapshotTestFile(t, root, filename, "original")
++	v := start()
++	data, err := v.ReadFile(filename)
++	require.NoError(t, err)
++	require.Equal(t, "original", string(data))
++	require.NoError(t, v.cache.SetPinned(filename, true))
++	v.Shutdown()
++
++	remote.offline.Store(true)
++	remote.blocked.Store(true)
++	v = start()
++	defer v.Shutdown()
++	data, err = v.ReadFile(filename)
++	require.NoError(t, err)
++	require.Equal(t, "original", string(data))
++	_, err = v.OpenFile(filename, os.O_WRONLY|os.O_APPEND, 0)
++	require.ErrorIs(t, err, EROFS)
++	_, err = v.OpenFile("folder/new", os.O_WRONLY|os.O_CREATE, 0600)
++	require.ErrorIs(t, err, EROFS)
++	require.ErrorIs(t, v.Mkdir("folder/sub", 0700), EROFS)
++	require.ErrorIs(t, v.Remove(filename), EROFS)
++	require.ErrorIs(t, v.Rename(filename, "folder/renamed"), EROFS)
++	node, err := v.Stat(filename)
++	require.NoError(t, err)
++	require.ErrorIs(t, node.Truncate(0), EROFS)
++	require.Zero(t, remote.puts.Load())
++	require.True(t, v.cache.Complete(filename))
++	require.Len(t, v.cache.PinsForRefresh(), 1)
++
++	remote.offline.Store(false)
++	remote.blocked.Store(false)
++	require.NoError(t, v.WriteFile("folder/new", []byte("after connecting"), 0600))
++	require.Eventually(t, func() bool {
++		data, err := os.ReadFile(filepath.Join(root, "folder/new"))
++		return err == nil && string(data) == "after connecting"
++	}, 5*time.Second, 10*time.Millisecond)
++}
 diff --git a/vfs/file.go b/vfs/file.go
-index 11d63d8..57e0a26 100644
+index 11d63d8..d134f96 100644
 --- a/vfs/file.go
 +++ b/vfs/file.go
 @@ -17,6 +17,7 @@ import (
@@ -1137,7 +1249,12 @@ index 11d63d8..57e0a26 100644
  	// if o is nil it isn't valid yet or there are writers, so return the size so far
  	if f._writingInProgress() {
  		return f.size.Load()
-@@ -455,6 +476,9 @@ func (f *File) SetModTime(modTime time.Time) error {
+@@ -451,10 +472,13 @@ func (f *File) SetModTime(modTime time.Time) error {
+ 	if f.d.vfs.Opt.NoModTime {
+ 		return nil
+ 	}
+-	if f.d.vfs.Opt.ReadOnly {
++	if f.d.vfs.readOnly() {
  		return EROFS
  	}
  
@@ -1168,19 +1285,42 @@ index 11d63d8..57e0a26 100644
  	d.addObject(f)
  }
  
-@@ -664,7 +695,11 @@ func (f *File) Remove() (err error) {
+@@ -617,7 +648,7 @@ func (f *File) openWrite(flags int) (fh *WriteFileHandle, err error) {
+ 	d := f.d
+ 	f.mu.RUnlock()
+ 
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return nil, EROFS
+ 	}
+ 	// fs.Debugf(f.Path(), "File.openWrite")
+@@ -639,7 +670,7 @@ func (f *File) openRW(flags int) (fh *RWFileHandle, err error) {
+ 	f.mu.RUnlock()
+ 
+ 	// FIXME chunked
+-	if flags&accessModeMask != os.O_RDONLY && d.vfs.Opt.ReadOnly {
++	if flags&accessModeMask != os.O_RDONLY && d.vfs.readOnly() {
+ 		return nil, EROFS
+ 	}
+ 	// fs.Debugf(f.Path(), "File.openRW")
+@@ -664,11 +695,14 @@ func (f *File) Remove() (err error) {
  	defer log.Trace(f.Path(), "")("err=%v", &err)
  	f.mu.RLock()
  	d := f.d
 +	saved := vfscache.IsSavedObject(f.o)
  	f.mu.RUnlock()
+-
+-	if d.vfs.Opt.ReadOnly {
++	if d.vfs.readOnly() {
+ 		return EROFS
+ 	}
 +	if saved {
 +		return vfscache.ErrSavedListing
 +	}
  
- 	if d.vfs.Opt.ReadOnly {
- 		return EROFS
-@@ -678,11 +713,15 @@ func (f *File) Remove() (err error) {
+ 	// Remove the object from the cache
+ 	wasWriting := false
+@@ -678,11 +712,15 @@ func (f *File) Remove() (err error) {
  
  	f.muRW.Lock() // muRW must be locked before mu to avoid
  	f.mu.Lock()   // deadlock in RWFileHandle.openPending and .close
@@ -1198,7 +1338,7 @@ index 11d63d8..57e0a26 100644
  	if err != nil {
  		if wasWriting {
  			// Ignore error deleting file if was writing it as it may not be uploaded yet
-diff --git b/vfs/pin_refresh.go b/vfs/pin_refresh.go
+diff --git a/vfs/pin_refresh.go b/vfs/pin_refresh.go
 new file mode 100644
 index 0000000..f45b8ab
 --- /dev/null
@@ -1462,7 +1602,7 @@ index 0000000..f45b8ab
 +	defer dir.mu.RUnlock()
 +	return saved || dir.listingFailed
 +}
-diff --git b/vfs/pin_refresh_test.go b/vfs/pin_refresh_test.go
+diff --git a/vfs/pin_refresh_test.go b/vfs/pin_refresh_test.go
 new file mode 100644
 index 0000000..9e1adb6
 --- /dev/null
@@ -1674,7 +1814,7 @@ index 56b9c46..f78032e 100644
  	if fh.flags&os.O_APPEND != 0 {
  		fh.offset = size
 diff --git a/vfs/vfs.go b/vfs/vfs.go
-index 6c0cb7d..f9b0b58 100644
+index 6c0cb7d..9bf5ed2 100644
 --- a/vfs/vfs.go
 +++ b/vfs/vfs.go
 @@ -183,8 +183,10 @@ type VFS struct {
@@ -1706,7 +1846,7 @@ index 6c0cb7d..f9b0b58 100644
  		vfs.pollChan <- time.Duration(vfs.Opt.PollInterval)
  	} else if vfs.Opt.PollInterval > 0 {
  		fs.Infof(f, "poll-interval is not supported by this remote")
-@@ -385,11 +389,20 @@ func (vfs *VFS) SetCacheMode(cacheMode vfscommon.CacheMode) {
+@@ -385,11 +389,37 @@ func (vfs *VFS) SetCacheMode(cacheMode vfscommon.CacheMode) {
  		vfs.Opt.CacheMode = cacheMode
  		vfs.cancelCache = cancel
  		vfs.cache = cache
@@ -1718,7 +1858,24 @@ index 6c0cb7d..f9b0b58 100644
 +				go vfs.refreshPins(ctx, cache, events)
 +			}
 +		}
++	}
++}
++
++// writesBlocker is implemented by a backend that can start before it reaches
++// its remote and must not be changed until it does.
++type writesBlocker interface {
++	// WritesBlocked reports whether changes to the remote are refused
++	WritesBlocked() bool
++}
++
++// readOnly reports whether the VFS refuses changes: always with --read-only,
++// and while the backend says it cannot change the remote yet.
++func (vfs *VFS) readOnly() bool {
++	if vfs.Opt.ReadOnly {
++		return true
  	}
++	blocker, ok := vfs.f.(writesBlocker)
++	return ok && blocker.WritesBlocked()
  }
  
  // shutdown the cache if it was running
@@ -1727,6 +1884,15 @@ index 6c0cb7d..f9b0b58 100644
  	if vfs.cancelCache != nil {
  		vfs.cancelCache()
  		vfs.cancelCache = nil
+@@ -823,7 +853,7 @@ func (vfs *VFS) mkdir(name string, perm os.FileMode) (*Dir, error) {
+ 	// The root directory node always exists, but the directory it
+ 	// represents may not, so make that on the backend.
+ 	if strings.Trim(name, "/") == "" {
+-		if vfs.Opt.ReadOnly {
++		if vfs.readOnly() {
+ 			return nil, EROFS
+ 		}
+ 		err := vfs.f.Mkdir(vfs.ctx, "")
 diff --git a/vfs/vfscache/cache.go b/vfs/vfscache/cache.go
 index eda07f9..7276b39 100644
 --- a/vfs/vfscache/cache.go
@@ -1911,7 +2077,7 @@ index 66b0756..e51cdb9 100644
  		return
  	}
  	oldFingerprint := item.info.Fingerprint
-diff --git b/vfs/vfscache/offline.go b/vfs/vfscache/offline.go
+diff --git a/vfs/vfscache/offline.go b/vfs/vfscache/offline.go
 new file mode 100644
 index 0000000..cf30044
 --- /dev/null
@@ -2007,7 +2173,7 @@ index 0000000..cf30044
 +	defer item.mu.Unlock()
 +	return item.info.Size, !item.beingReset && item._exists() && item._present()
 +}
-diff --git b/vfs/vfscache/offline_test.go b/vfs/vfscache/offline_test.go
+diff --git a/vfs/vfscache/offline_test.go b/vfs/vfscache/offline_test.go
 new file mode 100644
 index 0000000..51512ec
 --- /dev/null
@@ -2078,7 +2244,7 @@ index a962718..93fcb00 100644
  	if err := c.savePins(); err != nil {
  		fs.Errorf(name, "vfs cache: failed to save pins after delete: %v", err)
  	}
-diff --git b/vfs/vfscache/pin_refresh_test.go b/vfs/vfscache/pin_refresh_test.go
+diff --git a/vfs/vfscache/pin_refresh_test.go b/vfs/vfscache/pin_refresh_test.go
 new file mode 100644
 index 0000000..485412b
 --- /dev/null
@@ -2128,7 +2294,7 @@ index 0000000..485412b
 +	require.False(t, dropped)
 +	require.True(t, c.pins[name])
 +}
-diff --git b/vfs/vfscache/saved_object.go b/vfs/vfscache/saved_object.go
+diff --git a/vfs/vfscache/saved_object.go b/vfs/vfscache/saved_object.go
 new file mode 100644
 index 0000000..4d2019c
 --- /dev/null

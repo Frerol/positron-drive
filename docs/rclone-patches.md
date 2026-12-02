@@ -7,7 +7,7 @@ The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964d
 | [`patches/vfs-evict-file.patch`](../patches/vfs-evict-file.patch) | rc call `vfs/evict-file` and `Cache.Evict` |
 | [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, and pin checks in cleanup and eviction. Depends on the first patch |
 | [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: persistent folder listings, fingerprint tolerance, event-triggered refresh of present pins and periodic confirmation of remote deletions. Depends on the second patch |
-| [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error and reports startup and session state. Touches only `backend/protondrive` |
+| [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error, reports startup and session state, and can start without a connection. Touches only `backend/protondrive` |
 | [`patches/protondrive-change-notify.patch`](../patches/protondrive-change-notify.patch) | `ChangeNotify` for the Proton Drive backend: the mount follows Drive events. Touches only `backend/protondrive`; needs the two module patches below |
 
 | Module patch | For | Adds |
@@ -71,6 +71,10 @@ The patch adds `dropCachedCredentials`: the session is cleared, and the password
 
 The backend also reports `ok` when startup succeeds, `offline` for a `proton.NetError`, URL or network error (including timeouts), `signin` for a rejected session, and `failed` for other startup errors. While running, the SDK's deauthentication callback and API errors that confirm a rejection report `signin`. The backend writes through a temporary file in the destination directory and renames it over the state file. It writes only when `POSITRON_DRIVE_BACKEND_STATE` is set. A plain environment variable keeps the mount source exactly `positron-drive:`; rclone backend overrides change the remote's name.
 
+### Starting without a connection
+
+With `POSITRON_DRIVE_OFFLINE_START=1`, a saved session and the drive's root as the remote path, a startup that fails with an `offline` error does not fail `NewFs`. The backend logs *Can't reach Proton Drive, starting read-only and connecting in the background*, reports `offline`, and returns an `Fs` that is not connected: every operation returns *not connected to Proton Drive yet* and `WritesBlocked` returns true, so the VFS serves saved listings and cached files read-only (see [Offline behaviour](#offline-behaviour-vfs-offlinepatch)). A background task then builds the client again with the saved session, 15 s after the start and then at doubling intervals up to 2 min. Once it works, it sets up the client and the directory cache, lets operations through, logs *Connected to Proton Drive* and reports `ok`; `ChangeNotify` then reads the latest event and notifies the root, because changes made while offline were never read as events. Until then it reports `offline` after each failed attempt, or `signin` and stops when Proton rejects the session, which `dropCachedCredentials` then clears as at startup. Without the variable, or for any other error, startup fails as before. `TestOfflineStart` and `TestChangeNotifyWaitsForConnection` cover it without an account, and `tests/offline-cache.sh` mounts the backend with a proxy that refuses every connection.
+
 ## Offline behaviour (`vfs-offline.patch`)
 
 Upstream rclone is built for a connected remote. These changes make cached and pinned files usable without a connection:
@@ -95,7 +99,9 @@ Pinning and the pin refresher fill missing snapshots for the file's folder and i
 
 Files reconstructed from disk use metadata-only objects. Remote reads of uncached ranges, renames, deletes and remote metadata changes via these objects return an error. A saved object cannot invalidate a cached copy or replace its fingerprint. Editing a fully cached file or explicitly truncating it uses the ordinary dirty cache. Before writeback, rclone resolves the current backend object by path. A lookup failure keeps the upload queued. A confirmed missing object follows the normal creation path. The lookup requirement is saved with dirty cache metadata so it also applies after a restart. A non-truncating write that needs unavailable file content fails before accepting data.
 
-Starting the mount still requires a connection for Proton Drive sign-in. Folders without a listing, uncached file content and pending uploads need a connection.
+A backend can tell the VFS that it cannot change its remote yet with a `WritesBlocked() bool` method. While it returns true, every change the VFS checks against `--read-only` fails with `EROFS` instead: creating, writing, truncating, renaming and removing files and folders, and setting times. Nothing is queued for upload. Reads, saved listings and the cache work as usual. `TestWritesBlockedUntilConnected` covers it. The Proton Drive backend implements the method for an offline start (see [Keeping the session](#keeping-the-session-protondrive-keep-sessionpatch)).
+
+Folders without a listing, uncached file content and pending uploads need a connection.
 
 ## Change notifications (`protondrive-change-notify.patch` and the module patches)
 

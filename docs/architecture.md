@@ -138,15 +138,17 @@ The Proton Drive backend writes one word to `$XDG_RUNTIME_DIR/positron-drive/bac
 | Backend state | Meaning |
 | --- | --- |
 | `ok` | The backend started successfully |
-| `offline` | A network error or timeout prevented startup |
+| `offline` | A network error or timeout prevented startup. With a saved session the drive is then mounted read-only and the backend keeps trying in the background; it writes `ok` once connected, or `signin` if Proton rejects the session |
 | `signin` | Proton rejected the session |
 | `failed` | Another error prevented startup, for example a rate limit or a malformed request |
 
-While mounted, `status` reports `signin` when the file says so. The drive stays mounted until the user unmounts it, then sign-in is available again. Other problem reports apply to an unmounted drive whose unit is `failed` or in systemd's `auto-restart` loop. A stopped unit reports `none`. For a failing unit, a missing saved session takes precedence and reports `signin`; `serve` exits **6** and systemd stops retrying. If the backend reported `ok` but the unit failed, `status` reports `failed`. Otherwise, when the state file is absent, `status` falls back to matching the unit's last 30 journal lines for compatibility with older rclone builds. The fallback looks for *couldn't initialize a new proton drive instance* followed by a network or authentication error, and reports `failed` for other errors.
+`serve` also sets `POSITRON_DRIVE_OFFLINE_START=1`, which lets the backend mount without reaching Proton Drive (see [rclone patches § Keeping the session](rclone-patches.md#keeping-the-session-protondrive-keep-sessionpatch)).
+
+While mounted, `status` reports `offline` or `signin` when the file says so: `offline` then means the drive is mounted read-only and has not reached Proton Drive yet. The drive stays mounted until the user unmounts it, then sign-in is available again. Other problem reports apply to an unmounted drive whose unit is `failed` or in systemd's `auto-restart` loop. A stopped unit reports `none`. For a failing unit, a missing saved session takes precedence and reports `signin`; `serve` exits **6** and systemd stops retrying. If the backend reported `ok` but the unit failed, `status` reports `failed`. Otherwise, when the state file is absent, `status` falls back to matching the unit's last 30 journal lines for compatibility with older rclone builds. The fallback looks for *couldn't initialize a new proton drive instance* followed by a network or authentication error, and reports `failed` for other errors.
 
 The unit retries with `Restart=on-failure`, waiting 10 s after the first failure and longer after each one, up to 15 min (`RestartSteps`, `RestartMaxDelaySec`).
 
-The tray shows the problem in its menu and tooltip and adds a dot to its icon (amber for `offline`, red otherwise). The settings window shows the explanation under the switches. The tray notifies when a problem appears, when the drive mounts again after one, and when the drive stops being mounted without the user turning it off in the window.
+The tray shows the problem in its menu and tooltip and adds a dot to its icon (amber for `offline`, red otherwise). The settings window shows the explanation under the switches. The tray notifies when a problem appears, when the drive mounts again after one, when a read-only drive reaches Proton Drive, and when the drive stops being mounted without the user turning it off in the window.
 
 ### Open at login
 
@@ -211,7 +213,7 @@ Each component reads the file whenever it needs the language, so a change applie
 
 - Linux x86-64 only. No Flatpak or Snap packaging.
 - One account and one mount point (`~/ProtonDrive`), both fixed.
-- Offline, the mount can serve in-memory or saved folder listings and fully cached files. Starting the mount requires a connection. See [rclone patches § Offline behaviour](rclone-patches.md#offline-behaviour-vfs-offlinepatch).
+- Offline, the mount can serve in-memory or saved folder listings and fully cached files. A mount started without a connection is read-only until the backend reaches Proton Drive. See [rclone patches § Offline behaviour](rclone-patches.md#offline-behaviour-vfs-offlinepatch).
 - The Dolphin plugins are built against the build host's Qt 6 and KF6, so they need a host Qt and KF6 at least as new. Turning the integration on needs one log out and back in.
 - The tray reads the state by polling every 3 s, so changes from elsewhere appear with a short delay.
 - Only English and Brazilian Portuguese. Adding a language means adding a text to every pair listed in §6, so a translation framework would be worth it first.
