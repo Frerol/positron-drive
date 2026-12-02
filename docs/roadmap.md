@@ -23,6 +23,8 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 15 | Keep folder listings on disk for offline use | Done |
 | 16 | Mount without a connection | Planned |
 | 17 | Event-based sync | Implemented and checked with a real account; listings kept 40 min. The pin refresher reacting to events still to follow (after 14 and 15) |
+| 18 | "Keep in cache" for several selected files in Dolphin | Planned |
+| 19 | Cache badges on folders in Dolphin | Planned |
 
 ## Done
 
@@ -185,6 +187,30 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 2. Raise `--dir-cache-time` in `control serve`. **Done**: 40 min (the maintainer's choice on 2026-12-01, between 30 min and 1 h). If events stop working, a change made elsewhere shows up within 40 min instead of 5 min; free space is also refreshed at most every 40 min.
 3. Let the pin refresher refresh kept files when an event names their folder, after items 14 and 15, which change the same refresher.
 4. Offer the three patches upstream. **Started** on 2026-12-01 with the maintainer's approval, each marked as written with an AI assistant: [rclone/go-proton-api#14](https://github.com/rclone/go-proton-api/pull/14) (the paging fix; its contribution policy asks contributors to certify sole authorship, so the pull request says openly why that cannot be stated literally) and [rclone/Proton-API-Bridge#11](https://github.com/rclone/Proton-API-Bridge/pull/11) (the events methods). The rclone pull request waits until a Bridge release has these methods; before opening it, run rclone's `make quicktest` and the Proton Drive backend tests against a real remote, as its contribution guide asks. When upstream releases include the changes, drop the matching patches here.
+
+### 18. "Keep in cache" for several selected files in Dolphin
+
+**Why:** the Dolphin context menu offers *Keep in cache* only when exactly one file is selected (`app/dolphin/offline-actions.cpp` returns no action for any other selection), so keeping a set of files takes one click per file.
+
+**Plan:**
+- Show the action when every selected item is a regular file inside `~/ProtonDrive`; still show nothing for folders, symlinks or files outside the mount.
+- Checked when all selected files are kept; choosing it then stops keeping them all. Otherwise unchecked, and choosing it keeps them all (files already kept stay kept). The pin list is read once for the whole selection, off Dolphin's UI thread as today.
+- Accept several files in `control pin`/`unpin` (`pin [--notify] FILE...`) and start one detached process for the selection, so the controller stays the only place that does work. Pin the files one by one, stop at the first refusal by the cache size limit (exit **4**, files pinned before it stay pinned), and show one summary notification instead of one per file, in both languages. Update `docs/architecture.md` §4 and the user guides with the new usage.
+- Tests: multi-file pin and unpin, including the limit refusal partway, in `tests/dolphin.sh` (mocked).
+
+The wording of the summary notifications needs the maintainer's review. **Effort:** small.
+
+### 19. Cache badges on folders in Dolphin
+
+**Why:** Dolphin shows a cache badge only on files (`app/dolphin/overlay.cpp` hides every non-file), so a folder gives no hint of whether its content is available offline until it is opened.
+
+**Plan:** the maintainer chose this rule on 2026-12-02. A folder shows the badge of the "worst" file inside it, subfolders included:
+- **kept** when every file is kept;
+- **temporary** when every file is fully cached and at least one is not kept;
+- **partial** when any file is only partly cached or not cached at all;
+- no badge when nothing inside it is in the cache or the pin list (for example a folder never opened), since the plugin cannot ask rclone or the network.
+
+The plugin learns which files exist from the cache, the pin list and the folder listings saved on disk (item 15), never through the mount. The walk runs in `QtConcurrent`, off Dolphin's UI thread, its result is kept per folder and refreshed in the same 3 s cycle as file badges. Add folder cases to `tests/badges.sh`, and say in `docs/user-guide.md` and `docs/dolphin-integration.md` that folders have badges too. **Effort:** medium.
 
 ## Known limitations
 
