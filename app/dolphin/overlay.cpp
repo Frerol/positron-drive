@@ -1,4 +1,5 @@
 #include <KOverlayIconPlugin>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -116,9 +117,120 @@ Status inspect(const QString &path, const QString &cache, qint64 size, const QSe
     return pins.contains(relative) ? Status::Kept : Status::Temporary;
 }
 
+QByteArray snapshotKey(const QByteArray &path)
+{
+    return QCryptographicHash::hash(path, QCryptographicHash::Sha256).toHex();
+}
+
+QJsonArray savedEntries(const QString &cache, const QString &directory)
+{
+    const QByteArray path = directory.toUtf8();
+    // Match the snapshot store for the app's unfiltered, root-level remote.
+    const QString filename = cache + "/vfsDirs/positron-drive/" + snapshotKey("positron-drive:")
+                           + '/' + snapshotKey(path) + ".json";
+    const QFileInfo info(filename);
+    QFile file(filename);
+    if (!info.isFile() || info.isSymLink() || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    constexpr qint64 maxSnapshotSize = 4 * 1024 * 1024;
+    const QByteArray bytes = file.read(maxSnapshotSize + 1);
+    if (bytes.size() > maxSnapshotSize) {
+        return {};
+    }
+    const auto snapshot = QJsonDocument::fromJson(bytes).object();
+    const auto encodedPath = snapshot.value("path").toString().toLatin1();
+    const auto decodedPath = QByteArray::fromBase64Encoding(encodedPath, QByteArray::AbortOnBase64DecodingErrors);
+    return snapshot.value("path").isString() && decodedPath && decodedPath.decoded == path
+        ? snapshot.value("entries").toArray() : QJsonArray{};
+}
+
+Status inspectFolder(const QString &folder, const QString &cache, const QSet<QString> &pins)
+{
+    const QString dataRoot = cache + "/vfs/positron-drive/";
+    const QString metaRoot = cache + "/vfsMeta/positron-drive/";
+    const QString prefix = folder + '/';
+    QSet<QString> directories{folder};
+    QSet<QString> visited;
+    QHash<QString, qint64> files;
+    bool hasCacheOrPin = false;
+    for (const auto &pin : pins) {
+        if (pin.startsWith(prefix) && pin.size() > prefix.size()) {
+            files.insert(pin, -1);
+            for (qsizetype slash = pin.lastIndexOf('/'); slash >= prefix.size();
+                 slash = pin.lastIndexOf('/', slash - 1)) {
+                directories.insert(pin.left(slash));
+            }
+            hasCacheOrPin = true;
+        }
+    }
+
+    // Each source can contain paths missing from the others. The saved listing
+    // supplies the expected size when present, including zero-byte files.
+    while (!directories.isEmpty()) {
+        const QString directory = *directories.cbegin();
+        directories.remove(directory);
+        if (visited.contains(directory)) {
+            continue;
+        }
+        visited.insert(directory);
+        const QString parent = directory + '/';
+        for (const auto &root : {dataRoot, metaRoot}) {
+            const QDir local(root + directory);
+            if (QFileInfo(local.path()).isSymLink()) {
+                continue;
+            }
+            const auto children = local.entryInfoList(QDir::Files | QDir::Dirs | QDir::Hidden
+                                                     | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+            for (const auto &child : children) {
+                const QString relative = parent + child.fileName();
+                if (child.isDir()) {
+                    directories.insert(relative);
+                } else {
+                    hasCacheOrPin = true;
+                    if (root == dataRoot || !files.contains(relative)) {
+                        files.insert(relative, root == dataRoot ? child.size() : -1);
+                    }
+                }
+            }
+        }
+        for (const auto &value : savedEntries(cache, directory)) {
+            const auto entry = value.toObject();
+            const auto decoded = QByteArray::fromBase64Encoding(entry.value("n").toString().toLatin1(),
+                                                                 QByteArray::AbortOnBase64DecodingErrors);
+            const QString name = QString::fromUtf8(decoded.decoded);
+            if (!decoded || name.toUtf8() != decoded.decoded || name.isEmpty() || name == "."
+                || name == ".." || name.contains('/') || name.contains(QChar::Null)) {
+                continue;
+            }
+            const QString relative = parent + name;
+            if (entry.value("d").toBool()) {
+                directories.insert(relative);
+            } else {
+                files.insert(relative, entry.value("s").toInteger(entry.contains("s") ? -1 : 0));
+            }
+        }
+    }
+
+    if (!hasCacheOrPin) {
+        return Status::Hidden;
+    }
+    Status worst = Status::Kept;
+    for (auto it = files.cbegin(); it != files.cend(); ++it) {
+        if (it.value() < 0 || !complete(it.key(), cache, it.value())) {
+            return Status::Partial;
+        }
+        if (!pins.contains(it.key())) {
+            worst = Status::Temporary;
+        }
+    }
+    return worst;
+}
+
 struct Observation {
     QByteArray mount;
     qint64 size = -1;
+    bool folder = false;
     Status status = Status::Hidden;
 };
 
@@ -138,9 +250,12 @@ Results inspectPaths(Results paths)
         if (entry.mount != mount) {
             const QFileInfo item(it.key());
             entry.size = item.isFile() && !item.isSymLink() ? item.size() : -1;
+            entry.folder = item.isDir() && !item.isSymLink();
             entry.mount = mount;
         }
-        entry.status = inspect(it.key(), cache, entry.size, pins);
+        entry.status = entry.folder
+            ? inspectFolder(it.key().mid(mountPath().size() + 1), cache, pins)
+            : inspect(it.key(), cache, entry.size, pins);
     }
     return paths;
 }

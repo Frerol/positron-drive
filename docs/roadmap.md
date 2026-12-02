@@ -24,7 +24,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 16 | Mount without a connection | Planned |
 | 17 | Event-based sync | Implemented and checked with a real account; listings kept 40 min. The pin refresher reacting to events still to follow (after 14 and 15) |
 | 18 | "Keep in cache" for several selected files in Dolphin | Done; still to check in a real Dolphin |
-| 19 | Cache badges on folders in Dolphin | Planned |
+| 19 | Cache badges on folders in Dolphin | Done; still to check in a real Dolphin |
 
 ## Done
 
@@ -204,7 +204,7 @@ The wording of the summary notifications needs the maintainer's review. **Effort
 
 ### 19. Cache badges on folders in Dolphin
 
-**Why:** Dolphin shows a cache badge only on files (`app/dolphin/overlay.cpp` hides every non-file), so a folder gives no hint of whether its content is available offline until it is opened.
+**Why:** Dolphin showed a cache badge only on files (`app/dolphin/overlay.cpp` hid every non-file), so a folder gave no hint of whether its content is available offline until it was opened.
 
 **Plan:** the maintainer chose this rule on 2026-12-02. A folder shows the badge of the "worst" file inside it, subfolders included:
 - **kept** when every file is kept;
@@ -212,7 +212,9 @@ The wording of the summary notifications needs the maintainer's review. **Effort
 - **partial** when any file is only partly cached or not cached at all;
 - no badge when nothing inside it is in the cache or the pin list (for example a folder never opened), since the plugin cannot ask rclone or the network.
 
-The plugin learns which files exist from the cache, the pin list and the folder listings saved on disk (item 15), never through the mount. The walk runs in `QtConcurrent`, off Dolphin's UI thread, its result is kept per folder and refreshed in the same 3 s cycle as file badges. Add folder cases to `tests/badges.sh`, and say in `docs/user-guide.md` and `docs/dolphin-integration.md` that folders have badges too. **Effort:** medium.
+The plugin learns which files exist from the cache, the pin list and the folder listings saved on disk (item 15), never through the mount. The walk runs in `QtConcurrent`, off Dolphin's UI thread, its result is kept per folder and refreshed in the same 3 s cycle as file badges. **Effort:** medium.
+
+**Done** (2026-12-02): as planned, with folder cases in `tests/badges.sh` (nested folders, mixed, partly cached, files known only from a saved listing, a pin without a cached copy, a size changed remotely). Checked with that test only. **Still to do:** check the badges in a real Dolphin with the next build.
 
 ## Known limitations
 

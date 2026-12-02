@@ -131,13 +131,15 @@ With the [Dolphin integration](dolphin-integration.md) on (the **Dolphin integra
 
 If a file would exceed the cache limit, the operation stops there. Files already kept in that operation stay kept. For a selection of several files, a notification appears when the download starts, and a single summary notification reports the result of pinning or unpinning.
 
-Dolphin also shows a badge on each file:
+Dolphin also shows cache badges on files and folders.
 
 | Badge | Meaning |
 | --- | --- |
 | Green check | **Kept**: the whole file is in the cache and stays there; it opens without a connection. |
 | Amber clock | **Temporary**: the whole file is in the cache for now, and is removed an hour after its last use (or sooner when the cache passes its limit). Turn **Keep in cache** on to keep it. |
 | Green outline check | **Partial**: only part of the file, or none of it, is in the cache; opening it needs the connection. |
+
+A folder shows the least complete cache state among its known files, including files in subfolders. It is **kept** when every file is kept, **temporary** when every file is fully cached and some are unpinned, and **partial** when at least one file is partly cached or uncached. Folders with no cached or pinned files show no badge. Dolphin uses the local cache, the pin list and saved folder listings to determine which files it knows about.
 
 Renaming or moving a kept file through the mount keeps it pinned. Deleting it through the mount drops the pin immediately. If you delete, rename or move the file elsewhere, the old path stops being kept after about 1½ hours once the mount sees it is missing. The app needs three successful checks, 30 minutes apart, before normal cache cleanup can remove the copy. Connection errors do not count, and remounting restarts the count.
 

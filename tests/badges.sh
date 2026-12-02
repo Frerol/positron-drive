@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Which Dolphin badge a file gets (app/dolphin/overlay.cpp), from a fake cache:
+# Which Dolphin badge a file or folder gets (app/dolphin/overlay.cpp), from a fake cache:
 # kept (whole file cached and pinned), temporary (whole file cached, not
 # pinned) or partial (only part of it, or none, cached). Builds the real
 # plugin source, so it needs Qt 6 and the KF6 KIO headers like the plugin.
@@ -29,7 +29,10 @@ int main(int argc, char **argv)
     for (int i = 2; i < argc; ++i) {
         const QString path = QString::fromLocal8Bit(argv[i]);
         const QFileInfo file(path);
-        const QStringList badge = icons(inspect(path, cache, file.isFile() ? file.size() : -1, pins));
+        const Status status = file.isDir()
+            ? inspectFolder(path.mid(mountPath().size() + 1), cache, pins)
+            : inspect(path, cache, file.isFile() ? file.size() : -1, pins);
+        const QStringList badge = icons(status);
         std::cout << (badge.isEmpty() ? "none" : QFileInfo(badge.first()).fileName().toStdString()) << '\n';
     }
 }
@@ -37,7 +40,7 @@ CPP
 c++ -std=c++20 -Wall -Wextra -Wno-subobject-linkage -fPIC probe.cpp -o probe -I"$kf/KIOCore" -I"$kf/KIO" \
     $(pkg-config --cflags --libs Qt6Core Qt6Concurrent) -lKF6KIOCore
 
-export HOME="$root/home"
+export HOME="$root/home" XDG_CONFIG_HOME="$root/config"
 drive="$HOME/ProtonDrive"
 cache="$root/cache"
 mkdir -p "$drive" "$cache/vfs/positron-drive" "$cache/vfsMeta/positron-drive" "$cache/vfsPins"
@@ -61,7 +64,39 @@ if [[ "$got" != "$expected" ]]; then
     printf 'Unexpected badges.\nExpected:\n%s\nGot:\n%s\n' "$expected" "$got" >&2
     exit 1
 fi
+# Only the folders being probed need to exist in the fake mount.
+mkdir -p "$drive"/{all-kept/nested,mixed,partly-cached,with-listing,listing-only,pin-only,empty,size-changed}
+mkdir -p "$cache"/{vfs,vfsMeta}/positron-drive/{all-kept/nested,mixed,partly-cached,with-listing,size-changed}
+for name in all-kept/nested/.kept mixed/kept mixed/temporary partly-cached/item with-listing/kept size-changed/item; do
+    printf '0123456789' > "$cache/vfs/positron-drive/$name"
+    printf '%s' '{"Size":10,"Rs":[{"Pos":0,"Size":10}]}' > "$cache/vfsMeta/positron-drive/$name"
+done
+printf '%s' '{"Size":10,"Rs":[{"Pos":0,"Size":4}]}' > "$cache/vfsMeta/positron-drive/partly-cached/item"
+printf '%s' '{"all-kept/nested/.kept":true,"mixed/kept":true,"with-listing/kept":true,"pin-only/nested/file":true,"empty-neighbor/file":true}' \
+    > "$cache/vfsPins/positron-drive.json"
+
+snapshot() {
+    local remote_key path_key
+    read -r remote_key _ < <(printf '%s' 'positron-drive:' | sha256sum)
+    read -r path_key _ < <(printf '%s' "$1" | sha256sum)
+    mkdir -p "$cache/vfsDirs/positron-drive/$remote_key"
+    printf '{"path":"%s","entries":%s}' "$(printf '%s' "$1" | base64 -w0)" "$2" \
+        > "$cache/vfsDirs/positron-drive/$remote_key/$path_key.json"
+}
+# Go encodes the snapshot's byte-array paths and names as Base64.
+snapshot with-listing '[{"n":"bmVzdGVk","d":true}]'
+snapshot with-listing/nested '[{"n":"cmVtb3RlLW9ubHk="}]'
+snapshot listing-only '[{"n":"cmVtb3RlLW9ubHk=","s":10}]'
+snapshot size-changed '[{"n":"aXRlbQ==","s":11}]'
+
+expected=$'kept.svg\ntemporary.svg\npartial.svg\npartial.svg\nnone\npartial.svg\nnone\npartial.svg'
+got=$(./probe "$cache" "$drive"/{all-kept,mixed,partly-cached,with-listing,listing-only,pin-only,empty,size-changed})
+if [[ "$got" != "$expected" ]]; then
+    printf 'Unexpected folder badges.\nExpected:\n%s\nGot:\n%s\n' "$expected" "$got" >&2
+    exit 1
+fi
+
 for badge in kept temporary partial; do
     [[ -f "$project/app/dolphin/$badge.svg" ]] || { printf 'Missing app/dolphin/%s.svg\n' "$badge" >&2; exit 1; }
 done
-printf '%s\n' 'Dolphin badges: kept when pinned, temporary when only cached, partial otherwise.'
+printf '%s\n' 'Dolphin file and folder badges passed against the fake cache.'
