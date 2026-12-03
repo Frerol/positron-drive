@@ -22,12 +22,13 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 14 | Clean up pins of files deleted on another device | Done |
 | 15 | Keep folder listings on disk for offline use | Done |
 | 16 | Mount without a connection | Done and checked with a real account; tray text to look at |
-| 17 | Event-based sync | Drive events checked with a real account. Listings kept 40 min. Batched events refresh present kept files. Only the 30 min round confirms absence. Upstream submission in progress |
+| 17 | Event-based sync | Drive events checked with a real account, also with v0.4.0-rc6. Listings kept 40 min. Batched events refresh present kept files. Only the 30 min round confirms absence. Upstream submission in progress |
 | 18 | "Keep in cache" for several selected files in Dolphin | Done; still to check in a real Dolphin |
 | 19 | Cache badges on folders in Dolphin | Done; still to check in a real Dolphin |
 | 20 | One white in the app icon | Planned |
 | 21 | Mount state in the tray icon | Planned |
 | 22 | The app's icon for the drive in Dolphin | Planned |
+| 23 | Refresh open Dolphin folders after Drive events | Optional, low priority |
 
 ## Done
 
@@ -190,7 +191,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 1. **Check with a real account.** **Done** on 2026-12-01 with the maintainer's account, the installed app closed (two rclone processes on one session would refresh its tokens separately): the patched rclone from `b363ad6` mounted on a temporary folder with its own cache and `-vv`, while the maintainer changed a test folder on the web. A new folder with files, a file renamed, a new subfolder, a file moved into it, a file replaced by a new version (the mount then read the new content), a folder renamed, a file deleted and the folder deleted each showed up at the next one-minute poll (*invalidating directory cache* for the right folders), with no event errors in the log, and the saved session stayed intact.
 2. Raise `--dir-cache-time` in `control serve`. **Done**: 40 min (the maintainer's choice on 2026-12-01, between 30 min and 1 h). If events stop working, a change made elsewhere shows up within 40 min instead of 5 min; free space is also refreshed at most every 40 min.
-3. **Done.** The offline VFS patch batches notifications for two seconds and refreshes present kept files. Directory events cover subfolders, file events cover the immediate parent, and a root event covers every pin. Only the periodic 30-minute round confirms absence and changes the confirmation count. `TestPinRefreshChangeNotify` covers directory, file and root scope, batching, early refresh and confirmation count preservation. The patched v1.76.0 checkout passed `go test ./vfs/... ./backend/protondrive/`. The same regression test failed on the nested pin with the previous refresher.
+3. **Done.** The offline VFS patch batches notifications for two seconds and refreshes present kept files. Directory events cover subfolders, file events cover the immediate parent, and a root event covers every pin. Only the periodic 30-minute round confirms absence and changes the confirmation count. `TestPinRefreshChangeNotify` covers directory, file and root scope, batching, early refresh and confirmation count preservation. The patched v1.76.0 checkout passed `go test ./vfs/... ./backend/protondrive/`. The same regression test failed on the nested pin with the previous refresher. **Checked with a real account** on 2026-12-02 with v0.4.0-rc6: a file renamed on the web showed its new name in the mount, but a Dolphin window already showing that folder kept the old name until F5 (see item 23).
 4. Offer the three patches upstream. **Started** on 2026-12-01 with the maintainer's approval, each marked as written with an AI assistant: [rclone/go-proton-api#14](https://github.com/rclone/go-proton-api/pull/14) (the paging fix; its contribution policy asks contributors to certify sole authorship, so the pull request says openly why that cannot be stated literally) and [rclone/Proton-API-Bridge#11](https://github.com/rclone/Proton-API-Bridge/pull/11) (the events methods). The rclone pull request waits until a Bridge release has these methods; before opening it, run rclone's `make quicktest` and the Proton Drive backend tests against a real remote, as its contribution guide asks. When upstream releases include the changes, drop the matching patches here.
 
 ### 18. "Keep in cache" for several selected files in Dolphin
@@ -245,6 +246,12 @@ To decide with the maintainer before building it: how the problem dot (amber whi
 
 Both stay within the Dolphin integration's rules (no rclone or network calls, nothing on Dolphin's UI thread, only our own files removed). **Effort:** small to medium.
 
+### 23. Refresh open Dolphin folders after Drive events
+
+**Why:** a change made on another device reaches the mount within about a minute (item 17), but a Dolphin window already showing that folder keeps the old view until F5 or until the folder is opened again: a FUSE mount gives Dolphin no file system notification for remote changes. Found with the maintainer's account on 2026-12-02 (a file renamed on the web). Clicking the old name then says the file does not exist. The maintainer chose on 2026-12-02 to leave it for now.
+
+**Plan, if it becomes a nuisance:** when a Drive event marks a folder stale, the VFS appends its path to a file in the app's private runtime directory, with no extra network request. The Dolphin overlay plugin, which already runs inside Dolphin and links KIO, watches that file and emits `KDirNotify::emitFilesChanged` for each folder, so Dolphin and KDE's file dialogs reload it. Only with the Dolphin integration on; the tray stays without Qt D-Bus. Tests: a Go test of the paths written for an event, and a mocked test of the plugin's notification. **Effort:** medium.
+
 ## Known limitations
 
 Found while working on the items above. Each is now planned as an item (12–17); they stay listed here until they ship.
@@ -252,4 +259,5 @@ Found while working on the items above. Each is now planned as an item (12–17)
 - **Proton's cryptographic model change will stop the drive until rclone and the CLI follow.** See [item 12](#12-follow-protons-cryptographic-model-change).
 - **Offline browsing requires a listing in memory or on disk.** Kept-file folders and their ancestors receive priority within the bounded listing cache. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
 - **A drive mounted without a connection is read-only until it reaches Proton Drive**, by the maintainer's choice, so nothing is queued against a backend that has not signed in. Changes saved before a restart are still uploaded once it connects. See [item 16](#16-mount-without-a-connection).
+- **A Dolphin window already showing a folder does not reload it after a change made elsewhere**; F5 or opening the folder again shows it. See [item 23](#23-refresh-open-dolphin-folders-after-drive-events).
 - **Kept files fall back to the 30-minute refresh round when a folder notification is missed.** This includes changes made in folders the current mount has yet to list. See [item 17](#17-event-based-sync).

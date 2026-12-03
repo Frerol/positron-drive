@@ -177,6 +177,8 @@ Opening a folder without a saved listing or reading file content that is missing
 
 When a kept file changes on another device, a Drive notification for its folder can trigger a download of the new version shortly after the next event poll. The app groups nearby notifications and checks all kept files every 30 minutes as a fallback.
 
+Changes made on the web or another device, such as a renamed or new file, appear in the drive within about a minute. A Dolphin window that already shows that folder does not reload by itself: press F5 or open the folder again.
+
 ## 9. Updating
 
 With **Gear Lever** (or another AppImage updater), the app is offered as an update when a new version is released on GitHub: the AppImage carries its update information, and each release has the `.zsync` file updaters need. Otherwise, by hand:
