@@ -28,8 +28,8 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 20 | One white in the app icon | Done |
 | 21 | Mount state in the tray icon | Done |
 | 22 | The app's icon for the drive in Dolphin | Done; checked by the maintainer in Dolphin with v0.4.0-rc7 |
-| 23 | Refresh open Dolphin folders after Drive events | Done; to look at in Dolphin with the next build |
-| 24 | Keep the drive out of Dolphin's Remote section | Done; to look at in Dolphin with the next build |
+| 23 | Refresh open Dolphin folders after Drive events | Done (v0.4.0-rc8); to look at in Dolphin |
+| 24 | Keep the drive out of Dolphin's Remote section | Done (v0.4.0-rc8); to look at in Dolphin |
 
 ## Done
 
