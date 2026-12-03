@@ -10,6 +10,8 @@ After=positron-drive-app.scope
 [Service]
 Type=simple
 ExecStart="%h/.local/share/positron-drive/bin/positron-drive-control" serve
+# Hide the Dolphin Places entry while the drive is not mounted.
+ExecStopPost=-"%h/.local/share/positron-drive/bin/positron-drive-control" dolphin-place hide
 RuntimeDirectory=positron-drive
 RuntimeDirectoryMode=0700
 # Keep the backend state readable between automatic mount attempts.

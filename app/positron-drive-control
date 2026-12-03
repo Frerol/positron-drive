@@ -41,6 +41,7 @@ dolphin_env="${language_file%/positron-drive/language}/environment.d/positron-dr
 places_file="${XDG_DATA_HOME:-$HOME/.local/share}/user-places.xbel"
 place_icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/places/positron-drive-place.svg"
 place_added="$dolphin_file-place-added"
+place_hidden="$dolphin_file-place-hidden"
 # rclone removes unused files that are not kept from the cache while the disk
 # has less free space than this.
 min_free_space=5G
@@ -293,6 +294,56 @@ add_place() {
     : > "$place_added"
 }
 
+# Hides our Places entry while the drive is not mounted (hide) and shows it
+# again (show), with KDE's IsHidden flag, so the entry keeps its place. Only an
+# entry the app hid is shown again: one the user hid stays hidden.
+set_place_visibility() {
+    local mode=$1 url
+    [[ -f "$places_file" ]] || return 0
+    if [[ "$mode" == show && ! -e "$place_hidden" ]]; then return 0; fi
+    url=$(mount_url)
+    awk -v url="$url" -v mode="$mode" '
+        function flush(   ours, hidden, i, n, lines) {
+            ours = index(block, "<bookmark href=\"" url "\">") && index(block, "<bookmark:icon name=\"positron-drive-place\"/>")
+            hidden = index(block, "<IsHidden>true</IsHidden>")
+            if (ours && mode == "hide" && !hidden) {
+                n = split(block, lines, "\n")
+                for (i = 1; i <= n; i++) {
+                    print lines[i]
+                    if (lines[i] ~ /<isSystemItem>/) { print "    <IsHidden>true</IsHidden>"; changed = 1 }
+                }
+            } else if (ours && mode == "show" && hidden) {
+                n = split(block, lines, "\n")
+                for (i = 1; i <= n; i++) if (lines[i] !~ /<IsHidden>true<\/IsHidden>/) print lines[i]
+                changed = 1
+            } else {
+                print block
+            }
+            block = ""
+        }
+        block != "" {
+            block = block "\n" $0
+            if ($0 ~ /^[[:space:]]*<\/bookmark>[[:space:]]*$/) flush()
+            next
+        }
+        $0 ~ /^[[:space:]]*<bookmark href="/ { block = $0; next }
+        { print }
+        END { if (block != "") print block; exit !changed }' "$places_file" > "$places_file.new" || {
+        rm -f -- "$places_file.new"
+        # Nothing to change: already hidden by the user, or shown by them.
+        if [[ "$mode" == show ]]; then rm -f -- "$place_hidden"; fi
+        return 0
+    }
+    chmod --reference="$places_file" -- "$places_file.new"
+    mv -fT -- "$places_file.new" "$places_file"
+    if [[ "$mode" == hide ]]; then
+        mkdir -p -- "${place_hidden%/*}"
+        : > "$place_hidden"
+    else
+        rm -f -- "$place_hidden"
+    fi
+}
+
 # Removes our Places entry (the mount folder with our icon; an entry the user
 # made for the folder is left alone) and our icon.
 remove_place() {
@@ -316,7 +367,7 @@ remove_place() {
         mv -fT -- "$places_file.new" "$places_file"
     fi
     if [[ -f "$place_icon" ]] && grep -Fq 'Positron Drive' "$place_icon"; then rm -f -- "$place_icon"; fi
-    rm -f -- "$place_added"
+    rm -f -- "$place_added" "$place_hidden"
 }
 
 # Installs or removes the Dolphin integration to match the user's choice.
@@ -488,6 +539,7 @@ case "${1:-}" in
         # Folders that Drive events report as changed, for the Dolphin plugin to
         # reload (patches/vfs-offline.patch, app/dolphin/overlay.cpp).
         export POSITRON_DRIVE_CHANGED_DIRS="$changed_dirs_file"
+        if [[ "$(dolphin_state)" == on ]]; then set_place_visibility show; fi
         exec "$bin/rclone-protondrive" mount "$remote:" "$mount" \
             --vfs-cache-mode full "${limits[@]}" --dir-cache-time "$dir_cache_time" \
             --rc --rc-no-auth --rc-addr "unix://$socket"
@@ -684,6 +736,14 @@ case "${1:-}" in
         ;;
     dolphin-sync)
         sync_dolphin
+        ;;
+    dolphin-place)
+        # The service shows our Places entry while it mounts and hides it when
+        # it stops (ExecStopPost), so Dolphin does not offer an empty folder.
+        case "${2:-}" in
+            show|hide) if [[ "$(dolphin_state)" == on ]]; then set_place_visibility "$2"; fi ;;
+            *) printf 'Usage: %s dolphin-place {show|hide}\n' "$0" >&2; exit 2 ;;
+        esac
         ;;
     autostart-sync)
         sync_autostart

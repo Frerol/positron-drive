@@ -67,6 +67,7 @@ Design principles:
 | `$XDG_CONFIG_HOME/positron-drive/cache-limit` | Cache size limit in GiB (a whole number). Absent means "no limit" | Settings window or `control set-cache-limit` |
 | `~/.local/share/positron-drive/dolphin/` | Dolphin plugins and badge images, when the integration is on | `control dolphin-sync` |
 | `$XDG_CONFIG_HOME/environment.d/positron-drive.conf` | Adds the Dolphin plugins to `QT_PLUGIN_PATH` for the session, when the integration is on | `control dolphin-sync` |
+| `~/.local/share/user-places.xbel` (our entry only) and `~/.local/share/icons/hicolor/scalable/places/positron-drive-place.svg` | The *Positron Drive* Places entry and its icon; the entry is hidden while the drive is not mounted | `control dolphin-sync`, `control dolphin-place` |
 | `$XDG_CONFIG_HOME/positron-drive/dolphin` | Dolphin integration choice: `on` or `off`. Absent means on | Settings window or `control set-dolphin` |
 | `$XDG_CONFIG_HOME/positron-drive/language` | Interface language choice: `en` or `pt_BR`. Absent means "system default" | Settings window or `control set-language` |
 
@@ -92,6 +93,7 @@ Design principles:
 | `set-dolphin on\|off` | Saves the choice atomically, then runs `dolphin-sync` | As `dolphin-sync`; **2** for another value |
 | `autostart-sync` | When the app opens at login and `$APPIMAGE` is set, rewrites the autostart entry if it points at another file (an updater such as Gear Lever may move or rename the AppImage). `AppRun` runs it at every start | Always 0 |
 | `dolphin-sync` | With Dolphin present: removes the old `install-dolphin.sh` setup when it is ours; when on, copies the plugins and badges from `$APPDIR/usr/lib/positron-drive/dolphin` (`.new` + `mv -fT`) and writes `~/.config/environment.d/positron-drive.conf`, printing *Log out and back in once…* the first time; when off, removes both. `AppRun` runs it at every start | 0; 1 with a message when on and `$APPDIR` has no plugins |
+| `dolphin-place show\|hide` | With the integration on, shows or hides our Places entry with KDE's `IsHidden` flag. `serve` shows it; the unit's `ExecStopPost` hides it when the drive stops, so Dolphin does not offer an empty folder. It shows only an entry it hid itself, never one the user hid | **0**; **2** for another value |
 | `cache` | Reads the cache limit and, while mounted, the cache use from `vfs/stats` | Prints `LIMIT USED PINNED`: `LIMIT` is `off` or the limit in GiB; `USED` and `PINNED` are the bytes in the cache and those of kept files, or `-` while unmounted or when rclone does not answer. Always 0 |
 | `set-cache-limit off\|GIB` | Saves the limit atomically (`off` deletes the file). While mounted, refuses a limit smaller than the kept files, which cleanup could never meet. The limit applies at the next mount | 0 (while mounted, with *The new limit applies the next time the drive is mounted.*); **4** when kept files exceed it; **2** for an invalid value |
 | `language` | Prints the effective interface language | `en` or `pt_BR`. Always 0 |

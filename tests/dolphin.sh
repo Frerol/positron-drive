@@ -215,6 +215,28 @@ APPDIR="$appdir" "$control" dolphin-sync >/dev/null
 APPDIR="$appdir" "$control" set-dolphin off >/dev/null
 APPDIR="$appdir" "$control" set-dolphin on >/dev/null
 [[ $(ours) == 1 ]] || fail 'The Places entry was not added after turning the integration on again.'
+# The entry is hidden while the drive is not mounted (the service's
+# ExecStopPost) and shown when it mounts; one the user hid stays hidden.
+ours_hidden() { awk -v url="$url" 'index($0, "<bookmark href=\"" url "\">") { b = 1 } b && /<IsHidden>true<\/IsHidden>/ { h = 1 } b && /<\/bookmark>/ { exit } END { exit !h }' "$places"; }
+"$control" dolphin-place hide
+ours_hidden || fail "The entry was not hidden: $(cat "$places")"
+"$control" dolphin-place hide
+[[ $(grep -c '<IsHidden>true</IsHidden>' "$places") == 1 ]] || fail 'Hiding twice added the flag twice.'
+grep -Fq '<title>Home</title>' "$places" && [[ $(tail -n 1 "$places") == '</xbel>' ]] || fail 'Hiding damaged the places file.'
+"$control" dolphin-place show
+! ours_hidden || fail 'The entry was not shown again.'
+"$control" dolphin-place show
+! ours_hidden || fail 'Showing it again changed it.'
+# Hidden by the user: the app neither marks nor shows it.
+"$control" dolphin-place hide
+"$control" dolphin-place show
+awk -v url="$url" '{ print } index($0, "<bookmark href=\"" url "\">") { b = 1 } b && /<isSystemItem>/ { print "    <IsHidden>true</IsHidden>"; b = 0 }' \
+    "$places" > "$places.edit" && mv "$places.edit" "$places"
+"$control" dolphin-place hide
+"$control" dolphin-place show
+ours_hidden || fail 'An entry the user hid was shown.'
+sed -i '/<IsHidden>true<\/IsHidden>/d' "$places"
+if "$control" dolphin-place sideways 2>/dev/null; then fail 'An unknown dolphin-place argument was accepted.'; fi
 sed -i "s#</xbel>#<bookmark href=\"$url\"><title>Mine</title></bookmark>\n</xbel>#" "$places"
 APPDIR="$appdir" "$control" set-dolphin off >/dev/null
 [[ $(ours) == 0 && ! -e "$icon" ]] || fail 'Turning off left the Places entry or icon.'

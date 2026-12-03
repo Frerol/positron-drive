@@ -42,6 +42,9 @@ export PATH="$root/mock:$PATH"
 grep -Fxq 'BindsTo=positron-drive-app.scope' "$unit" && grep -Fxq 'After=positron-drive-app.scope' "$unit" ||
     fail 'The mount unit is not bound to the app scope.'
 if grep -Fxq '[Install]' "$unit"; then fail 'The mount unit can still be enabled.'; fi
+# Whenever the unit stops, the Dolphin Places entry is hidden, ignoring errors.
+grep -Fxq 'ExecStopPost=-"%h/.local/share/positron-drive/bin/positron-drive-control" dolphin-place hide' "$unit" ||
+    fail 'The unit does not hide the Places entry when it stops.'
 
 # Without the app (no scope), mount refuses and does not start the unit.
 : > "$TEST_LOG"
