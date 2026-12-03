@@ -30,6 +30,16 @@ int main(int argc, char **argv)
         const QStringList badge = icons(status);
         return badge.isEmpty() ? std::string("none") : QFileInfo(badge.first()).fileName().toStdString();
     };
+    if (QString::fromLocal8Bit(argv[1]) == "--changes") {
+        // --changes FILE OFFSET: the new offset, then the folders to reload.
+        const ChangedDirs changes = readChangedDirs(QString::fromLocal8Bit(argv[2]), QByteArray(argv[3]).toLongLong());
+        std::cout << changes.offset << '\n';
+        for (const QUrl &url : changes.urls) {
+            const QString path = url.toLocalFile();
+            std::cout << (path == mountPath() ? std::string("<drive>") : path.mid(mountPath().size() + 1).toStdString()) << '\n';
+        }
+        return 0;
+    }
     if (QString::fromLocal8Bit(argv[1]) == "--drive-dark") {
         // In a dark colour scheme the badge is the dark tray icon.
         QGuiApplication app(argc, argv);
@@ -63,7 +73,7 @@ int main(int argc, char **argv)
 }
 CPP
 c++ -std=c++20 -Wall -Wextra -Wno-subobject-linkage -fPIC probe.cpp -o probe -I"$kf/KIOCore" -I"$kf/KIO" \
-    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Concurrent) -lKF6KIOCore
+    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6DBus Qt6Concurrent) -lKF6KIOCore
 
 export HOME="$root/home" XDG_CONFIG_HOME="$root/config"
 drive="$HOME/ProtonDrive"
@@ -133,6 +143,20 @@ fi
 got=$(QT_QPA_PLATFORM=offscreen ./probe --drive-dark)
 [[ "$got" == $'drive-mounted-dark.svg\ndrive-unmounted-dark.svg' ]] ||
     { printf 'Unexpected drive badges in a dark colour scheme: %s\n' "$got" >&2; exit 1; }
+
+# Folders reported by Drive events are reloaded with their parents, each
+# once; bad paths are skipped, an incomplete record waits, and a file started
+# afresh is read from the start.
+changes="$root/changed-dirs"
+printf 'a/b\0a/c\0\0bad/../x\0/abs\0a//b\0top\0a/b\0part' > "$changes"
+expected=$'36\n<drive>\na\na/b\na/c\ntop'
+got=$(./probe --changes "$changes" 0)
+[[ "$got" == "$expected" ]] || { printf 'Unexpected folders to reload:\n%s\n' "$got" >&2; exit 1; }
+printf 'ial\0' >> "$changes"
+[[ $(./probe --changes "$changes" 36) == $'44\n<drive>\npartial' ]] || { printf '%s\n' 'The incomplete record was not read later.' >&2; exit 1; }
+printf 'new\0' > "$changes"
+[[ $(./probe --changes "$changes" 44) == $'4\n<drive>\nnew' ]] || { printf '%s\n' 'A restarted file was not read from the start.' >&2; exit 1; }
+[[ $(./probe --changes "$root/missing" 12) == 0 ]] || { printf '%s\n' 'A missing file did not reset the offset.' >&2; exit 1; }
 
 for badge in kept temporary partial drive-{mounted,unmounted,offline,error}-{light,dark}; do
     [[ -f "$project/app/dolphin/$badge.svg" ]] || { printf 'Missing app/dolphin/%s.svg\n' "$badge" >&2; exit 1; }

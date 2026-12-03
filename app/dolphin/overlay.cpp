@@ -1,3 +1,4 @@
+#include <KDirNotify>
 #include <KOverlayIconPlugin>
 #include <QCryptographicHash>
 #include <QDir>
@@ -109,6 +110,68 @@ QString backendState()
         return {};
     }
     return QString::fromUtf8(file.readLine(32)).trimmed();
+}
+
+// The file to which the mount appends, NUL-terminated, the folders that Drive
+// events reported as changed (relative to the drive; see POSITRON_DRIVE_
+// CHANGED_DIRS in the controller). The plugin asks KDE to reload them, as a
+// FUSE mount gives Dolphin no notification for changes made elsewhere.
+QString changedDirsPath()
+{
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    return runtime.isEmpty() ? QString{} : runtime + "/positron-drive/changed-dirs";
+}
+
+struct ChangedDirs {
+    qint64 offset = 0;  // how far the file has been read
+    QList<QUrl> urls;   // the folders to reload, each once
+};
+
+// Reads the records after offset. Each folder and its parent are reloaded,
+// as renaming or deleting a folder changes its parent's listing. A file
+// shorter than offset was started afresh, so it is read from the start; an
+// incomplete last record is left for the next read. Paths that are absolute
+// or step outside the drive are ignored.
+ChangedDirs readChangedDirs(const QString &path, qint64 offset)
+{
+    ChangedDirs result{offset, {}};
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+        result.offset = 0;
+        return result;
+    }
+    if (file.size() < offset) {
+        offset = 0;
+    }
+    constexpr qint64 maxRead = 256 * 1024;
+    if (!file.seek(offset)) {
+        return result;
+    }
+    const QByteArray data = file.read(maxRead);
+    const qsizetype end = data.lastIndexOf('\0');
+    if (end < 0) {
+        result.offset = offset;
+        return result;
+    }
+    result.offset = offset + end + 1;
+    QSet<QString> folders;
+    for (const QByteArray &record : data.left(end).split('\0')) {
+        const QString folder = QString::fromUtf8(record);
+        const QStringList parts = folder.split('/');
+        if (folder.startsWith('/') || parts.contains("..") || parts.contains(".")
+            || (!folder.isEmpty() && parts.contains(QString{}))) {
+            continue;
+        }
+        folders.insert(folder);
+        if (!folder.isEmpty()) {
+            folders.insert(folder.contains('/') ? folder.left(folder.lastIndexOf('/')) : QString{});
+        }
+    }
+    for (const QString &folder : std::as_const(folders)) {
+        result.urls.append(QUrl::fromLocalFile(folder.isEmpty() ? mountPath() : mountPath() + '/' + folder));
+    }
+    std::sort(result.urls.begin(), result.urls.end());
+    return result;
 }
 
 // The pinned paths (relative to the mount) from rclone's pin list, the file the
@@ -336,6 +399,22 @@ public:
         queueTimer.setSingleShot(true);
         queueTimer.setInterval(50);
         connect(&queueTimer, &QTimer::timeout, this, [this] { refresh(false); });
+        // Reload the folders Drive events report, read off the UI thread. Start
+        // at the end: what happened before this Dolphin started is listed fresh.
+        changes.offset = QFileInfo(changedDirsPath()).size();
+        changesTimer.setInterval(2000);
+        connect(&changesTimer, &QTimer::timeout, this, [this] {
+            if (!changesWatcher.isRunning()) {
+                changesWatcher.setFuture(QtConcurrent::run(readChangedDirs, changedDirsPath(), changes.offset));
+            }
+        });
+        connect(&changesWatcher, &QFutureWatcher<ChangedDirs>::finished, this, [this] {
+            changes = changesWatcher.result();
+            for (const QUrl &url : std::as_const(changes.urls)) {
+                org::kde::KDirNotify::emitFilesAdded(url);
+            }
+        });
+        changesTimer.start();
         connect(&watcher, &QFutureWatcher<Results>::finished, this, [this] {
             const auto results = watcher.result();
             for (auto it = results.cbegin(); it != results.cend(); ++it) {
@@ -414,6 +493,9 @@ private:
     QTimer refreshTimer;
     QTimer queueTimer;
     QFutureWatcher<Results> watcher;
+    ChangedDirs changes;
+    QTimer changesTimer;
+    QFutureWatcher<ChangedDirs> changesWatcher;
 };
 
 #include "overlay.moc"

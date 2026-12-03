@@ -1,3 +1,161 @@
+diff --git a/vfs/changed_dirs.go b/vfs/changed_dirs.go
+new file mode 100644
+index 0000000..1570363
+--- /dev/null
++++ b/vfs/changed_dirs.go
+@@ -0,0 +1,74 @@
++package vfs
++
++import (
++	"errors"
++	"os"
++	"path"
++	"sync"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/vfs/vfscommon"
++)
++
++// changedDirsEnv names a file to which the VFS appends the folders that change
++// notifications report, so a file manager watching it can reload them.
++const changedDirsEnv = "POSITRON_DRIVE_CHANGED_DIRS"
++
++// changedDirsLimit bounds the file: past it the next record starts it afresh.
++// A reader notices from the size dropping below what it had read.
++var changedDirsLimit int64 = 64 * 1024
++
++// changedDirsLog appends NUL-terminated folder paths, relative to the root,
++// to the file changedDirsEnv names.
++type changedDirsLog struct {
++	mu   sync.Mutex
++	name string
++}
++
++func newChangedDirsLog() *changedDirsLog {
++	name := os.Getenv(changedDirsEnv)
++	if name == "" {
++		return nil
++	}
++	return &changedDirsLog{name: name}
++}
++
++// changedFolder is the folder whose listing a notification changes: the
++// folder itself for a directory, the parent folder for a file.
++func changedFolder(relativePath string, entryType fs.EntryType) string {
++	folder := path.Join("", relativePath)
++	if folder != "" && entryType != fs.EntryDirectory {
++		folder = vfscommon.FindParent(folder)
++	}
++	return folder
++}
++
++// record appends folder. Errors are logged and otherwise ignored: the file is
++// only a hint for reloading views.
++func (l *changedDirsLog) record(folder string) {
++	if l == nil {
++		return
++	}
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	if info, err := os.Stat(l.name); err == nil && info.Size() >= changedDirsLimit {
++		if err := os.Truncate(l.name, 0); err != nil {
++			fs.Debugf(nil, "Couldn't restart %s: %v", l.name, err)
++		}
++	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
++		fs.Debugf(nil, "Couldn't check %s: %v", l.name, err)
++	}
++	file, err := os.OpenFile(l.name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
++	if err != nil {
++		fs.Debugf(nil, "Couldn't open %s: %v", l.name, err)
++		return
++	}
++	// One write per record, so a reader never sees half of one.
++	_, err = file.Write([]byte(folder + "\x00"))
++	if closeErr := file.Close(); err == nil {
++		err = closeErr
++	}
++	if err != nil {
++		fs.Debugf(nil, "Couldn't write %s: %v", l.name, err)
++	}
++}
+diff --git a/vfs/changed_dirs_test.go b/vfs/changed_dirs_test.go
+new file mode 100644
+index 0000000..3e1ee53
+--- /dev/null
++++ b/vfs/changed_dirs_test.go
+@@ -0,0 +1,72 @@
++package vfs
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/vfs/vfscommon"
++	"github.com/stretchr/testify/require"
++)
++
++// Change notifications append the changed folders to the file the
++// environment names, and nothing is written without it.
++func TestChangedDirsFromChangeNotify(t *testing.T) {
++	for _, named := range []bool{true, false} {
++		t.Run(map[bool]string{true: "named", false: "not named"}[named], func(t *testing.T) {
++			name := filepath.Join(t.TempDir(), "changed-dirs")
++			if named {
++				t.Setenv(changedDirsEnv, name)
++			} else {
++				t.Setenv(changedDirsEnv, "")
++			}
++			_, underlying, _ := snapshotTestVFS(t)
++			remote := &pinEventTestRemote{snapshotTestRemote: underlying, features: *underlying.Features()}
++			var notify func(string, fs.EntryType)
++			remote.features.ChangeNotify = func(_ context.Context, callback func(string, fs.EntryType), intervals <-chan time.Duration) {
++				notify = callback
++				go func() { <-intervals }()
++			}
++			opt := vfscommon.Opt
++			opt.CacheMode = vfscommon.CacheModeFull
++			opt.PinRefreshInterval = 0
++			v := New(context.Background(), remote, &opt)
++			defer v.Shutdown()
++			notify("a/b", fs.EntryDirectory)
++			notify("a/c/file with\nnewline", fs.EntryObject)
++			notify("", fs.EntryDirectory)
++			notify("top-level-file", fs.EntryObject)
++			data, err := os.ReadFile(name)
++			if !named {
++				require.ErrorIs(t, err, os.ErrNotExist)
++				return
++			}
++			require.NoError(t, err)
++			require.Equal(t, "a/b\x00a/c\x00\x00\x00", string(data))
++			info, err := os.Stat(name)
++			require.NoError(t, err)
++			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
++		})
++	}
++}
++
++// Past the limit the file starts afresh, so it stays small; a reader sees
++// the size drop below what it had read.
++func TestChangedDirsLimit(t *testing.T) {
++	old := changedDirsLimit
++	changedDirsLimit = 7 // "folder\x00" fills it
++	t.Cleanup(func() { changedDirsLimit = old })
++	name := filepath.Join(t.TempDir(), "changed-dirs")
++	t.Setenv(changedDirsEnv, name)
++	log := newChangedDirsLog()
++	log.record("folder")
++	log.record("second")
++	data, err := os.ReadFile(name)
++	require.NoError(t, err)
++	require.Equal(t, "second\x00", string(data))
++	var none *changedDirsLog
++	none.record("ignored")
++}
 diff --git a/vfs/dir.go b/vfs/dir.go
 index 111c099..088bf62 100644
 --- a/vfs/dir.go
@@ -1340,10 +1498,10 @@ index 11d63d8..d134f96 100644
  			// Ignore error deleting file if was writing it as it may not be uploaded yet
 diff --git a/vfs/pin_refresh.go b/vfs/pin_refresh.go
 new file mode 100644
-index 0000000..f45b8ab
+index 0000000..3881825
 --- /dev/null
 +++ b/vfs/pin_refresh.go
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,256 @@
 +package vfs
 +
 +import (
@@ -1393,11 +1551,9 @@ index 0000000..f45b8ab
 +
 +func (vfs *VFS) changeNotify(relativePath string, entryType fs.EntryType) {
 +	vfs.root.changeNotify(relativePath, entryType)
++	folder := changedFolder(relativePath, entryType)
++	vfs.changedDirs.record(folder)
 +	if events := vfs.pinEvents.Load(); events != nil {
-+		folder := path.Join("", relativePath)
-+		if folder != "" && entryType != fs.EntryDirectory {
-+			folder = vfscommon.FindParent(folder)
-+		}
 +		events.enqueue(folder, relativePath == "" || entryType == fs.EntryDirectory)
 +	}
 +}
@@ -1814,10 +1970,10 @@ index 56b9c46..f78032e 100644
  	if fh.flags&os.O_APPEND != 0 {
  		fh.offset = size
 diff --git a/vfs/vfs.go b/vfs/vfs.go
-index 6c0cb7d..9bf5ed2 100644
+index 6c0cb7d..1abe102 100644
 --- a/vfs/vfs.go
 +++ b/vfs/vfs.go
-@@ -183,8 +183,10 @@ type VFS struct {
+@@ -183,8 +183,11 @@ type VFS struct {
  	root        *Dir
  	Opt         vfscommon.Options
  	cache       *vfscache.Cache
@@ -1825,19 +1981,21 @@ index 6c0cb7d..9bf5ed2 100644
  	cancel      context.CancelFunc
  	cancelCache context.CancelFunc
 +	pinEvents   atomic.Pointer[pinRefreshEvents]
++	changedDirs *changedDirsLog
  	usageMu     sync.Mutex
  	usageTime   time.Time
  	usage       *fs.Usage
-@@ -245,6 +247,8 @@ func New(ctx context.Context, f fs.Fs, opt *vfscommon.Options) *VFS {
+@@ -245,6 +248,9 @@ func New(ctx context.Context, f fs.Fs, opt *vfscommon.Options) *VFS {
  	// Put the VFS into the active cache
  	active[configName] = append(active[configName], vfs)
  
 +	vfs.snapshots = newSnapshotStore(ctx, f, &vfs.Opt)
++	vfs.changedDirs = newChangedDirsLog()
 +
  	// Create root directory
  	vfs.root = newDir(vfs, f, nil, fsDir)
  
-@@ -252,7 +256,7 @@ func New(ctx context.Context, f fs.Fs, opt *vfscommon.Options) *VFS {
+@@ -252,7 +258,7 @@ func New(ctx context.Context, f fs.Fs, opt *vfscommon.Options) *VFS {
  	features := vfs.f.Features()
  	if do := features.ChangeNotify; do != nil {
  		vfs.pollChan = make(chan time.Duration)
@@ -1846,7 +2004,7 @@ index 6c0cb7d..9bf5ed2 100644
  		vfs.pollChan <- time.Duration(vfs.Opt.PollInterval)
  	} else if vfs.Opt.PollInterval > 0 {
  		fs.Infof(f, "poll-interval is not supported by this remote")
-@@ -385,11 +389,37 @@ func (vfs *VFS) SetCacheMode(cacheMode vfscommon.CacheMode) {
+@@ -385,11 +391,37 @@ func (vfs *VFS) SetCacheMode(cacheMode vfscommon.CacheMode) {
  		vfs.Opt.CacheMode = cacheMode
  		vfs.cancelCache = cancel
  		vfs.cache = cache
@@ -1884,7 +2042,7 @@ index 6c0cb7d..9bf5ed2 100644
  	if vfs.cancelCache != nil {
  		vfs.cancelCache()
  		vfs.cancelCache = nil
-@@ -823,7 +853,7 @@ func (vfs *VFS) mkdir(name string, perm os.FileMode) (*Dir, error) {
+@@ -823,7 +855,7 @@ func (vfs *VFS) mkdir(name string, perm os.FileMode) (*Dir, error) {
  	// The root directory node always exists, but the directory it
  	// represents may not, so make that on the backend.
  	if strings.Trim(name, "/") == "" {

@@ -13,6 +13,7 @@ remote=positron-drive
 runtime="${XDG_RUNTIME_DIR:-/run/user/$UID}"
 socket="$runtime/positron-drive/rc.sock"
 backend_state_file="${socket%/*}/backend-state"
+changed_dirs_file="${socket%/*}/changed-dirs"
 export RCLONE_CONFIG="$root/rclone.conf"
 export RCLONE_CACHE_DIR="$root/cache"
 # Names this app to Proton in every API request, as Proton asks third-party
@@ -452,7 +453,7 @@ case "${1:-}" in
         fi
         ;;
     serve)
-        rm -f -- "$backend_state_file"
+        rm -f -- "$backend_state_file" "$changed_dirs_file"
         command -v fusermount3 >/dev/null
         # Without a saved session the backend would try a password login with
         # the placeholder on every restart. Exit 6 tells systemd not to restart
@@ -484,6 +485,9 @@ case "${1:-}" in
         # Without a connection the backend mounts read-only from the cache and
         # keeps trying with the saved session (patches/protondrive-keep-session.patch).
         export POSITRON_DRIVE_OFFLINE_START=1
+        # Folders that Drive events report as changed, for the Dolphin plugin to
+        # reload (patches/vfs-offline.patch, app/dolphin/overlay.cpp).
+        export POSITRON_DRIVE_CHANGED_DIRS="$changed_dirs_file"
         exec "$bin/rclone-protondrive" mount "$remote:" "$mount" \
             --vfs-cache-mode full "${limits[@]}" --dir-cache-time "$dir_cache_time" \
             --rc --rc-no-auth --rc-addr "unix://$socket"

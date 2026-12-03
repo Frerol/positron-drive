@@ -36,7 +36,7 @@ cp "$project/app/dolphin/"{overlay.cpp,offline-actions.cpp,offline-actions.json}
     "$moc" overlay.cpp -o overlay.moc
     c++ -std=c++20 -Wall -Wextra -O2 -shared -fPIC -Wl,--no-undefined overlay.cpp \
         -o positron-drive-overlay.so -I"$kf/KIOCore" -I"$kf/KIO" \
-        $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Concurrent) -lKF6KIOCore
+        $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6DBus Qt6Concurrent) -lKF6KIOCore
     "$moc" -I"$kf/KCoreAddons" $(pkg-config --cflags-only-I Qt6Widgets) \
         offline-actions.cpp -o offline-actions.moc
     c++ -std=c++20 -Wall -Wextra -O2 -shared -fPIC -Wl,--no-undefined offline-actions.cpp \

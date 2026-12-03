@@ -125,9 +125,12 @@ set -euo pipefail
 [[ "$POSITRON_DRIVE_BACKEND_STATE" == "$XDG_RUNTIME_DIR/positron-drive/backend-state" ]]
 [[ ! -e "$POSITRON_DRIVE_BACKEND_STATE" ]]
 [[ "$POSITRON_DRIVE_OFFLINE_START" == 1 ]]
+[[ "$POSITRON_DRIVE_CHANGED_DIRS" == "$XDG_RUNTIME_DIR/positron-drive/changed-dirs" ]]
+[[ ! -e "$POSITRON_DRIVE_CHANGED_DIRS" ]]
 printf 'ok\n' > "$POSITRON_DRIVE_BACKEND_STATE"
 MOCK
 printf '%s\n' signin > "$state_file"
+printf 'old\0' > "$XDG_RUNTIME_DIR/positron-drive/changed-dirs"
 "$control" serve
 test "$(cat "$state_file")" = ok
 
