@@ -38,10 +38,10 @@ index 8fb8bd3..ec171ca 100644
  	if err != nil {
 diff --git a/vfs/rc_pin_file.go b/vfs/rc_pin_file.go
 new file mode 100644
-index 0000000..f158306
+index 0000000..10e63ee
 --- /dev/null
 +++ b/vfs/rc_pin_file.go
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,61 @@
 +package vfs
 +
 +import (
@@ -82,6 +82,11 @@ index 0000000..f158306
 +		if node.IsDir() {
 +			return nil, errors.New("only regular files can be pinned")
 +		}
++		// Refuse a file that cannot fit before downloading it: while it
++		// downloads, cleanup may reset it to get the cache under the limit.
++		if err := v.cache.CheckPinFits(name, node.Size()); err != nil {
++			return nil, err
++		}
 +		handle, err := v.Open(name)
 +		if err != nil {
 +			return nil, err
@@ -97,6 +102,55 @@ index 0000000..f158306
 +		return nil, err
 +	}
 +	return rc.Params{"pinned": pinned}, nil
++}
+diff --git a/vfs/rc_pin_file_test.go b/vfs/rc_pin_file_test.go
+new file mode 100644
+index 0000000..22609f5
+--- /dev/null
++++ b/vfs/rc_pin_file_test.go
+@@ -0,0 +1,43 @@
++package vfs
++
++import (
++	"context"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/fs/rc"
++	"github.com/rclone/rclone/fstest"
++	"github.com/rclone/rclone/vfs/vfscache"
++	"github.com/rclone/rclone/vfs/vfscommon"
++	"github.com/stretchr/testify/require"
++)
++
++// A file that cannot be pinned next to the pinned files is refused with
++// ErrPinsOverLimit before it is downloaded. Downloading it first let cleanup
++// reset it to get under the limit, which then failed the pin with "not fully
++// cached" instead.
++func TestRcPinFileOverLimit(t *testing.T) {
++	if *fstest.RemoteName != "" {
++		t.Skip("Skipping test on non local remote")
++	}
++	opt := vfscommon.Opt
++	opt.CacheMode = vfscommon.CacheModeFull
++	opt.CacheMaxSize = 5000
++	r, v := newTestVFSOpt(t, &opt)
++	ctx := context.Background()
++	r.WriteObject(ctx, "first", strings.Repeat("a", 3000), time.Now())
++	r.WriteObject(ctx, "second", strings.Repeat("b", 3000), time.Now())
++	call := rc.Calls.Get("vfs/pin-file")
++	require.NotNil(t, call)
++	pin := func(name string) error {
++		_, err := call.Fn(ctx, rc.Params{"fs": fs.ConfigString(r.Fremote), "file": name, "pinned": true})
++		return err
++	}
++	require.NoError(t, pin("first"))
++	require.ErrorIs(t, pin("second"), vfscache.ErrPinsOverLimit)
++	require.False(t, v.cache.Exists("second"), "the refused file was downloaded")
++	// Pinning a file that is already pinned is not refused.
++	require.NoError(t, pin("first"))
 +}
 diff --git a/vfs/vfscache/cache.go b/vfs/vfscache/cache.go
 index ca79f22..eda07f9 100644
@@ -210,10 +264,10 @@ index b0d70a2..12853d4 100644
  		return false, false, nil
 diff --git a/vfs/vfscache/pin_file.go b/vfs/vfscache/pin_file.go
 new file mode 100644
-index 0000000..a962718
+index 0000000..fea6cc2
 --- /dev/null
 +++ b/vfs/vfscache/pin_file.go
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,202 @@
 +package vfscache
 +
 +import (
@@ -306,6 +360,19 @@ index 0000000..a962718
 +// files alone larger than --vfs-cache-max-size, which cleanup could then
 +// never get under.
 +var ErrPinsOverLimit = errors.New("pinned files would exceed the cache size limit")
++
++// CheckPinFits returns ErrPinsOverLimit when a file of size bytes could not
++// be pinned next to the files already pinned, so it is refused before it is
++// downloaded. SetPinned checks the space the file really uses again.
++func (c *Cache) CheckPinFits(name string, size int64) error {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if !c.pins[name] && c.opt.CacheMaxSize > 0 && size >= 0 &&
++		c._pinnedBytes()+size > int64(c.opt.CacheMaxSize) {
++		return ErrPinsOverLimit
++	}
++	return nil
++}
 +
 +// SetPinned changes whether automatic cleanup protects a cached file.
 +// Pinning requires the complete data to be present, and the pinned files

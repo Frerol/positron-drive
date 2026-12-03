@@ -1919,10 +1919,10 @@ index 0000000..9e1adb6
 +	require.True(t, dropped, "the next periodic confirmation must still be the third")
 +}
 diff --git a/vfs/rc_pin_file.go b/vfs/rc_pin_file.go
-index f158306..69b1635 100644
+index 10e63ee..9764f57 100644
 --- a/vfs/rc_pin_file.go
 +++ b/vfs/rc_pin_file.go
-@@ -42,15 +42,28 @@ func rcPinFile(_ context.Context, in rc.Params) (rc.Params, error) {
+@@ -47,15 +47,28 @@ func rcPinFile(_ context.Context, in rc.Params) (rc.Params, error) {
  		if err != nil {
  			return nil, err
  		}
@@ -2362,10 +2362,10 @@ index 0000000..51512ec
 +	}
 +}
 diff --git a/vfs/vfscache/pin_file.go b/vfs/vfscache/pin_file.go
-index a962718..93fcb00 100644
+index fea6cc2..1bcaa2c 100644
 --- a/vfs/vfscache/pin_file.go
 +++ b/vfs/vfscache/pin_file.go
-@@ -114,6 +114,11 @@ func (c *Cache) SetPinned(name string, pinned bool) error {
+@@ -127,6 +127,11 @@ func (c *Cache) SetPinned(name string, pinned bool) error {
  			return ErrPinsOverLimit
  		}
  	}
@@ -2377,7 +2377,7 @@ index a962718..93fcb00 100644
  	previous := c.pins[name]
  	if previous == pinned {
  		return nil
-@@ -131,6 +136,7 @@ func (c *Cache) SetPinned(name string, pinned bool) error {
+@@ -144,6 +149,7 @@ func (c *Cache) SetPinned(name string, pinned bool) error {
  		}
  		return err
  	}
@@ -2385,7 +2385,7 @@ index a962718..93fcb00 100644
  	return nil
  }
  
-@@ -152,6 +158,8 @@ func (c *Cache) _movePins(oldName, newName string, dir bool) {
+@@ -165,6 +171,8 @@ func (c *Cache) _movePins(oldName, newName string, dir bool) {
  			continue
  		}
  		delete(c.pins, name)
@@ -2394,7 +2394,7 @@ index a962718..93fcb00 100644
  		c.pins[target] = true
  		changed = true
  	}
-@@ -171,6 +179,7 @@ func (c *Cache) _forgetPin(name string) {
+@@ -184,6 +192,7 @@ func (c *Cache) _forgetPin(name string) {
  		return
  	}
  	delete(c.pins, name)
