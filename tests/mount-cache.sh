@@ -17,6 +17,10 @@ printf 'leave cached\n' > "$root/remote/other"
     --daemon --daemon-wait 12s --log-file "$log" --vfs-cache-mode full --vfs-handle-caching 0s \
     --vfs-write-back 12s --rc --rc-no-auth --rc-addr "unix://$sock" || { cat "$log"; exit 1; }
 mounted=$(findmnt -n -o ID --mountpoint "$mount")
+# The FUSE type keeps "rclone" (rclone's mount check needs it) but is not
+# fuse.rclone, which KDE lists as a network share with its own Unmount action.
+test "$(findmnt -n -o FSTYPE --mountpoint "$mount")" = fuse.positron-rclone ||
+    { printf 'Unexpected FUSE type: %s\n' "$(findmnt -n -o FSTYPE --mountpoint "$mount")" >&2; exit 1; }
 evict() { "$rclone" rc --unix-socket "$sock" vfs/evict-file "file=$1"; }
 exec 8<"$mount/test file"
 cat <&8 > /dev/null

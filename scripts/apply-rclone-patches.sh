@@ -20,7 +20,7 @@ upstream=$(cd -- "$1" && pwd)
 go_cmd=${GO:-go}
 
 # Later patches depend on changes from earlier patches.
-for patch in vfs-evict-file vfs-pin-file vfs-offline protondrive-keep-session protondrive-change-notify; do
+for patch in vfs-evict-file vfs-pin-file vfs-offline protondrive-keep-session protondrive-change-notify mount-type; do
     printf 'Checking %s.patch\n' "$patch"
     git -C "$upstream" apply --check "$repo/patches/$patch.patch"
     git -C "$upstream" apply "$repo/patches/$patch.patch"

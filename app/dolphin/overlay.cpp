@@ -78,7 +78,10 @@ QByteArray mountId()
         return {};
     }
     const auto fields = findmnt.readAllStandardOutput().simplified().split(' ');
-    if (fields.size() != 3 || fields.at(0) != "positron-drive:" || fields.at(1) != "fuse.rclone") {
+    // fuse.positron-rclone since patches/mount-type.patch; fuse.rclone for a
+    // mount an earlier version started.
+    if (fields.size() != 3 || fields.at(0) != "positron-drive:"
+        || (fields.at(1) != "fuse.positron-rclone" && fields.at(1) != "fuse.rclone")) {
         return {};
     }
     return fields.at(2);

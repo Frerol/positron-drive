@@ -9,6 +9,7 @@ The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964d
 | [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: persistent folder listings, fingerprint tolerance, event-triggered refresh of present pins and periodic confirmation of remote deletions. Depends on the second patch |
 | [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error, reports startup and session state, and can start without a connection. Touches only `backend/protondrive` |
 | [`patches/protondrive-change-notify.patch`](../patches/protondrive-change-notify.patch) | `ChangeNotify` for the Proton Drive backend: the mount follows Drive events. Touches only `backend/protondrive`; needs the two module patches below |
+| [`patches/mount-type.patch`](../patches/mount-type.patch) | `rclone mount` uses the FUSE type `fuse.positron-rclone` instead of `fuse.rclone`. KDE's Solid lists `fuse.rclone` mounts under *Remote* in Dolphin, with an *Unmount* action that bypasses the app's check for pending uploads, and records every one it sees in the user's places file, test mounts included. rclone's own `CheckMountReady` (`--daemon`) needs "rclone" in the type, so the name keeps it. Independent of the other patches. Checked by `tests/mount-cache.sh` |
 
 | Module patch | For | Adds |
 | --- | --- | --- |

@@ -29,6 +29,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 21 | Mount state in the tray icon | Done |
 | 22 | The app's icon for the drive in Dolphin | Done; to look at in Dolphin with the next build |
 | 23 | Refresh open Dolphin folders after Drive events | Optional, low priority; after v0.4.0-rc7 (the maintainer's choice) |
+| 24 | Keep the drive out of Dolphin's Remote section | Done; to look at in Dolphin with the next build |
 
 ## Done
 
@@ -257,6 +258,12 @@ Both stay within the Dolphin integration's rules (no rclone or network calls, no
 **Why:** a change made on another device reaches the mount within about a minute (item 17), but a Dolphin window already showing that folder keeps the old view until F5 or until the folder is opened again: a FUSE mount gives Dolphin no file system notification for remote changes. Found with the maintainer's account on 2026-12-02 (a file renamed on the web). Clicking the old name then says the file does not exist. The maintainer chose on 2026-12-02 to leave it for now.
 
 **Plan, if it becomes a nuisance:** when a Drive event marks a folder stale, the VFS appends its path to a file in the app's private runtime directory, with no extra network request. The Dolphin overlay plugin, which already runs inside Dolphin and links KIO, watches that file and emits `KDirNotify::emitFilesChanged` for each folder, so Dolphin and KDE's file dialogs reload it. Only with the Dolphin integration on; the tray stays without Qt D-Bus. Tests: a Go test of the paths written for an event, and a mocked test of the plugin's notification. **Effort:** medium.
+
+### 24. Keep the drive out of Dolphin's Remote section
+
+**Why:** KDE's Solid treats every `fuse.rclone` mount as a network share: the drive appeared a second time under *Remote* in Dolphin's Places panel, with a generic icon and an *Unmount* action that bypasses the app's warning about pending uploads, and every test mount left an entry in the user's places file. Found by the maintainer with v0.4.0-rc7 on 2026-12-02.
+
+**Done** (2026-12-02), as the maintainer chose among hiding it by hand, hiding it from `dolphin-sync`, or a new FUSE type: `patches/mount-type.patch` makes `rclone mount` use `fuse.positron-rclone`, which Solid does not list (checked with `solid-hardware6 list`), while rclone's own mount check, which looks for "rclone" in the type, still passes. The Dolphin plugin accepts both types, so a mount an earlier version started keeps its badges. `tests/mount-cache.sh` checks the type. With the maintainer's approval, the dead entries earlier test mounts had left in the places file were removed.
 
 ## Known limitations
 
