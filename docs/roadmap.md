@@ -25,7 +25,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 17 | Event-based sync | Drive events checked with a real account, also with v0.4.0-rc6. Listings kept 40 min. Batched events refresh present kept files. Only the 30 min round confirms absence. Upstream submission in progress |
 | 18 | "Keep in cache" for several selected files in Dolphin | Done; checked by the maintainer in Dolphin with v0.4.0-rc6 |
 | 19 | Cache badges on folders in Dolphin | Done; checked by the maintainer in Dolphin with v0.4.0-rc6 |
-| 20 | One white in the app icon | Planned |
+| 20 | One white in the app icon | Done |
 | 21 | Mount state in the tray icon | Planned |
 | 22 | The app's icon for the drive in Dolphin | Planned |
 | 23 | Refresh open Dolphin folders after Drive events | Optional, low priority |
@@ -227,6 +227,8 @@ The plugin learns which files exist from the cache, the pin list and the folder 
 **Why:** the colour icon (`app/positron-drive.svg`) uses two whites: the spiral is `#CDEFDD`, a slightly green white, and the circle with the plus sign is pure `#FFFFFF`. The maintainer asked on 2026-12-02 for the circle to use the same white as the spiral.
 
 **Plan:** set the circle's fill to the spiral's `#CDEFDD`, keep the plus sign as it is, and check that it still stands out on the green background at the small sizes the build renders (16 and 22 px). The PNGs are rendered at build time, so only the SVG changes. The maintainer looks at the result before it is committed. **Effort:** small.
+
+**Done** (2026-12-02): the circle uses `#CDEFDD`; the plus sign stays `#11704A`. The maintainer approved renders at 256, 48, 32, 22 and 16 px; at 16 and 22 px the circle stands out slightly less from the background but the plus stays legible.
 
 ### 21. Mount state in the tray icon
 
