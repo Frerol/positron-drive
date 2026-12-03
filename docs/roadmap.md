@@ -25,6 +25,9 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 17 | Event-based sync | Drive events checked with a real account. Listings kept 40 min. Batched events refresh present kept files. Only the 30 min round confirms absence. Upstream submission in progress |
 | 18 | "Keep in cache" for several selected files in Dolphin | Done; still to check in a real Dolphin |
 | 19 | Cache badges on folders in Dolphin | Done; still to check in a real Dolphin |
+| 20 | One white in the app icon | Planned |
+| 21 | Mount state in the tray icon | Planned |
+| 22 | The app's icon for the drive in Dolphin | Planned |
 
 ## Done
 
@@ -217,6 +220,30 @@ The wording of the summary notifications needs the maintainer's review. **Effort
 The plugin learns which files exist from the cache, the pin list and the folder listings saved on disk (item 15), never through the mount. The walk runs in `QtConcurrent`, off Dolphin's UI thread, its result is kept per folder and refreshed in the same 3 s cycle as file badges. **Effort:** medium.
 
 **Done** (2026-12-02): as planned, with folder cases in `tests/badges.sh` (nested folders, mixed, partly cached, files known only from a saved listing, a pin without a cached copy, a size changed remotely). Checked with that test only. **Still to do:** check the badges in a real Dolphin with the next build.
+
+### 20. One white in the app icon
+
+**Why:** the colour icon (`app/positron-drive.svg`) uses two whites: the spiral is `#CDEFDD`, a slightly green white, and the circle with the plus sign is pure `#FFFFFF`. The maintainer asked on 2026-12-02 for the circle to use the same white as the spiral.
+
+**Plan:** set the circle's fill to the spiral's `#CDEFDD`, keep the plus sign as it is, and check that it still stands out on the green background at the small sizes the build renders (16 and 22 px). The PNGs are rendered at build time, so only the SVG changes. The maintainer looks at the result before it is committed. **Effort:** small.
+
+### 21. Mount state in the tray icon
+
+**Why:** the tray icon looks the same whether or not the drive is mounted; only problems add a dot. The maintainer asked on 2026-12-02 for the circle with the plus sign to show the state: a **green circle with a plus** while the drive is mounted, a **red circle with a minus** while it is not.
+
+**Plan:** add mounted and unmounted variants of both monochrome tray icons (`positron-drive-tray-{light,dark}`), with the spiral in the colour scheme's tone and the circle in colour, rendered at the same sizes as today (the size list in `scripts/build-appimage.sh` and `appIcon()` stays one list). The tray switches between them from `control status`, as it already does for problems, and follows colour scheme changes. Tests: the icon chosen for mounted, unmounted, light and dark in `tests/settings-toggle.cpp`.
+
+To decide with the maintainer before building it: how the problem dot (amber while offline, red for errors, drawn at the bottom right by `withBadge`) fits with a red circle at the top right, for example whether the circle alone shows offline (amber) and errors, and which green and red read well on light and dark panels. **Effort:** small to medium.
+
+### 22. The app's icon for the drive in Dolphin
+
+**Why:** in Dolphin, `~/ProtonDrive` looks like any other folder. The maintainer asked on 2026-12-02 for an icon for the mounted drive, which may be the tray icon.
+
+**Plan:** the icon cannot come from a `.directory` file in the folder: while mounted it would be read from, and uploaded to, Proton Drive. Two ways, to choose with the maintainer:
+- **A Places entry**: the Dolphin integration (`control dolphin-sync`) adds *Positron Drive* to Dolphin's Places panel, pointing at `~/ProtonDrive` with the app's icon installed in the user's icon theme, and removes only its own entry when the integration is turned off. Its icon stays the same whatever the state.
+- **A badge on the folder**: the overlay plugin, which already badges files inside the mount, also badges `~/ProtonDrive` itself with the tray's circle, green while mounted and red otherwise, wherever the folder appears.
+
+Both stay within the Dolphin integration's rules (no rclone or network calls, nothing on Dolphin's UI thread, only our own files removed). **Effort:** small to medium.
 
 ## Known limitations
 
