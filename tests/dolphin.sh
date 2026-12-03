@@ -48,7 +48,7 @@ source="$appdir/usr/lib/positron-drive/dolphin"
 mkdir -p "$source/plugins/kf6/overlayicon" "$source/plugins/kf6/kfileitemaction"
 printf 'overlay v1' > "$source/plugins/kf6/overlayicon/positron-drive-overlay.so"
 printf 'actions v1' > "$source/plugins/kf6/kfileitemaction/positron-drive-offline-actions.so"
-for badge in kept temporary partial; do printf '<svg/>' > "$source/$badge.svg"; done
+for badge in kept temporary partial drive-{mounted,unmounted,offline,error}-{light,dark}; do printf '<svg/>' > "$source/$badge.svg"; done
 
 # On by default when Dolphin is installed. Without the AppImage it cannot install.
 test "$("$control" dolphin)" = on || fail 'The integration is not on by default.'
@@ -60,7 +60,7 @@ message=$(APPDIR="$appdir" "$control" dolphin-sync)
 [[ "$message" == *'Log out and back in once'* ]] || fail "No relogin notice: $message"
 test "$(cat "$plugins/overlayicon/positron-drive-overlay.so")" = 'overlay v1' || fail 'The overlay plugin was not installed.'
 test -f "$plugins/kfileitemaction/positron-drive-offline-actions.so" || fail 'The action plugin was not installed.'
-for badge in kept temporary partial; do test -f "$data/dolphin/$badge.svg" || fail "The $badge badge was not installed."; done
+for badge in kept temporary partial drive-{mounted,unmounted,offline,error}-{light,dark}; do test -f "$data/dolphin/$badge.svg" || fail "The $badge badge was not installed."; done
 grep -Fxq "QT_PLUGIN_PATH=$data/dolphin/plugins\${QT_PLUGIN_PATH:+:\$QT_PLUGIN_PATH}" "$env_file" ||
     fail "Unexpected environment.d file: $(cat "$env_file")"
 test -z "$(APPDIR="$appdir" "$control" dolphin-sync)" || fail 'Repeated the relogin notice.'
@@ -172,6 +172,56 @@ LOG
 [[ $(cat "$TEST_LOG") == "$expected"$'\n'"notify $message" ]] ||
     fail "Unexpected actions for partial pin: $(cat "$TEST_LOG")"
 
+# The Places panel gets "Positron Drive" once, with our icon, only in an
+# existing places file; a removed entry stays removed; turning the integration
+# off removes our entry and icon but not an entry the user made.
+places="$HOME/.local/share/user-places.xbel"
+icon="$HOME/.local/share/icons/hicolor/scalable/places/positron-drive-place.svg"
+printf '<svg><!-- Positron Drive --></svg>' > "$source/positron-drive-place.svg"
+url="file://$HOME/ProtonDrive"
+ours() { grep -c '<bookmark:icon name="positron-drive-place"/>' "$places" || :; }
+APPDIR="$appdir" "$control" set-dolphin off >/dev/null
+rm -f -- "$places"
+APPDIR="$appdir" "$control" set-dolphin on >/dev/null
+[[ ! -e "$places" ]] || fail 'A places file was created.'
+cat > "$places" <<XBEL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xbel>
+<xbel xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks">
+ <bookmark href="file://$HOME">
+  <title>Home</title>
+  <info>
+   <metadata owner="http://freedesktop.org">
+    <bookmark:icon name="user-home"/>
+   </metadata>
+  </info>
+ </bookmark>
+</xbel>
+XBEL
+chmod 0644 "$places"
+APPDIR="$appdir" "$control" dolphin-sync >/dev/null
+APPDIR="$appdir" "$control" dolphin-sync >/dev/null
+[[ $(ours) == 1 ]] && grep -Fq "<bookmark href=\"$url\">" "$places" && grep -Fq '<title>Positron Drive</title>' "$places" ||
+    fail "The Places entry was not added once: $(cat "$places")"
+[[ $(tail -n 1 "$places") == '</xbel>' && $(grep -c '<bookmark href=' "$places") == 2 ]] || fail 'The places file was damaged.'
+[[ $(stat -c %a "$places") == 644 ]] || fail 'The places file lost its permissions.'
+grep -Fq 'Positron Drive' "$icon" || fail 'The Places icon was not installed.'
+# The user removes it from Dolphin: it is not added again.
+awk -v url="$url" '$0 ~ "<bookmark href=\"" url "\">" { skip = 1 } !skip { print } /<\/bookmark>/ { skip = 0 }' \
+    "$places" > "$places.edit" && mv "$places.edit" "$places"
+APPDIR="$appdir" "$control" dolphin-sync >/dev/null
+[[ $(ours) == 0 ]] || fail 'A removed Places entry came back.'
+# Turning it off and on adds it again; off removes ours, keeps the user's own.
+APPDIR="$appdir" "$control" set-dolphin off >/dev/null
+APPDIR="$appdir" "$control" set-dolphin on >/dev/null
+[[ $(ours) == 1 ]] || fail 'The Places entry was not added after turning the integration on again.'
+sed -i "s#</xbel>#<bookmark href=\"$url\"><title>Mine</title></bookmark>\n</xbel>#" "$places"
+APPDIR="$appdir" "$control" set-dolphin off >/dev/null
+[[ $(ours) == 0 && ! -e "$icon" ]] || fail 'Turning off left the Places entry or icon.'
+grep -Fq '<title>Mine</title>' "$places" && grep -Fq '<title>Home</title>' "$places" ||
+    fail "Turning off removed other places: $(cat "$places")"
+[[ $(tail -n 1 "$places") == '</xbel>' ]] || fail 'The places file was damaged when removing the entry.'
+
 # Without Dolphin the integration is absent and nothing is installed.
 nodolphin="$root/no-dolphin"
 mkdir -p "$nodolphin"
@@ -182,4 +232,4 @@ for dir in ${PATH//:/ }; do
     done
 done
 test "$(PATH="$nodolphin" "$control" dolphin)" = absent || fail 'Dolphin is reported without Dolphin.'
-printf '%s\n' 'The Dolphin integration installs, updates, turns off and cleans up, and pin/unpin work for the action.'
+printf '%s\n' 'The Dolphin integration installs, updates, turns off and cleans up, adds its Places entry, and pin/unpin work for the action.'

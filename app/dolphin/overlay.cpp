@@ -4,6 +4,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QGuiApplication>
+#include <QPalette>
+#include <QStyleHints>
 #include <QHash>
 #include <QSet>
 #include <QJsonArray>
@@ -19,7 +22,10 @@ namespace {
 // Kept: whole file cached and pinned, so it stays and works offline.
 // Temporary: whole file cached but not pinned; cleanup removes it an hour after
 // its last use. Partial: only part of the file, or none of it, is cached.
-enum class Status { Hidden, Partial, Temporary, Kept };
+// The Drive states badge ~/ProtonDrive itself, as the tray's circle does:
+// mounted, not mounted, mounted but offline, and mounted with an expired
+// session.
+enum class Status { Hidden, Partial, Temporary, Kept, DriveMounted, DriveUnmounted, DriveOffline, DriveError };
 
 QString mountPath() { return QDir::homePath() + "/ProtonDrive"; }
 
@@ -30,12 +36,37 @@ QString cachePath()
                               : override;
 }
 
+// Whether Dolphin uses a dark colour scheme, decided as the tray does, so the
+// drive badge matches the tray icon. Light without a GUI application.
+bool darkScheme()
+{
+    if (!qGuiApp) {
+        return false;
+    }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
+    if (scheme != Qt::ColorScheme::Unknown) {
+        return scheme == Qt::ColorScheme::Dark;
+    }
+#endif
+    const QPalette palette = QGuiApplication::palette();
+    return palette.color(QPalette::WindowText).lightness() > palette.color(QPalette::Window).lightness();
+}
+
 QStringList icons(Status status)
 {
     if (status == Status::Hidden) {
         return {};
     }
-    const QString name = status == Status::Kept ? "kept.svg" : status == Status::Temporary ? "temporary.svg" : "partial.svg";
+    const QString name = status == Status::Kept ? "kept.svg"
+        : status == Status::Temporary ? "temporary.svg"
+        : status == Status::Partial ? "partial.svg"
+        : QString("drive-%1-%2.svg")
+              .arg(status == Status::DriveMounted ? "mounted"
+                   : status == Status::DriveUnmounted ? "unmounted"
+                   : status == Status::DriveOffline ? "offline"
+                                                    : "error",
+                   darkScheme() ? "dark" : "light");
     return {QDir::homePath() + "/.local/share/positron-drive/dolphin/" + name};
 }
 
@@ -51,6 +82,30 @@ QByteArray mountId()
         return {};
     }
     return fields.at(2);
+}
+
+// The badge of ~/ProtonDrive: whether our mount is there and, while it is,
+// what the backend last reported (backendState is its state file's word).
+Status driveStatus(bool mounted, const QString &backendState)
+{
+    if (!mounted) {
+        return Status::DriveUnmounted;
+    }
+    if (backendState == "offline") {
+        return Status::DriveOffline;
+    }
+    return backendState == "signin" ? Status::DriveError : Status::DriveMounted;
+}
+
+// The word the Proton Drive backend writes to the app's private runtime
+// directory (ok, offline, signin or failed). Read directly: no rclone.
+QString backendState()
+{
+    QFile file(qEnvironmentVariable("XDG_RUNTIME_DIR") + "/positron-drive/backend-state");
+    if (qEnvironmentVariableIsEmpty("XDG_RUNTIME_DIR") || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QString::fromUtf8(file.readLine(32)).trimmed();
 }
 
 // The pinned paths (relative to the mount) from rclone's pin list, the file the
@@ -243,6 +298,10 @@ Results inspectPaths(Results paths)
     const QSet<QString> pins = mount.isEmpty() ? QSet<QString>{} : pinnedPaths(cache);
     for (auto it = paths.begin(); it != paths.end(); ++it) {
         auto &entry = it.value();
+        if (it.key() == mountPath()) {
+            entry.status = driveStatus(!mount.isEmpty(), mount.isEmpty() ? QString{} : backendState());
+            continue;
+        }
         if (mount.isEmpty()) {
             entry = {};
             continue;
@@ -299,7 +358,7 @@ public:
             return {};
         }
         const QString path = QDir::cleanPath(url.toLocalFile());
-        if (!path.startsWith(mountPath() + '/')) {
+        if (path != mountPath() && !path.startsWith(mountPath() + '/')) {
             return {};
         }
 

@@ -161,7 +161,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - It ships in the AppImage (`scripts/build-dolphin-plugins.sh`, against the build host's KF6) and `control dolphin-sync` installs it, with the `.new` + `mv -fT` pattern,
   and loads it session-wide through `~/.config/environment.d/positron-drive.conf`. Remove only files whose content shows they are ours. It must keep working when the mount is absent (no badges, no actions on errors) and must never block
   Dolphin's UI thread: file inspection runs in `QtConcurrent`, actions start a detached process.
-- Badges read cache files and the pin list directly and MUST NOT call rclone or the network. Three badges: kept (pinned and complete), temporary (complete, not pinned), partial.
+- Badges read cache files and the pin list directly and MUST NOT call rclone or the network. Three badges for files and folders: kept (pinned and complete), temporary (complete, not pinned), partial. `~/ProtonDrive` itself gets the drive state (mounted, unmounted, offline, expired session) from `findmnt` and the backend state file only. The Places entry is added once by `dolphin-sync` and removed only when it still has our icon.
 
 ## 8. When to stop and ask the maintainer
 You MUST stop and ask before: anything that touches the installed app, the running service or the real `~/ProtonDrive`; visual or UX choices (window layout, wording, icon);

@@ -37,6 +37,9 @@ autostart_file="${language_file%/positron-drive/language}/autostart/positron-dri
 dolphin_file="${language_file%/language}/dolphin"
 dolphin_dir="$root/dolphin"
 dolphin_env="${language_file%/positron-drive/language}/environment.d/positron-drive.conf"
+places_file="${XDG_DATA_HOME:-$HOME/.local/share}/user-places.xbel"
+place_icon="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/places/positron-drive-place.svg"
+place_added="$dolphin_file-place-added"
 # rclone removes unused files that are not kept from the cache while the disk
 # has less free space than this.
 min_free_space=5G
@@ -234,6 +237,87 @@ remove_old_dolphin_setup() {
     rm -rf -- "$data/positron-drive-dolphin"
 }
 
+# The file:// URL of the mount folder, as Dolphin's places file stores it:
+# every byte other than unreserved characters and "/" percent-encoded.
+mount_url() {
+    local LC_ALL=C path=$mount url= char i
+    for ((i = 0; i < ${#path}; i++)); do
+        char=${path:i:1}
+        case "$char" in
+            [A-Za-z0-9/._~-]) url+=$char ;;
+            *) printf -v char '%d' "'$char"; printf -v char '%%%02X' "$((char & 255))"; url+=$char ;;
+        esac
+    done
+    printf 'file://%s\n' "$url"
+}
+
+# Adds "Positron Drive" to Dolphin's Places panel, pointing at the mount
+# folder with the app's tray icon (installed in the user's icon theme; KDE
+# recolours it for the colour scheme). Added once: an entry the user removes
+# stays removed until the integration is turned off and on again. Only into
+# an existing places file, as KDE writes its default places when it creates
+# one, and not when an entry for the folder exists already.
+add_place() {
+    local icon="$dolphin_dir/positron-drive-place.svg" url
+    if [[ -f "$icon" ]] && ! cmp -s "$icon" "$place_icon"; then
+        mkdir -p -- "${place_icon%/*}"
+        install -m 0644 "$icon" "$place_icon.new"
+        mv -fT -- "$place_icon.new" "$place_icon"
+    fi
+    [[ ! -e "$place_added" && -f "$places_file" ]] || return 0
+    url=$(mount_url)
+    if ! grep -Fq "<bookmark href=\"$url\">" "$places_file"; then
+        awk -v url="$url" -v id="$(date +%s)/0" '
+            $0 == "</xbel>" && !done {
+                print " <bookmark href=\"" url "\">"
+                print "  <title>Positron Drive</title>"
+                print "  <info>"
+                print "   <metadata owner=\"http://freedesktop.org\">"
+                print "    <bookmark:icon name=\"positron-drive-place\"/>"
+                print "   </metadata>"
+                print "   <metadata owner=\"http://www.kde.org\">"
+                print "    <ID>" id "</ID>"
+                print "    <isSystemItem>false</isSystemItem>"
+                print "   </metadata>"
+                print "  </info>"
+                print " </bookmark>"
+                done = 1
+            }
+            { print }
+            END { exit !done }' "$places_file" > "$places_file.new" || { rm -f -- "$places_file.new"; return 0; }
+        chmod --reference="$places_file" -- "$places_file.new"
+        mv -fT -- "$places_file.new" "$places_file"
+    fi
+    mkdir -p -- "${place_added%/*}"
+    : > "$place_added"
+}
+
+# Removes our Places entry (the mount folder with our icon; an entry the user
+# made for the folder is left alone) and our icon.
+remove_place() {
+    local url
+    url=$(mount_url)
+    if [[ -f "$places_file" ]] && grep -Fq '<bookmark:icon name="positron-drive-place"/>' "$places_file"; then
+        awk -v url="$url" '
+            block != "" {
+                block = block "\n" $0
+                if ($0 ~ /^[[:space:]]*<\/bookmark>[[:space:]]*$/) {
+                    if (!(index(block, "<bookmark href=\"" url "\">") &&
+                          index(block, "<bookmark:icon name=\"positron-drive-place\"/>"))) print block
+                    block = ""
+                }
+                next
+            }
+            $0 ~ /^[[:space:]]*<bookmark href="/ { block = $0; next }
+            { print }
+            END { if (block != "") print block }' "$places_file" > "$places_file.new"
+        chmod --reference="$places_file" -- "$places_file.new"
+        mv -fT -- "$places_file.new" "$places_file"
+    fi
+    if [[ -f "$place_icon" ]] && grep -Fq 'Positron Drive' "$place_icon"; then rm -f -- "$place_icon"; fi
+    rm -f -- "$place_added"
+}
+
 # Installs or removes the Dolphin integration to match the user's choice.
 # Installing copies the plugins and badges from the AppImage ($APPDIR) with the
 # .new + mv pattern, as they may be loaded, and writes the environment.d file.
@@ -244,6 +328,7 @@ sync_dolphin() {
     [[ "$state" != absent ]] || return 0
     remove_old_dolphin_setup
     if [[ "$state" == off ]]; then
+        remove_place
         rm -rf -- "$dolphin_dir"
         rm -f -- "$dolphin_env"
         return 0
@@ -266,6 +351,7 @@ sync_dolphin() {
     while IFS= read -r -d '' target; do
         [[ -e "$source/${target#"$dolphin_dir/"}" ]] || rm -f -- "$target"
     done < <(find "$dolphin_dir" -type f -print0)
+    add_place
     local line="QT_PLUGIN_PATH=$dolphin_dir/plugins\${QT_PLUGIN_PATH:+:\$QT_PLUGIN_PATH}"
     if [[ ! -f "$dolphin_env" ]] || ! grep -Fxq -- "$line" "$dolphin_env"; then
         mkdir -p -- "${dolphin_env%/*}"

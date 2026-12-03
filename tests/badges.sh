@@ -22,8 +22,33 @@ cat > probe.cpp <<'CPP'
 #include <iostream>
 
 // probe CACHE PATH...: prints the badge file name (or "none") for each path.
+// probe --drive: prints the badges of ~/ProtonDrive itself, first through the
+// plugin's own refresh (no mount in the test), then for each mount state.
 int main(int argc, char **argv)
 {
+    const auto name = [](Status status) {
+        const QStringList badge = icons(status);
+        return badge.isEmpty() ? std::string("none") : QFileInfo(badge.first()).fileName().toStdString();
+    };
+    if (QString::fromLocal8Bit(argv[1]) == "--drive-dark") {
+        // In a dark colour scheme the badge is the dark tray icon.
+        QGuiApplication app(argc, argv);
+        QPalette palette;
+        palette.setColor(QPalette::Window, QColor(0x20, 0x20, 0x20));
+        palette.setColor(QPalette::WindowText, QColor(0xFC, 0xFC, 0xFC));
+        QGuiApplication::setPalette(palette);
+        std::cout << name(driveStatus(true, "ok")) << '\n' << name(driveStatus(false, "")) << '\n';
+        return 0;
+    }
+    if (QString::fromLocal8Bit(argv[1]) == "--drive") {
+        std::cout << name(inspectPaths({{mountPath(), {}}}).value(mountPath()).status) << '\n';
+        for (const auto &[mounted, state] : {std::pair{true, "ok"}, std::pair{true, ""}, std::pair{true, "offline"},
+                                             std::pair{true, "signin"}, std::pair{true, "failed"},
+                                             std::pair{false, "offline"}}) {
+            std::cout << name(driveStatus(mounted, state)) << '\n';
+        }
+        return 0;
+    }
     const QString cache = QString::fromLocal8Bit(argv[1]);
     const QSet<QString> pins = pinnedPaths(cache);
     for (int i = 2; i < argc; ++i) {
@@ -38,7 +63,7 @@ int main(int argc, char **argv)
 }
 CPP
 c++ -std=c++20 -Wall -Wextra -Wno-subobject-linkage -fPIC probe.cpp -o probe -I"$kf/KIOCore" -I"$kf/KIO" \
-    $(pkg-config --cflags --libs Qt6Core Qt6Concurrent) -lKF6KIOCore
+    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Concurrent) -lKF6KIOCore
 
 export HOME="$root/home" XDG_CONFIG_HOME="$root/config"
 drive="$HOME/ProtonDrive"
@@ -96,7 +121,20 @@ if [[ "$got" != "$expected" ]]; then
     exit 1
 fi
 
-for badge in kept temporary partial; do
+# ~/ProtonDrive itself shows the drive's state like the tray's circle: not
+# mounted here; mounted, offline, expired session; a failed backend while
+# mounted keeps the mounted badge, and offline without the mount is unmounted.
+expected=$'drive-unmounted-light.svg\ndrive-mounted-light.svg\ndrive-mounted-light.svg\ndrive-offline-light.svg\ndrive-error-light.svg\ndrive-mounted-light.svg\ndrive-unmounted-light.svg'
+got=$(./probe --drive)
+if [[ "$got" != "$expected" ]]; then
+    printf 'Unexpected drive badges.\nExpected:\n%s\nGot:\n%s\n' "$expected" "$got" >&2
+    exit 1
+fi
+got=$(QT_QPA_PLATFORM=offscreen ./probe --drive-dark)
+[[ "$got" == $'drive-mounted-dark.svg\ndrive-unmounted-dark.svg' ]] ||
+    { printf 'Unexpected drive badges in a dark colour scheme: %s\n' "$got" >&2; exit 1; }
+
+for badge in kept temporary partial drive-{mounted,unmounted,offline,error}-{light,dark}; do
     [[ -f "$project/app/dolphin/$badge.svg" ]] || { printf 'Missing app/dolphin/%s.svg\n' "$badge" >&2; exit 1; }
 done
-printf '%s\n' 'Dolphin file and folder badges passed against the fake cache.'
+printf '%s\n' 'Dolphin file, folder and drive badges passed against the fake cache.'
