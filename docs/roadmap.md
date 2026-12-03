@@ -28,7 +28,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 20 | One white in the app icon | Done |
 | 21 | Mount state in the tray icon | Done |
 | 22 | The app's icon for the drive in Dolphin | Done; to look at in Dolphin with the next build |
-| 23 | Refresh open Dolphin folders after Drive events | Optional, low priority |
+| 23 | Refresh open Dolphin folders after Drive events | Optional, low priority; after v0.4.0-rc7 (the maintainer's choice) |
 
 ## Done
 
