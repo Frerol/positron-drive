@@ -28,8 +28,10 @@ If you depart from a SHOULD, say so in your report or PR and why. Elsewhere in t
 ## 1. Project in one minute
 Positron Drive is a community **Linux x86-64 AppImage** (MIT, like rclone) that signs in to Proton Drive through the **official Proton Drive CLI**, turns that session into an rclone remote
 with a **community wrapper**, and mounts the drive at `~/ProtonDrive` with a **patched rclone** run by a **systemd user service**. A Qt 6 settings window and tray icon (with a KDialog/Zenity
-fallback) drive everything through one Bash controller. The rclone patches add per-file cache **eviction** (`vfs/evict-file`) and **pinning** (`vfs/pin-file`). An optional KDE **Dolphin
-integration** shows cache badges and pin actions. The project is independent and not affiliated with Proton AG.
+fallback) drive everything through one Bash controller. The rclone patches add per-file cache **eviction** (`vfs/evict-file`) and **pinning** (`vfs/pin-file`), offline use
+(saved listings, a read-only mount until the backend connects), Proton Drive change events and the FUSE type `fuse.positron-rclone`; module patches add Drive events and the block verifier
+Proton requires for uploads. The tray icon's circle shows the drive's state. An optional KDE **Dolphin integration** shows cache and drive badges, pin actions, a Places entry and reloads
+open folders after Drive events. The project is independent and not affiliated with Proton AG.
 
 - Docs index: [docs/README.md](docs/README.md). User-facing behaviour: [docs/user-guide.md](docs/user-guide.md). Build and release: [docs/build.md](docs/build.md).
 - Code, comments, docs, commits and test data are in **English**. Talk to the developer in the language `AGENTS.local.md` names, otherwise in English. The **interface** is bilingual (English and pt-BR), see §7.
@@ -47,10 +49,10 @@ integration** shows cache badges and pin actions. The project is independent and
 | `app/AppRun` | AppImage entry point: installs components, reloads systemd, runs the tray, KDialog/Zenity fallback menu | manual checklist |
 | `app/positron-drive-control` | **The controller.** Every action (`version`, `status`, `login`, `serve`, `mount`, `unmount`, `auto-on`, `auto-off`, `release`, `cache`, `set-cache-limit`, `language`, `set-language`, `migrate`) | `tests/mount-recovery.sh`, `tests/language.sh`, `tests/language-rule.sh`, `tests/migration.sh`, `tests/cache-limit.sh`, `tests/app-lifetime.sh` |
 | `app/tray.cpp` | Qt 6 settings window (`Settings`, `Toggle`), tray icon, `appIcon()` | `tests/settings-toggle.cpp`, `tests/language-rule.sh` |
-| `app/positron-drive.service` | systemd user unit (runs `control serve`), bound to the app's scope `positron-drive-app.scope` | `tests/service-state.sh`, `tests/app-lifetime.sh`, manual checklist |
+| `app/positron-drive.service` | systemd user unit (runs `control serve`; `ExecStopPost` hides the Dolphin Places entry), bound to the app's scope `positron-drive-app.scope` | `tests/service-state.sh`, `tests/app-lifetime.sh`, manual checklist |
 | `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
-| `app/dolphin/` | Dolphin overlay plugin, context-menu plugin, badge SVGs; built into the AppImage, installed by `control dolphin-sync` | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, `tests/dolphin.sh`, `tests/badges.sh`, manual |
+| `app/dolphin/` | Dolphin overlay plugin (badges, drive badge, reloads after Drive events), context-menu plugin, badge SVGs, the Places icon; built into the AppImage, installed by `control dolphin-sync` | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, `tests/dolphin.sh`, `tests/badges.sh`, manual |
 | `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` and `protondrive-change-notify.patch` (backend only), then `mount-type.patch` (the FUSE type `fuse.positron-rclone`), against rclone v1.76.0; `go-proton-api-drive-events.patch`, `proton-api-bridge-drive-events.patch`, then `go-proton-api-block-verifier.patch` and `proton-api-bridge-block-verifier.patch` for the Go modules the backend uses | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/`, `TestDriveEventPaging` and `TestVerificationToken` in the patched `go-proton-api`, `TestBlockVerifier` in the patched `Proton-API-Bridge` |
 | `scripts/apply-rclone-patches.sh` | Applies every patch to an rclone checkout, including the module patches under `third_party/` (used by the build, `update-rclone.sh` and CI) | the CI rclone job and the weekly rclone check |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
@@ -105,7 +107,21 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
   (`Fix remount after a disconnected FUSE session`), optionally a body that explains why, and your tool's co-author line.
 - Never use `git add -A` blindly: check `git status` first. Never commit `dist/`, `squashfs-root/`, generated PNGs, logs, `rclone.conf`, cache files or anything from the maintainer's drive.
 - You MUST NOT push, tag or publish a release without the maintainer's explicit go-ahead for that specific step. Release steps are in [docs/build.md](docs/build.md#release-procedure).
-- When a change alters behaviour a user can see, update the docs in the same commit: `README.md`, `docs/user-guide.md`, and `docs/appimage-guide.md` if the shipped guide is affected.
+- **Keep the documentation current.** Every change MUST update, in the same commit, every document that describes what it changes. Search the docs for the
+  names, paths, commands, messages and numbers you touched (`grep -rn` over `README.md`, `AGENTS.md` and `docs/`) and fix each hit; never leave a doc describing old behaviour.
+  Where each kind of change is described:
+
+  | Change | Documents |
+  |---|---|
+  | Anything a user can see or do (UI, messages, behaviour, requirements) | `README.md`, `docs/user-guide.md`, `docs/appimage-guide.md` (shipped inside the AppImage) |
+  | Controller commands, exit codes, `status` output, files and paths, runtime flows, API use | `docs/architecture.md` (and §5/§7 here when a rule or command changes) |
+  | rclone or module patches, their order or their tests | `docs/rclone-patches.md`, the patch lists in §3 and §7 here, `docs/build.md` |
+  | Dolphin plugins, badges, Places entry | `docs/dolphin-integration.md` |
+  | Tests, CI jobs, the manual release checklist | `docs/testing.md` |
+  | Build inputs, pins, icons, release procedure | `docs/build.md` |
+  | Plan, status of an item, a new limitation | `docs/roadmap.md` (mark items done with their commit) |
+
+- Before each release, read the documents above against the code for anything a series of commits left stale, and fix it before tagging.
 - Avoid chaining destructive commands with `;` after commands that may fail.
 
 ## 7. Rules and hard-won pitfalls
@@ -161,7 +177,8 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - It ships in the AppImage (`scripts/build-dolphin-plugins.sh`, against the build host's KF6) and `control dolphin-sync` installs it, with the `.new` + `mv -fT` pattern,
   and loads it session-wide through `~/.config/environment.d/positron-drive.conf`. Remove only files whose content shows they are ours. It must keep working when the mount is absent (no badges, no actions on errors) and must never block
   Dolphin's UI thread: file inspection runs in `QtConcurrent`, actions start a detached process.
-- Badges read cache files and the pin list directly and MUST NOT call rclone or the network. Three badges for files and folders: kept (pinned and complete), temporary (complete, not pinned), partial. `~/ProtonDrive` itself gets the drive state (mounted, unmounted, offline, expired session) from `findmnt` and the backend state file only. The Places entry is added once by `dolphin-sync` and removed only when it still has our icon.
+- Badges read cache files and the pin list directly and MUST NOT call rclone or the network. Three badges for files and folders: kept (pinned and complete), temporary (complete, not pinned), partial. `~/ProtonDrive` itself gets the drive state (mounted, unmounted, offline, expired session) from `findmnt` and the backend state file only. The Places entry is added once by `dolphin-sync` and removed only when it still has our icon; `dolphin-place` hides it while the drive is not mounted and shows only an entry the app hid, never one the user hid. Edits to `user-places.xbel` touch only our entry and use the `.new` + `mv -fT` pattern.
+- Reloads read `$XDG_RUNTIME_DIR/positron-drive/changed-dirs` off the UI thread and only emit `KDirNotify` signals; they never call rclone or the network. A running Dolphin keeps the plugins it loaded, so tell users to restart Dolphin after an update that changes them.
 
 ## 8. When to stop and ask the maintainer
 You MUST stop and ask before: anything that touches the installed app, the running service or the real `~/ProtonDrive`; visual or UX choices (window layout, wording, icon);

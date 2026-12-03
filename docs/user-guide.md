@@ -29,7 +29,7 @@ chmod +x PositronDrive-linux-x86_64.AppImage
 
 If the AppImage runtime cannot mount itself (common in containers or when `libfuse2` is missing), run it with `--appimage-extract-and-run`. Mounting the drive still needs FUSE 3.
 
-On every start the AppImage copies its helper programs to `~/.local/share/positron-drive/bin` and the user service to `~/.config/systemd/user/` (only files that changed are replaced), then reloads systemd. This is what lets the mount keep running after you close the app.
+On every start the AppImage copies its helper programs to `~/.local/share/positron-drive/bin` and the user service to `~/.config/systemd/user/` (only files that changed are replaced), then reloads systemd. The mount runs from those copies, so replacing or updating the AppImage file does not disturb it; it still runs only while the app is open.
 
 Other command-line options:
 
@@ -58,7 +58,7 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 | **Sign in and configure** | Runs the sign-in flow. Only available while unmounted. |
 | **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
 | **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |
-| **Dolphin integration** (switch) | Shown only when Dolphin is installed; on by default. Adds cache badges and a **Keep in cache** switch to Dolphin (see [Dolphin integration](dolphin-integration.md)). The first time, log out and back in once; the window says so until then. Off removes it. |
+| **Dolphin integration** (switch) | Shown only when Dolphin is installed; on by default. Adds cache badges, a **Keep in cache** switch, a *Positron Drive* entry in Places and automatic reloads to Dolphin (see [Dolphin integration](dolphin-integration.md)). The first time, log out and back in once; the window says so until then. After an update, close and reopen Dolphin. Off removes it. |
 | **Cache limit** | **No limit** (default), **5 GB**, **10 GB**, **20 GB** or **50 GB**. Below it, while mounted: how much space the cache uses and how much of it is kept files. See [Cache size](#cache-size). |
 | **Language** | **System default**, **English** or **Português (Brasil)**. See [Language](#6-language). |
 | **About** | The Positron Drive version, what the app is, its notices (third-party app, not affiliated with Proton or Posit), its licence, and the [Ko-fi page](https://ko-fi.com/P2S82BD7LL) where you can support the project. |
@@ -100,7 +100,7 @@ The window and tray menu change immediately. Dolphin uses the new language the n
 `~/ProtonDrive` behaves like a normal folder, but content is fetched on demand:
 
 - **Listing** folders asks Proton Drive for the directory entries. It needs a connection the first time.
-- **Changes made elsewhere** (on the web or another device) show up within about a minute, in folders you have opened since the drive was mounted.
+- **Changes made elsewhere** (on the web or another device) show up within about a minute: the app follows Proton Drive's change events. With the Dolphin integration on, an open Dolphin folder reloads by itself.
 - **Reading** a file downloads the parts that are read into the VFS cache. Thumbnail and preview generators in file managers read files too, so browsing a folder of photos can download them.
 - **Writing** (copy in, edit, save) goes to the local cache first and is uploaded in the background. Closing the file does not mean the upload has finished; see [Uploads](#uploads).
 - **Before unmounting, shutting down or switching versions**, give uploads time to finish and check important files on the web or another device.
@@ -188,6 +188,7 @@ With **Gear Lever** (or another AppImage updater), the app is offered as an upda
 1. Let uploads finish, then **Quit** Positron Drive (this unmounts the drive).
 2. Launch the new AppImage. It refreshes the helper programs in `~/.local/share/positron-drive/bin` and the Dolphin integration.
 3. Turn **Mount Proton Drive** on to run the new version.
+4. With the Dolphin integration on, close every Dolphin window and open it again, so it loads the new plugins.
 
 Keep the previous AppImage if you may want to go back, and only switch versions while unmounted. Your sign-in, cache and pins are kept. Going back to v0.3.0 or earlier after a newer version has started once is not supported, because the first start moves the installation.
 
@@ -200,14 +201,15 @@ Keep the previous AppImage if you may want to go back, and only switch versions 
 | Sign-in fails | The browser opens links from apps; `secret-tool` is installed; the keyring is unlocked; the drive is unmounted. |
 | *Sign in and configure Proton Drive first.* | No `positron-drive:` remote exists yet. Sign in. |
 | *Your Proton session has expired* (red circle with an exclamation mark) | If the drive is still mounted, unmount it, choose **Sign in and configure**, and mount it again. If the unit is retrying a failed mount, the app pauses retries while you sign in and then mounts again. |
-| *No connection to Proton Drive* (amber circle) | Nothing to do: the drive mounts by itself when the connection returns. Check your network if it takes long. |
+| *No connection to Proton Drive* (amber circle) | Nothing to do. If the drive was mounted without a connection, it is read-only: cached files open and changes are blocked until the connection returns, then it becomes writable by itself. Check your network if it takes long. |
+| Uploads fail with *You are using an outdated version of the app* | Versions before v0.4.0-rc6 lack the upload verifier Proton now requires. Update the app; files waiting in the cache are uploaded once it runs. |
 | Mount switch turns itself off | Read the service log: `journalctl --user -u positron-drive.service -e`. Common causes: no network, expired session (sign in again), missing `fusermount3`. |
 | *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The app never takes over a foreign mount. |
 | *Transport endpoint is not connected* in the file manager | A previous rclone process died. Turn the mount on again; the service detaches the stale mount of this app automatically. |
 | No tray icon | Qt 6 Widgets installed? Does the desktop show tray icons (GNOME needs an AppIndicator extension)? The window still works without a tray. |
 | A file cannot be freed | It is open, being uploaded, inside rclone's short hold-open period, or pinned. Close it, wait a little, turn **Keep in cache** off if needed. |
 | *Open Positron Drive to mount the drive. It stays mounted while the app is open.* | Launch the AppImage and mount the drive from the app. |
-| Dolphin shows no badges or actions | See [Dolphin integration § Troubleshooting](dolphin-integration.md#troubleshooting). |
+| Dolphin shows no badges or actions, or old ones after an update | Close every Dolphin window and open it again. Otherwise see [Dolphin integration § Troubleshooting](dolphin-integration.md#troubleshooting). |
 | *A systemd user session is required…* | The app needs `systemctl --user`. It does not work in sessions without a systemd user manager. |
 
 Useful commands:
@@ -224,6 +226,6 @@ findmnt ~/ProtonDrive                                  # what is mounted there
 1. Let uploads finish.
 2. In the settings window, turn **Open at login** off, then **Quit** (this unmounts the drive).
 3. Delete the AppImage and `~/.config/systemd/user/positron-drive.service`, then run `systemctl --user daemon-reload`.
-4. Turn **Dolphin integration** off in the window before deleting the AppImage, or delete `~/.local/share/positron-drive/dolphin` and `~/.config/environment.d/positron-drive.conf` yourself.
+4. Turn **Dolphin integration** off in the window before deleting the AppImage: it removes the plugins, the `environment.d` file, the *Positron Drive* Places entry and its icon. Otherwise delete `~/.local/share/positron-drive/dolphin`, `~/.config/environment.d/positron-drive.conf` and `~/.local/share/icons/hicolor/scalable/places/positron-drive-place.svg` yourself and remove the entry from Dolphin's Places.
 5. Optional: delete `~/.config/positron-drive` (the language and cache limit choices) and `~/.local/share/positron-drive` to discard the helper programs, the rclone configuration (which contains session credentials), the cache and the pins. Do this only after uploads have finished, because un-uploaded changes live in that cache.
 6. Optional: remove the Proton CLI session from your keyring with your keyring manager, and delete the empty `~/ProtonDrive` folder.

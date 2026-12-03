@@ -1,6 +1,6 @@
 # rclone patches
 
-The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with five rclone patches, applied in this order, and patches for two Go modules its Proton Drive backend uses. [`scripts/apply-rclone-patches.sh`](../scripts/apply-rclone-patches.sh) applies them all; the build, `update-rclone.sh` and CI use it.
+The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with six rclone patches, applied in this order, and four patches for two Go modules its Proton Drive backend uses (two each, also applied in order). [`scripts/apply-rclone-patches.sh`](../scripts/apply-rclone-patches.sh) applies them all; the build, `update-rclone.sh` and CI use it.
 
 | Patch | Adds |
 | --- | --- |

@@ -271,9 +271,10 @@ Since 2026-12-02, at the maintainer's request, the Places entry is hidden while 
 
 ## Known limitations
 
-Found while working on the items above. Each is now planned as an item (12–17); they stay listed here until they ship.
+Found while working on the items above. Each links to the item it belongs to, and stays listed while it applies.
 
 - **Proton's cryptographic model change will stop the drive until rclone and the CLI follow.** See [item 12](#12-follow-protons-cryptographic-model-change).
 - **Offline browsing requires a listing in memory or on disk.** Kept-file folders and their ancestors receive priority within the bounded listing cache. See [item 15](#15-keep-folder-listings-on-disk-for-offline-use).
 - **A drive mounted without a connection is read-only until it reaches Proton Drive**, by the maintainer's choice, so nothing is queued against a backend that has not signed in. Changes saved before a restart are still uploaded once it connects. See [item 16](#16-mount-without-a-connection).
+- **A running Dolphin keeps the plugins it loaded.** After an update that changes them, badges, the Places icon and reloads take effect once every Dolphin window is closed and Dolphin is opened again. See [item 7](#7-dolphin-integration-installed-by-the-app-and-loaded-session-wide).
 - **Kept files fall back to the 30-minute refresh round when a folder notification is missed.** This includes changes made in folders the current mount has yet to list. See [item 17](#17-event-based-sync).

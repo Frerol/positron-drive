@@ -1,13 +1,13 @@
 # Positron Drive documentation
 
-Positron Drive is a community Linux AppImage that signs in to Proton Drive, mounts it at `~/ProtonDrive` with a patched rclone, and lets you free or keep the local cache one file at a time. It is independent and is not affiliated with or supported by Proton AG.
+Positron Drive is a community Linux AppImage that signs in to Proton Drive, mounts it at `~/ProtonDrive` with a patched rclone, follows changes made elsewhere, works offline with what is cached, and lets you free or keep the local cache one file at a time. It is independent and is not affiliated with or supported by Proton AG.
 
 | Document | Read it when you want to… |
 | --- | --- |
 | [User guide](user-guide.md) | Install, sign in, mount, use the tray, manage the cache, update, uninstall and troubleshoot |
 | [Architecture](architecture.md) | Understand the components, processes, files, control commands and security model |
-| [rclone patches](rclone-patches.md) | Use or change the `vfs/evict-file` and `vfs/pin-file` remote-control calls, or port them to a new rclone release |
-| [Dolphin integration](dolphin-integration.md) | Install, use or change the cache badges and the **Keep in cache** switch in KDE Dolphin |
+| [rclone patches](rclone-patches.md) | Use or change the rclone patches (cache eviction and pinning, offline use, the session and change events of the Proton Drive backend, the mount type, the upload verifier), or port them to a new rclone release |
+| [Dolphin integration](dolphin-integration.md) | Install, use or change the badges, the **Keep in cache** switch, the Places entry and the automatic reloads in KDE Dolphin |
 | [Building and releasing](build.md) | Build the AppImage, update pinned inputs and publish a release |
 | [Testing](testing.md) | Run the automated tests and the manual release checklist |
 | [Roadmap](roadmap.md) | See what was improved, what is planned next and the known limitations |
@@ -25,4 +25,5 @@ Contributors and coding agents should also read [`AGENTS.md`](../AGENTS.md), whi
 | **Evict / free cached space** | Delete the local copy of one clean, closed file. The remote file and its directory entry stay. |
 | **Pin / keep in cache** | Download a file completely and protect it from rclone's automatic cache cleanup, across remounts. |
 | **Controller** | `positron-drive-control`, the Bash script that every user interface calls to do real work. |
-| **Unit** | The systemd user service `positron-drive.service` that keeps the mount running. |
+| **Unit** | The systemd user service `positron-drive.service` that runs the mount while the app is open. |
+| **Drive events** | Proton Drive's list of changes, which the mount reads every minute to refresh the folders that changed elsewhere. |
