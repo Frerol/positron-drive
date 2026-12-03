@@ -30,6 +30,10 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 22 | The app's icon for the drive in Dolphin | Done; checked by the maintainer in Dolphin with v0.4.0-rc7 |
 | 23 | Refresh open Dolphin folders after Drive events | Done (v0.4.0-rc8); to look at in Dolphin |
 | 24 | Keep the drive out of Dolphin's Remote section | Done (v0.4.0-rc8); to look at in Dolphin |
+| 25 | "Keep in cache" shows its state for several kept files | Not reproduced on 2026-12-03; watching |
+| 26 | Dolphin's context menu is slow the first time | Planned; only in `~/ProtonDrive`, to measure |
+| 27 | "Free cached space" in Dolphin, for temporary and kept files | Planned; moves from the window to Dolphin |
+| 28 | Cache actions and badges in other Linux file managers | Distant future (maintainer, 2026-12-03) |
 
 ## Done
 
@@ -268,6 +272,68 @@ Since 2026-12-02, at the maintainer's request, the Places entry is hidden while 
 **Why:** KDE's Solid treats every `fuse.rclone` mount as a network share: the drive appeared a second time under *Remote* in Dolphin's Places panel, with a generic icon and an *Unmount* action that bypasses the app's warning about pending uploads, and every test mount left an entry in the user's places file. Found by the maintainer with v0.4.0-rc7 on 2026-12-02.
 
 **Done** (2026-12-02), as the maintainer chose among hiding it by hand, hiding it from `dolphin-sync`, or a new FUSE type: `patches/mount-type.patch` makes `rclone mount` use `fuse.positron-rclone`, which Solid does not list (checked with `solid-hardware6 list`), while rclone's own mount check, which looks for "rclone" in the type, still passes. The Dolphin plugin accepts both types, so a mount an earlier version started keeps its badges. `tests/mount-cache.sh` checks the type. With the maintainer's approval, the dead entries earlier test mounts had left in the places file were removed.
+
+### 25. "Keep in cache" shows its state for several kept files
+
+**Why:** found by the maintainer on 2026-12-03. With several kept files selected, Dolphin's context menu shows *Keep in cache* unchecked, so the only choice offered is to keep them again: there is no way to stop keeping a selection, although item 18 planned the action to be checked when every selected file is kept and to unpin them all when chosen.
+
+**What the code does:** `app/dolphin/offline-actions.cpp` adds the action unchecked and disabled, reads the pin list with `allPinned` in `QtConcurrent`, and only then calls `setChecked` and `setEnabled` on an action that may already be in an open menu. The pin list format matches what the plugin expects (relative path → `true`, as in `overlay.cpp`). Candidate causes, to tell apart before changing anything:
+- the late `setChecked` does not reach a menu Dolphin has already built or shown (the menu would then show the state when opened a second time, after the first read);
+- one of the selected files is not in the pin list (a badge drawn from a stale cycle, or a file renamed on another device), so `allPinned` is right to return false;
+- a path that differs between Dolphin and the pin list (for example a selection made through a symlinked path to the home folder).
+
+**Plan:**
+- Reproduce with the maintainer: select two or three kept files, open the menu, wait, close and open it again; compare with a single kept file. A small Qt test of `allPinned` (moved into a header shared with the test, as the overlay's inspection is) with a fake pin list and several paths, in `tests/badges.sh` or a new `tests/actions.sh`.
+- If the late update is the cause, decide the state before the action reaches the menu: the pin list is a small file in the app's own data directory, never on the mount, so reading it with a bounded size (for example at most 1 MiB, otherwise treat as unknown) does not block Dolphin the way a FUSE read would. That needs the maintainer's approval as an exception to "file inspection runs in `QtConcurrent`" in AGENTS.md §7, which would be updated to say so. The alternative that keeps the rule: two plain actions, *Keep in cache* and *Stop keeping in cache*, shown according to the badges' last result.
+- For a mixed selection (some kept, some not), keep today's behaviour: unchecked, and choosing it keeps them all. *Free cached space* (item 27) covers the other direction.
+
+**Effort:** small, once the cause is known.
+
+**Checked** (2026-12-03): asked to reproduce, the maintainer found the menu checked for several kept files. Not reproduced since, so nothing changes for now. If it happens again, note whether it was the first context menu since Dolphin started (item 26 makes that one slow, and the late update is the most likely cause) and whether it shows checked when opened a second time, then take the first fix above.
+
+### 26. Dolphin's context menu is slow the first time
+
+**Why:** found by the maintainer on 2026-12-03: the first right-click in Dolphin takes noticeably long to open the menu; later ones are fast.
+
+**What may cause it**, to measure before changing anything:
+- Dolphin loading every context-menu plugin and the service database on the first menu of a session. This happens in any folder and is not ours to fix; compare a first right-click in a local folder after starting Dolphin.
+- MIME type detection by content: to choose which plugins and *Open with* entries apply, KIO needs the selected files' MIME types, and Qt reads the start of a file when its name does not decide the type (no extension, or an ambiguous one). On the mount, that read makes rclone download the file's first block from Proton Drive, which is slow, and leaves a *partial* badge on a file that was not cached. A file opened once stays fast, which would match "slow only the first time".
+- Other plugins that inspect the selection or its folder (version control, KDE Connect, archive tools) and walk the FUSE mount.
+- Our own plugin: `actions()` reads the language file on the UI thread (a local file, small) and starts the pin-list read in `QtConcurrent`; it should not wait on the mount, but a timing test confirms it.
+
+**Plan:**
+- With the maintainer: time the first menu in a local folder and in `~/ProtonDrive`, on a cached and on an uncached file, with and without our plugin (it can be disabled under *Configure Dolphin → Context Menu*, which leaves the installed app alone). Watch whether an uncached file gets a partial badge after the right-click, and, with the maintainer's consent, `strace -f -tt -T -e trace=openat,read -p $(pidof dolphin)` during the first right-click to see which files Dolphin reads and how long each read takes.
+- If it is content-based MIME detection on the mount: a fix inside rclone or Dolphin is out of reach, so document it as a known limitation, and consider keeping the first block of recently listed small files on disk only if the measurement shows it is the main cost. If it is our plugin, move whatever waits to `QtConcurrent`. If it is Dolphin's first-menu start-up, record it in Known limitations as Dolphin's behaviour.
+
+**Found** (2026-12-03, maintainer): it happens only in `~/ProtonDrive`, and an uncached file does not get a partial badge after the right-click, so neither Dolphin's first-menu start-up nor reading file content explains it. What remains is Dolphin, KIO or a plugin asking the mount for metadata on the first menu (file and folder information, extended attributes, free space, or the trash folder `~/ProtonDrive/.Trash-1000` that KIO looks for at the top of each mount), each answered by rclone, possibly after a request to Proton Drive; or our own plugin. Next: the timing with our plugin disabled, then `strace` (the `stat`, `statfs`, `getxattr` and `openat` calls on the mount, with their durations) during the first right-click, both with the maintainer, plus rclone's log for the same seconds. If one lookup on the mount is the cost, see whether rclone can answer it without the network (for example a missing `.Trash-1000` from the cached root listing).
+
+**Effort:** small to measure; the fix depends on the result.
+
+### 27. "Free cached space" in Dolphin, for temporary and kept files
+
+**Why:** asked by the maintainer on 2026-12-03. Freeing a file's cached copy is only possible from the app's window or the fallback menu, one file at a time, and it refuses a kept file (exit **4**, *Turn off "Keep in cache" in Dolphin before freeing this file.*). To free space the user must stop keeping each file in Dolphin, then go to the app's window and free them one by one.
+
+**Decided** (maintainer, 2026-12-03): the action uses the label the window has today, *Free cached space* / *Liberar espaço do cache*; it moves to Dolphin's context menu and leaves the window and the fallback menu; kept files are freed too and stop being kept, without asking.
+
+**Plan:**
+- Dolphin: a second context-menu action, *Free cached space*, next to *Keep in cache*, for the same selections (one or more regular files inside `~/ProtonDrive`). Enabled when at least one selected file has cached content, read from the cache folder in `QtConcurrent` as the badges are. The plugin starts one detached `release --notify` for the selection.
+- Controller: `release [--notify] FILE...`, which frees kept files too. It goes on past a busy file (open or with an upload pending) and frees the others, then shows one summary notification (*N files freed; M in use, try again later*, wording to review), exit **3** if any was busy. Exit **4** of `release` goes away: update the contract in AGENTS.md §7, `docs/architecture.md` §4 and the release flow, the tray's and `AppRun`'s handling of it, and the tests that use it.
+- rclone: unpinning and evicting must not be two separate requests, or a file found busy after its pin was dropped would end up neither kept nor freed. Add `unpin=true` to `vfs/evict-file` in `vfs-pin-file.patch` (which already sits on top of `vfs-evict-file.patch`): under `c.mu` and `item.mu`, check every in-use state first, and only then drop the pin and remove the cached copy; a busy file keeps its pin. Pin writes stay atomic and roll back on failure. Without `unpin=true`, `vfs/evict-file` keeps refusing a kept file. A Go test for kept-and-busy (pin kept, nothing removed), kept-and-idle (pin dropped, copy removed) and a failed pin write (nothing changed); `tests/pin-cache.sh` checks it on a FUSE mount. Update `docs/rclone-patches.md`.
+- Window and fallback menu: remove the *Free cached space* button, its file chooser and their messages from `app/tray.cpp` and `app/AppRun` (both languages), and update the app's description (*…free or keep the cache one file at a time*) in both. `tests/settings-toggle.cpp` follows the window's new controls.
+- Without the Dolphin integration (another desktop, or turned off), there is then no way to free one file by hand; files not kept are still removed one hour after their last use and by the cache limit. Kept files already need Dolphin. Say so in the user guides, as a known limitation.
+- Tests: multi-file `release` with a kept file, a busy file and a file with no cached content in `tests/dolphin.sh` (mocked); the new strings in `tests/language-rule.sh`. Update `README.md`, `docs/user-guide.md` (the window's table and *Free cached space for one file*), `docs/appimage-guide.md` and `docs/dolphin-integration.md`.
+
+**Still open:** whether folders are accepted too (freeing every cached file under a folder, found from the cache folder and the pin list rather than through the mount, as folder badges are). Files only until the maintainer asks for folders. **Effort:** medium (an rclone patch change, the controller, the plugin and the window).
+
+### 28. Cache actions and badges in other Linux file managers
+
+**Why:** *Keep in cache*, *Free cached space* (item 27) and the cache badges exist only in Dolphin. In GNOME Files (Nautilus), Nemo, Caja or Thunar the drive works, but a user cannot keep or free a file by hand nor see what is cached. The maintainer put this in the distant future on 2026-12-03.
+
+**Plan, when it comes:** each integration stays a thin layer over the controller: actions start `control pin`/`unpin`/`release --notify` detached, badges read the cache folder and the pin list as the Dolphin plugin does, never through rclone or the network, and nothing blocks the file manager. What each offers, to check against its current version:
+- Nautilus, Nemo and Caja: extensions in Python (`nautilus-python`, `nemo-python`, `caja-python`) can add menu items and emblems; Nemo and Caja also have simple action files for menu items alone. Whether current Nautilus still draws emblems needs checking.
+- Thunar: custom actions (`uca.xml`) give menu items, without badges or a checked state.
+
+Each one needs the maintainer's approval as a new runtime dependency (§7), installation and removal by the controller with the `.new` + `mv -fT` pattern, removal of only the files that are ours, both interface languages, mocked tests like `tests/dolphin.sh`, and a check by someone who uses that desktop, since the maintainer uses KDE. Start with the most used one, likely Nautilus. **Effort:** medium per file manager.
 
 ## Known limitations
 
