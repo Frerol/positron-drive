@@ -26,7 +26,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 18 | "Keep in cache" for several selected files in Dolphin | Done; checked by the maintainer in Dolphin with v0.4.0-rc6 |
 | 19 | Cache badges on folders in Dolphin | Done; checked by the maintainer in Dolphin with v0.4.0-rc6 |
 | 20 | One white in the app icon | Done |
-| 21 | Mount state in the tray icon | Planned |
+| 21 | Mount state in the tray icon | Done |
 | 22 | The app's icon for the drive in Dolphin | Planned |
 | 23 | Refresh open Dolphin folders after Drive events | Optional, low priority |
 
@@ -237,6 +237,8 @@ The plugin learns which files exist from the cache, the pin list and the folder 
 **Plan:** add mounted and unmounted variants of both monochrome tray icons (`positron-drive-tray-{light,dark}`), with the spiral in the colour scheme's tone and the circle in colour, rendered at the same sizes as today (the size list in `scripts/build-appimage.sh` and `appIcon()` stays one list). The tray switches between them from `control status`, as it already does for problems, and follows colour scheme changes. Tests: the icon chosen for mounted, unmounted, light and dark in `tests/settings-toggle.cpp`.
 
 To decide with the maintainer before building it: how the problem dot (amber while offline, red for errors, drawn at the bottom right by `withBadge`) fits with a red circle at the top right, for example whether the circle alone shows offline (amber) and errors, and which green and red read well on light and dark panels. **Effort:** small to medium.
+
+**Done** (2026-12-02): the maintainer chose on 2026-12-02 that the circle alone shows every state, with KDE Breeze's colours: green `#27AE60` with a plus while mounted, red `#DA4453` with a minus while unmounted, amber `#F67400` with a plus while offline, and red with an exclamation mark for an expired session or a failure; the problem dot is gone. `stateIcon` in `app/tray.cpp` paints the circle over the monochrome one of the tray PNGs at each size and cuts the mark out, so the SVG sources and the size list are unchanged. `tests/settings-toggle.cpp` checks the colour, the cut-out mark and the untouched spiral for every state at 22 and 44 px. The result matches the previews on light and dark panels the maintainer chose from.
 
 ### 22. The app's icon for the drive in Dolphin
 

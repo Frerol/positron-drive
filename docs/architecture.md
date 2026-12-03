@@ -148,7 +148,7 @@ While mounted, `status` reports `offline` or `signin` when the file says so: `of
 
 The unit retries with `Restart=on-failure`, waiting 10 s after the first failure and longer after each one, up to 15 min (`RestartSteps`, `RestartMaxDelaySec`).
 
-The tray shows the problem in its menu and tooltip and adds a dot to its icon (amber for `offline`, red otherwise). The settings window shows the explanation under the switches. The tray notifies when a problem appears, when the drive mounts again after one, when a read-only drive reaches Proton Drive, and when the drive stops being mounted without the user turning it off in the window.
+The tray shows the problem in its menu and tooltip and paints the circle of its icon in colour with a mark cut out (`stateIcon` in `app/tray.cpp`, Breeze's colours): green plus while mounted, red minus while unmounted, amber plus for `offline`, red exclamation mark for `signin` and `failed`. Until the first probe it is the monochrome icon. The settings window shows the explanation under the switches. The tray notifies when a problem appears, when the drive mounts again after one, when a read-only drive reaches Proton Drive, and when the drive stops being mounted without the user turning it off in the window.
 
 ### Open at login
 

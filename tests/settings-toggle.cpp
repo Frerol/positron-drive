@@ -526,5 +526,37 @@ esac
     if (trayColor() != QColor(Qt::green)) {
         return 44;
     }
+
+    // The circle shows the state: green plus mounted, red minus unmounted,
+    // amber plus offline, red exclamation mark for errors; the mark is cut
+    // out and the spiral keeps its colour. Before the first probe it is the
+    // plain icon. Checked at the tray's 22 px grid and at twice that.
+    for (const int size : {22, 44}) {
+        QPixmap plain(size, size);
+        plain.fill(Qt::black);
+        const QIcon base(plain);
+        const qreal k = size / 22.0;
+        const auto at = [&](const QIcon &icon, qreal x, qreal y) {
+            return icon.pixmap(size, size).toImage().pixelColor(int(x * k), int(y * k));
+        };
+        const auto filled = [&](const QIcon &icon, qreal x, qreal y, const QColor &color) {
+            const QColor c = at(icon, x, y);
+            return c.alpha() == 255 && c.rgb() == color.rgb();
+        };
+        const auto cut = [&](const QIcon &icon, qreal x, qreal y) { return at(icon, x, y).alpha() < 64; };
+        const QIcon mounted = stateIcon(base, 1, "none");
+        const QIcon unmounted = stateIcon(base, 0, "none");
+        const QIcon offline = stateIcon(base, 0, "offline");
+        const QIcon expired = stateIcon(base, 1, "signin");
+        const QIcon failed = stateIcon(base, 0, "failed");
+        if (!filled(stateIcon(base, -1, "none"), 18, 7, Qt::black) || !filled(mounted, 3, 15, Qt::black)
+            || !filled(mounted, 18, 7, stateGreen) || !cut(mounted, 16, 5) || !cut(mounted, 16, 6)
+            || !filled(unmounted, 18, 7, stateRed) || !cut(unmounted, 15, 5) || !filled(unmounted, 16, 7, stateRed)
+            || !filled(offline, 18, 7, stateAmber) || !cut(offline, 16, 6)
+            || !filled(expired, 18, 7, stateRed) || !cut(expired, 16, 4) || !filled(expired, 14, 5, stateRed)
+            || !filled(failed, 18, 7, stateRed) || !cut(failed, 16, 4)) {
+            return 64 + size;
+        }
+    }
     return 0;
 }

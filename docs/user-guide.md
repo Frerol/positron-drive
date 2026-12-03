@@ -67,12 +67,12 @@ The window re-reads the real state every 3 seconds, so it also reflects changes 
 
 ## 5. System tray
 
-When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Positron Drive icon in the tray. The tray icon is monochrome, like the other tray icons of KDE's Breeze theme: dark on a light colour scheme, light on a dark one. It follows the system colour scheme and changes when you switch it.
+When Qt 6 Widgets is available and your desktop has a system tray, launching the AppImage shows the settings window **and** the Positron Drive icon in the tray. The tray icon's spiral is monochrome, like the other tray icons of KDE's Breeze theme: dark on a light colour scheme, light on a dark one. It follows the system colour scheme and changes when you switch it.
 
 - **Left-click** the icon to open the settings window.
 - **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder**, **About** and **Quit**.
 - Hover to see the status in the tooltip.
-- A **dot on the icon** means the drive is not running as it should: **amber** when there is no connection (it mounts by itself when the connection returns), **red** when the session expired or another error stopped it. The menu, the tooltip and the settings window say which.
+- The **circle on the icon** shows the state: **green with a plus** while the drive is mounted, **red with a minus** while it is not, **amber with a plus** when there is no connection (the drive mounts, or becomes writable, by itself when the connection returns), and **red with an exclamation mark** when the session expired or another error stopped it. The menu, the tooltip and the settings window say which.
 - The tray shows a **notification** when such a problem appears, when the drive mounts again after one, and when the drive stops being mounted without you turning it off in the window. Click it to open the settings.
 - Closing the settings window keeps the tray running.
 - **The drive is mounted only while Positron Drive is open.** **Quit** waits for any settings action in progress, then ends the app and unmounts the drive. When the drive is mounted, it asks first (**Quit and unmount** / **Cancel**); with files still waiting to be uploaded it also asks, and **Keep mounted** keeps the app open. If the drive cannot be unmounted, the app stays open and says so.
@@ -197,8 +197,8 @@ Keep the previous AppImage if you may want to go back, and only switch versions 
 | --- | --- |
 | Sign-in fails | The browser opens links from apps; `secret-tool` is installed; the keyring is unlocked; the drive is unmounted. |
 | *Sign in and configure Proton Drive first.* | No `positron-drive:` remote exists yet. Sign in. |
-| *Your Proton session has expired* (red dot) | If the drive is still mounted, unmount it, choose **Sign in and configure**, and mount it again. If the unit is retrying a failed mount, the app pauses retries while you sign in and then mounts again. |
-| *No connection to Proton Drive* (amber dot) | Nothing to do: the drive mounts by itself when the connection returns. Check your network if it takes long. |
+| *Your Proton session has expired* (red circle with an exclamation mark) | If the drive is still mounted, unmount it, choose **Sign in and configure**, and mount it again. If the unit is retrying a failed mount, the app pauses retries while you sign in and then mounts again. |
+| *No connection to Proton Drive* (amber circle) | Nothing to do: the drive mounts by itself when the connection returns. Check your network if it takes long. |
 | Mount switch turns itself off | Read the service log: `journalctl --user -u positron-drive.service -e`. Common causes: no network, expired session (sign in again), missing `fusermount3`. |
 | *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The app never takes over a foreign mount. |
 | *Transport endpoint is not connected* in the file manager | A previous rclone process died. Turn the mount on again; the service detaches the stale mount of this app automatically. |

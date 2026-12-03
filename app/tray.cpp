@@ -383,23 +383,62 @@ void showAbout(QWidget *parent, const QIcon &icon)
     about.exec();
 }
 
-// The app icon with a dot in the corner: amber while offline, red for errors.
-QIcon withBadge(const QIcon &icon, const QColor &color)
+// The tray's state colours: Breeze's positive, negative and neutral colours.
+const QColor stateGreen(0x27, 0xAE, 0x60);
+const QColor stateRed(0xDA, 0x44, 0x53);
+const QColor stateAmber(0xF6, 0x74, 0x00);
+
+enum class StateMark { Plus, Minus, Exclamation };
+
+// The tray icon with its circle in colour and a mark cut out of it, so the
+// panel shows through the mark as in the monochrome icon. The circle covers
+// the monochrome one of the tray icons (22 px grid: centre 16.6, 5.4;
+// radius 4.2), scaled to each size.
+QIcon withState(const QIcon &icon, const QColor &color, StateMark mark)
 {
-    QIcon badged;
+    QIcon result;
     for (const QSize &size : icon.availableSizes()) {
-        QPixmap pixmap = icon.pixmap(size);
-        QPainter painter(&pixmap);
+        // Clearing the mark needs an alpha channel, whatever the source has.
+        QImage image = icon.pixmap(size).toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const qreal s = size.width() / 22.0;
+        QPainter painter(&image);
         painter.setRenderHint(QPainter::Antialiasing);
-        const qreal diameter = size.width() * 0.46;
-        const QRectF dot(size.width() - diameter, size.height() - diameter, diameter, diameter);
-        painter.setPen(QPen(Qt::white, std::max(1.0, size.width() / 16.0)));
+        painter.setPen(Qt::NoPen);
         painter.setBrush(color);
-        painter.drawEllipse(dot.adjusted(1, 1, -1, -1));
+        painter.drawEllipse(QPointF(16.6 * s, 5.4 * s), 4.4 * s, 4.4 * s);
+        painter.setCompositionMode(QPainter::CompositionMode_Clear);
+        painter.setPen(QPen(Qt::black, 1.4 * s, Qt::SolidLine, Qt::RoundCap));
+        if (mark == StateMark::Exclamation) {
+            painter.drawLine(QPointF(16.6 * s, 3.2 * s), QPointF(16.6 * s, 5.8 * s));
+            painter.drawPoint(QPointF(16.6 * s, 7.6 * s));
+        } else {
+            painter.drawLine(QPointF(14.5 * s, 5.4 * s), QPointF(18.7 * s, 5.4 * s));
+            if (mark == StateMark::Plus) {
+                painter.drawLine(QPointF(16.6 * s, 3.3 * s), QPointF(16.6 * s, 7.5 * s));
+            }
+        }
         painter.end();
-        badged.addPixmap(pixmap);
+        result.addPixmap(QPixmap::fromImage(image));
     }
-    return badged;
+    return result;
+}
+
+// The tray icon for the state `control status` reports: a green plus while
+// mounted, a red minus while unmounted, an amber plus while offline and a red
+// exclamation mark when the session expired or the drive failed. Until the
+// first probe (mountState -1) it is the plain monochrome icon.
+QIcon stateIcon(const QIcon &base, int mountState, const QString &problem)
+{
+    if (problem == "offline") {
+        return withState(base, stateAmber, StateMark::Plus);
+    }
+    if (problem == "signin" || problem == "failed") {
+        return withState(base, stateRed, StateMark::Exclamation);
+    }
+    if (mountState < 0) {
+        return base;
+    }
+    return mountState ? withState(base, stateGreen, StateMark::Plus) : withState(base, stateRed, StateMark::Minus);
 }
 
 class Settings final : public QDialog
@@ -1016,17 +1055,11 @@ int main(int argc, char **argv)
     int mountState = -1; // -1 unknown, 0 unmounted, 1 mounted
     int uploads = 0;
     QString problem = "none";
-    QIcon offlineIcon = withBadge(trayBase, QColor(0xF5, 0x9E, 0x0B));
-    QIcon errorIcon = withBadge(trayBase, QColor(0xDC, 0x26, 0x26));
-    const auto showTrayIcon = [&] {
-        tray.setIcon(problem == "offline" ? offlineIcon : problem == "none" ? trayBase : errorIcon);
-    };
+    const auto showTrayIcon = [&] { tray.setIcon(stateIcon(trayBase, mountState, problem)); };
     // Follow the colour scheme when the user switches it, for example from
     // Breeze to Breeze Dark (Qt 6.5 and later; older Qt picks it at start).
     [[maybe_unused]] const auto reloadTrayIcon = [&] {
         trayBase = trayIcon(arguments.at(1));
-        offlineIcon = withBadge(trayBase, QColor(0xF5, 0x9E, 0x0B));
-        errorIcon = withBadge(trayBase, QColor(0xDC, 0x26, 0x26));
         showTrayIcon();
     };
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
@@ -1071,9 +1104,9 @@ int main(int argc, char **argv)
     QObject::connect(about, &QAction::triggered, &app, [&] { showAbout(nullptr, icon); });
     QObject::connect(quit, &QAction::triggered, &window, &Settings::requestQuit);
     window.onStatus = [&](bool mounted, int pending, const QString &current) {
+        const bool changed = current != problem || (mounted ? 1 : 0) != mountState;
         mountState = mounted ? 1 : 0;
         uploads = pending;
-        const bool changed = current != problem;
         problem = current;
         if (changed) {
             showTrayIcon();
