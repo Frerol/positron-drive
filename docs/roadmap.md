@@ -23,8 +23,8 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 15 | Keep folder listings on disk for offline use | Done |
 | 16 | Mount without a connection | Done and checked with a real account; tray text to look at |
 | 17 | Event-based sync | Drive events checked with a real account, also with v0.4.0-rc6. Listings kept 40 min. Batched events refresh present kept files. Only the 30 min round confirms absence. Upstream submission in progress |
-| 18 | "Keep in cache" for several selected files in Dolphin | Done; still to check in a real Dolphin |
-| 19 | Cache badges on folders in Dolphin | Done; still to check in a real Dolphin |
+| 18 | "Keep in cache" for several selected files in Dolphin | Done; checked by the maintainer in Dolphin with v0.4.0-rc6 |
+| 19 | Cache badges on folders in Dolphin | Done; checked by the maintainer in Dolphin with v0.4.0-rc6 |
 | 20 | One white in the app icon | Planned |
 | 21 | Mount state in the tray icon | Planned |
 | 22 | The app's icon for the drive in Dolphin | Planned |
@@ -206,7 +206,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 The wording of the summary notifications needs the maintainer's review. **Effort:** small.
 
-**Done** (2026-12-02): as planned, plus a start notification for several files (*Downloading N files to keep them in the cache…*) and a stop at any error, not only the limit, with *Files processed: N of M.* The maintainer approved the wording. Checked with the mocked tests only. **Still to do:** check the menu and notifications in a real Dolphin with the next build.
+**Done** (2026-12-02): as planned, plus a start notification for several files (*Downloading N files to keep them in the cache…*) and a stop at any error, not only the limit, with *Files processed: N of M.* The maintainer approved the wording. Checked with the mocked tests only. **Checked** by the maintainer in Dolphin with v0.4.0-rc6 on 2026-12-02.
 
 ### 19. Cache badges on folders in Dolphin
 
@@ -220,7 +220,7 @@ The wording of the summary notifications needs the maintainer's review. **Effort
 
 The plugin learns which files exist from the cache, the pin list and the folder listings saved on disk (item 15), never through the mount. The walk runs in `QtConcurrent`, off Dolphin's UI thread, its result is kept per folder and refreshed in the same 3 s cycle as file badges. **Effort:** medium.
 
-**Done** (2026-12-02): as planned, with folder cases in `tests/badges.sh` (nested folders, mixed, partly cached, files known only from a saved listing, a pin without a cached copy, a size changed remotely). Checked with that test only. **Still to do:** check the badges in a real Dolphin with the next build.
+**Done** (2026-12-02): as planned, with folder cases in `tests/badges.sh` (nested folders, mixed, partly cached, files known only from a saved listing, a pin without a cached copy, a size changed remotely). Checked with that test only. **Checked** by the maintainer in Dolphin with v0.4.0-rc6 on 2026-12-02.
 
 ### 20. One white in the app icon
 
