@@ -32,7 +32,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 24 | Keep the drive out of Dolphin's Remote section | Done (v0.4.0-rc8); to look at in Dolphin |
 | 25 | "Keep in cache" shows its state for several kept files | Not reproduced on 2026-12-03; watching |
 | 26 | Dolphin's context menu is slow the first time | Planned; only in `~/ProtonDrive`, to measure |
-| 27 | "Free cached space" in Dolphin, for temporary and kept files | Planned; moves from the window to Dolphin |
+| 27 | "Free cached space" in Dolphin, for temporary and kept files | Done (`c6bbbce`, `592be2e`); to look at in Dolphin, Portuguese wording to review |
 | 28 | Cache actions and badges in other Linux file managers | Distant future (maintainer, 2026-12-03) |
 
 ## Done
@@ -322,6 +322,8 @@ Since 2026-12-02, at the maintainer's request, the Places entry is hidden while 
 - Window and fallback menu: remove the *Free cached space* button, its file chooser and their messages from `app/tray.cpp` and `app/AppRun` (both languages), and update the app's description (*…free or keep the cache one file at a time*) in both. `tests/settings-toggle.cpp` follows the window's new controls.
 - Without the Dolphin integration (another desktop, or turned off), there is then no way to free one file by hand; files not kept are still removed one hour after their last use and by the cache limit. Kept files already need Dolphin. Say so in the user guides, as a known limitation.
 - Tests: multi-file `release` with a kept file, a busy file and a file with no cached content in `tests/dolphin.sh` (mocked); the new strings in `tests/language-rule.sh`. Update `README.md`, `docs/user-guide.md` (the window's table and *Free cached space for one file*), `docs/appimage-guide.md` and `docs/dolphin-integration.md`.
+
+**Done** (2026-12-13), as planned: `vfs/evict-file unpin=true` in `vfs-pin-file.patch` (`c6bbbce`, `TestRcEvictFileUnpin` and `tests/pin-cache.sh`), then the controller, the Dolphin action and the window (`592be2e`, `tests/dolphin.sh` and `tests/settings-toggle.cpp`). The controller part was drafted by DeepSeek through OpenCode and reviewed. A failed rclone call says *Could not free the cache. Check that the drive is mounted, then try again.* Checked with the Go, FUSE and mocked tests only. **Still to do:** look at the action in Dolphin in the next build, and have the maintainer review the new Portuguese messages.
 
 **Still open:** whether folders are accepted too (freeing every cached file under a folder, found from the cache folder and the pin list rather than through the mount, as folder badges are). Files only until the maintainer asks for folders. **Effort:** medium (an rclone patch change, the controller, the plugin and the window).
 
