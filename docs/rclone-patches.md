@@ -5,7 +5,7 @@ The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964d
 | Patch | Adds |
 | --- | --- |
 | [`patches/vfs-evict-file.patch`](../patches/vfs-evict-file.patch) | rc call `vfs/evict-file` and `Cache.Evict` |
-| [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, and pin checks in cleanup and eviction. Depends on the first patch |
+| [`patches/vfs-pin-file.patch`](../patches/vfs-pin-file.patch) | rc call `vfs/pin-file`, `Cache.SetPinned`, a persistent pin set, pin checks in cleanup and eviction, and `unpin=true` for `vfs/evict-file` (`Cache.EvictUnpin`). Depends on the first patch |
 | [`patches/vfs-offline.patch`](../patches/vfs-offline.patch) | Offline use of cached files: persistent folder listings, fingerprint tolerance, event-triggered refresh of present pins and periodic confirmation of remote deletions. Depends on the second patch |
 | [`patches/protondrive-keep-session.patch`](../patches/protondrive-keep-session.patch) | The Proton Drive backend keeps the saved session after a temporary error, reports startup and session state, and can start without a connection. Touches only `backend/protondrive` |
 | [`patches/protondrive-change-notify.patch`](../patches/protondrive-change-notify.patch) | `ChangeNotify` for the Proton Drive backend: the mount follows Drive events. Touches only `backend/protondrive`; needs the two module patches below |
@@ -46,6 +46,22 @@ rclone-protondrive rc --unix-socket "$XDG_RUNTIME_DIR/positron-drive/rc.sock" \
 | `{"removed": false, "busy": true}` | The entry is in use; nothing was changed |
 | error *unpin the file before freeing its cache* | The path is pinned (added by the pin patch) |
 
+With `unpin=true` (added by the pin patch), a pinned file is freed too, and the result also has `unpinned`:
+
+```bash
+rclone-protondrive rc --unix-socket "$XDG_RUNTIME_DIR/positron-drive/rc.sock" \
+    vfs/evict-file fs=positron-drive: file="Folder/report.pdf" unpin=true
+```
+
+| Result | Meaning |
+| --- | --- |
+| `{"removed": true, "busy": false, "unpinned": true}` | The pin was dropped, then the cached data and metadata were deleted |
+| `{"removed": …, "busy": false, "unpinned": false}` | The file was not pinned: as without `unpin` |
+| `{"removed": false, "busy": true, "unpinned": false}` | The entry is in use; nothing was changed, and a pinned file stays pinned |
+| an error from saving the pin list | Nothing was changed: the pin is kept in memory and on disk, and the copy is not touched |
+
+Both checks run in one call, under the cache lock and then the item lock, so a file is never left unpinned but still busy: the busy check comes first, then the pin is dropped and saved atomically, and only then the copy is removed. A pin without a cache entry is just dropped. Without `unpin`, the call keeps refusing a pinned file and returns only `removed` and `busy`. `TestRcEvictFileUnpin` covers the refusal without `unpin`, a busy kept file, a pin list that cannot be saved, an idle kept file and a file neither kept nor cached; `tests/pin-cache.sh` checks a kept file held open and then freed on a FUSE mount.
+
 An entry is **busy** when any of these hold: it has open handles, it is dirty (changes not yet uploaded), its close grace timer is running (`--vfs-handle-caching`), it is closing, it holds a file descriptor, accesses are pending, or it is being reset. Busy entries are never touched, so eviction cannot lose data that is not on the server.
 
 Implementation (`vfs/vfscache/evict_file.go`): takes the cache lock and then the item lock, checks busy, removes the data file, clears the item's cached ranges and subtracts the freed bytes from the cache's usage, then removes the metadata file. The in-memory `Item` is kept, so a caller already holding it reopens the same object and repopulates the same entry. If removing the data file fails, metadata is left intact.
@@ -70,7 +86,7 @@ Implementation (`vfs/vfscache/pin_file.go` and changes to `cache.go`):
 - They are stored in `<cache dir>/vfsPins/<remote name>/<remote root>.json` (for the app: `vfsPins/positron-drive.json`), mirroring the `vfs/` and `vfsMeta/` trees, so each remote has its own set and other tools such as the Dolphin plugin can find it. Writes go to a temporary file, are synced, then renamed. If saving fails, the in-memory state is rolled back.
 - Pins are loaded when the cache is created, before it reloads its items, so a remount keeps them. A pin file saved by earlier builds under `vfsPins/<sha256 of the metadata root>.json` is migrated. An unreadable pin file is renamed to `….json.corrupt-<unix time>` and logged, and the cache starts with no pins. (Without this, rclone disables the whole disk cache when the cache fails to load.)
 - `Cache.Rename` and `Cache.DirRename` move pins with renamed files and folders; `Cache.Remove` (a delete through the mount) drops the pin.
-- `removeNotInUse` (age and size cleanup), `retryFailedResets` (out-of-space recovery) and `purgeClean` skip pinned items. `Evict` refuses them.
+- `removeNotInUse` (age and size cleanup), `retryFailedResets` (out-of-space recovery) and `purgeClean` skip pinned items. `Evict` refuses them; `EvictUnpin` drops the pin only when the file is not busy.
 
 ## Keeping the session (`protondrive-keep-session.patch`)
 

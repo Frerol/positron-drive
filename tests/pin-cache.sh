@@ -110,4 +110,21 @@ test "$(pinned_set)" = first
 call vfs/pin-file file=first pinned=false >/dev/null
 call vfs/pin-file file=second pinned=true >/dev/null
 test "$(pinned_bytes)" = 3000
-printf '%s\n' 'Pinning keeps the full cached file across cleanup and remount, follows renames and deletes, and survives a corrupt pin file. Unpinning restores normal cleanup. Pins must fit in the cache size limit.'
+# vfs/evict-file with unpin=true frees a kept file in one step, but never while it is open.
+field() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["removed"], d["busy"], d["unpinned"])'; }
+exec {held}<"$mount/second"
+head -c 1 <&"$held" >/dev/null
+test "$(call vfs/evict-file file=second unpin=true | field)" = 'False True False'
+test "$(pinned_set)" = second
+contains second
+exec {held}<&-
+for attempt in {1..40}; do
+    result=$(call vfs/evict-file file=second unpin=true | field)
+    if [[ "$result" != 'False True False' ]]; then break; fi
+    sleep .2
+done
+test "$result" = 'True False True'
+test -z "$(pinned_set)"
+if contains second; then printf "The freed file is still cached.\n" >&2; exit 1; fi
+test -f "$root/remote/second"
+printf '%s\n' 'Pinning keeps the full cached file across cleanup and remount, follows renames and deletes, and survives a corrupt pin file. Unpinning restores normal cleanup. Pins must fit in the cache size limit. Freeing a kept file drops its pin, never while it is open.'

@@ -1,8 +1,15 @@
 diff --git a/vfs/rc_evict_file.go b/vfs/rc_evict_file.go
-index 8fb8bd3..ec171ca 100644
+index 8fb8bd3..537aaf6 100644
 --- a/vfs/rc_evict_file.go
 +++ b/vfs/rc_evict_file.go
-@@ -17,20 +17,28 @@ func init() {
+@@ -13,28 +13,51 @@ func init() {
+ 		Path:  "vfs/evict-file",
+ 		Fn:    rcEvictFile,
+ 		Title: "Discard the cached content of one closed, clean file.",
+-		Help:  "Pass file as the path relative to the root of the mount." + getVFSHelp,
++		Help: "Pass file as the path relative to the root of the mount. A pinned file is refused " +
++			"unless unpin is true: then a file not in use stops being pinned and is discarded, " +
++			"and unpinned says whether it was pinned." + getVFSHelp,
  	})
  }
  
@@ -33,9 +40,28 @@ index 8fb8bd3..ec171ca 100644
 +	v, name, err := cacheFile(in)
 +	if err != nil {
 +		return nil, err
++	}
++	unpin, err := in.GetBool("unpin")
++	if rc.IsErrParamNotFound(err) {
++		unpin = false
++	} else if err != nil {
++		return nil, err
++	}
++	if !unpin {
++		removed, busy, err := v.cache.Evict(name)
++		if err != nil {
++			return nil, err
++		}
++		return rc.Params{"removed": removed, "busy": busy}, nil
  	}
- 	removed, busy, err := v.cache.Evict(name)
+-	removed, busy, err := v.cache.Evict(name)
++	removed, busy, unpinned, err := v.cache.EvictUnpin(name)
  	if err != nil {
+ 		return nil, err
+ 	}
+-	return rc.Params{"removed": removed, "busy": busy}, nil
++	return rc.Params{"removed": removed, "busy": busy, "unpinned": unpinned}, nil
+ }
 diff --git a/vfs/rc_pin_file.go b/vfs/rc_pin_file.go
 new file mode 100644
 index 0000000..10e63ee
@@ -105,19 +131,24 @@ index 0000000..10e63ee
 +}
 diff --git a/vfs/rc_pin_file_test.go b/vfs/rc_pin_file_test.go
 new file mode 100644
-index 0000000..22609f5
+index 0000000..e07ed28
 --- /dev/null
 +++ b/vfs/rc_pin_file_test.go
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,142 @@
 +package vfs
 +
 +import (
 +	"context"
++	"encoding/json"
++	iofs "io/fs"
++	"os"
++	"path/filepath"
 +	"strings"
 +	"testing"
 +	"time"
 +
 +	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/fs/config"
 +	"github.com/rclone/rclone/fs/rc"
 +	"github.com/rclone/rclone/fstest"
 +	"github.com/rclone/rclone/vfs/vfscache"
@@ -151,6 +182,100 @@ index 0000000..22609f5
 +	require.False(t, v.cache.Exists("second"), "the refused file was downloaded")
 +	// Pinning a file that is already pinned is not refused.
 +	require.NoError(t, pin("first"))
++}
++
++// pinFileOf returns the pin list that holds name, or "" when no list does.
++func pinFileOf(t *testing.T, name string) string {
++	var found string
++	root := filepath.Join(config.GetCacheDir(), "vfsPins")
++	_ = filepath.WalkDir(root, func(path string, d iofs.DirEntry, err error) error {
++		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".json") {
++			return nil
++		}
++		data, err := os.ReadFile(path)
++		require.NoError(t, err)
++		var pins map[string]bool
++		if json.Unmarshal(data, &pins) == nil && pins[name] {
++			found = path
++		}
++		return nil
++	})
++	return found
++}
++
++// vfs/evict-file with unpin=true frees a kept file only when it is not in
++// use: a busy file keeps both its pin and its cached copy, an idle one loses
++// both, and a pin list that cannot be saved changes nothing.
++func TestRcEvictFileUnpin(t *testing.T) {
++	if *fstest.RemoteName != "" {
++		t.Skip("Skipping test on non local remote")
++	}
++	opt := vfscommon.Opt
++	opt.CacheMode = vfscommon.CacheModeFull
++	// The pin list is read back from disk, so keep it out of the user's cache.
++	cacheDir := config.GetCacheDir()
++	require.NoError(t, config.SetCacheDir(t.TempDir()))
++	t.Cleanup(func() { _ = config.SetCacheDir(cacheDir) })
++	// Closed handles are released at once, so the file is idle after Close.
++	opt.HandleCaching = 0
++	r, v := newTestVFSOpt(t, &opt)
++	ctx := context.Background()
++	r.WriteObject(ctx, "kept", strings.Repeat("a", 3000), time.Now())
++	pinCall := rc.Calls.Get("vfs/pin-file")
++	evictCall := rc.Calls.Get("vfs/evict-file")
++	require.NotNil(t, pinCall)
++	require.NotNil(t, evictCall)
++	params := func(extra rc.Params) rc.Params {
++		in := rc.Params{"fs": fs.ConfigString(r.Fremote), "file": "kept"}
++		for k, val := range extra {
++			in[k] = val
++		}
++		return in
++	}
++	_, err := pinCall.Fn(ctx, params(rc.Params{"pinned": true}))
++	require.NoError(t, err)
++	pinFile := pinFileOf(t, "kept")
++	require.NotEmpty(t, pinFile, "the pin was not saved")
++
++	// Without unpin a kept file is still refused.
++	_, err = evictCall.Fn(ctx, params(nil))
++	require.ErrorContains(t, err, "unpin the file before freeing its cache")
++
++	// Busy: nothing changes.
++	handle, err := v.Open("kept")
++	require.NoError(t, err)
++	// A handle opens the cache item on its first read.
++	_, err = handle.Read(make([]byte, 1))
++	require.NoError(t, err)
++	out, err := evictCall.Fn(ctx, params(rc.Params{"unpin": true}))
++	require.NoError(t, err)
++	require.Equal(t, rc.Params{"removed": false, "busy": true, "unpinned": false}, out)
++	require.NoError(t, handle.Close())
++	require.Equal(t, pinFile, pinFileOf(t, "kept"), "a busy file lost its pin")
++	require.True(t, v.cache.Exists("kept"), "a busy file lost its cached copy")
++
++	// The pin list cannot be saved: nothing changes.
++	dir := filepath.Dir(pinFile)
++	require.NoError(t, os.Chmod(dir, 0o500))
++	_, err = evictCall.Fn(ctx, params(rc.Params{"unpin": true}))
++	require.NoError(t, os.Chmod(dir, 0o700))
++	require.Error(t, err)
++	require.Equal(t, pinFile, pinFileOf(t, "kept"), "a failed save dropped the pin")
++	require.True(t, v.cache.Exists("kept"), "a failed save removed the cached copy")
++	_, err = evictCall.Fn(ctx, params(nil))
++	require.Error(t, err, "the pin was dropped in memory after a failed save")
++
++	// Idle: the pin is dropped and the copy removed.
++	out, err = evictCall.Fn(ctx, params(rc.Params{"unpin": true}))
++	require.NoError(t, err)
++	require.Equal(t, rc.Params{"removed": true, "busy": false, "unpinned": true}, out)
++	require.Empty(t, pinFileOf(t, "kept"), "the pin was not dropped")
++	require.False(t, v.cache.Exists("kept"), "the cached copy was not removed")
++
++	// A file that is neither kept nor cached: nothing to do, no error.
++	out, err = evictCall.Fn(ctx, params(rc.Params{"unpin": true}))
++	require.NoError(t, err)
++	require.Equal(t, rc.Params{"removed": false, "busy": false, "unpinned": false}, out)
 +}
 diff --git a/vfs/vfscache/cache.go b/vfs/vfscache/cache.go
 index ca79f22..eda07f9 100644
@@ -248,26 +373,86 @@ index ca79f22..eda07f9 100644
  		}
  	}
 diff --git a/vfs/vfscache/evict_file.go b/vfs/vfscache/evict_file.go
-index b0d70a2..12853d4 100644
+index b0d70a2..0777774 100644
 --- a/vfs/vfscache/evict_file.go
 +++ b/vfs/vfscache/evict_file.go
-@@ -12,6 +12,10 @@ func (c *Cache) Evict(name string) (removed, busy bool, err error) {
+@@ -7,27 +7,56 @@ import (
+ )
+ 
+ // Evict discards the clean cached content for one path. The remote object
+-// and the VFS directory entry are unaffected.
++// and the VFS directory entry are unaffected. A pinned path is refused.
+ func (c *Cache) Evict(name string) (removed, busy bool, err error) {
++	removed, busy, _, err = c.evict(name, false)
++	return removed, busy, err
++}
++
++// EvictUnpin is Evict for a pinned path too: when the file is not in use it
++// drops the pin and then discards the cached content. A busy file keeps its
++// pin, and a pin that cannot be saved leaves the cache unchanged.
++func (c *Cache) EvictUnpin(name string) (removed, busy, unpinned bool, err error) {
++	return c.evict(name, true)
++}
++
++func (c *Cache) evict(name string, unpin bool) (removed, busy, unpinned bool, err error) {
  	c.mu.Lock()
  	defer c.mu.Unlock()
  
-+	if c.pins[name] {
-+		return false, false, errors.New("unpin the file before freeing its cache")
++	pinned := c.pins[name]
++	if pinned && !unpin {
++		return false, false, false, errors.New("unpin the file before freeing its cache")
 +	}
 +
  	item := c.item[name]
  	if item == nil {
- 		return false, false, nil
+-		return false, false, nil
++		if pinned {
++			if err := c._dropPin(name); err != nil {
++				return false, false, false, err
++			}
++		}
++		return false, false, pinned, nil
+ 	}
+ 	item.mu.Lock()
+ 	defer item.mu.Unlock()
+ 
+ 	if item.opens != 0 || item.info.Dirty || item.graceTimer != nil ||
+ 		item.closing != nil || item.fd != nil || item.pendingAccesses != 0 || item.beingReset {
+-		return false, true, nil
++		return false, true, false, nil
++	}
++	// Drop the pin only once nothing can stop the removal for being in use,
++	// so a file is never left both unpinned and kept.
++	if pinned {
++		if err := c._dropPin(name); err != nil {
++			return false, false, false, err
++		}
+ 	}
+ 
+ 	// Remove data first. If that fails, leave its metadata and ranges intact.
+ 	dataErr := os.Remove(c.toOSPath(name))
+ 	if dataErr != nil && !errors.Is(dataErr, fs.ErrNotExist) {
+-		return false, false, dataErr
++		return false, false, pinned, dataErr
+ 	}
+ 	freed := item.info.Rs.Size()
+ 	item.info.clean()
+@@ -37,7 +66,7 @@ func (c *Cache) Evict(name string) (removed, busy bool, err error) {
+ 	// still reopens the same object and repopulates the same cache entry.
+ 	metaErr := os.Remove(c.toOSPathMeta(name))
+ 	if metaErr != nil && !errors.Is(metaErr, fs.ErrNotExist) {
+-		return dataErr == nil, false, metaErr
++		return dataErr == nil, false, pinned, metaErr
+ 	}
+-	return dataErr == nil, false, nil
++	return dataErr == nil, false, pinned, nil
+ }
 diff --git a/vfs/vfscache/pin_file.go b/vfs/vfscache/pin_file.go
 new file mode 100644
-index 0000000..fea6cc2
+index 0000000..2051dee
 --- /dev/null
 +++ b/vfs/vfscache/pin_file.go
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,215 @@
 +package vfscache
 +
 +import (
@@ -412,6 +597,19 @@ index 0000000..fea6cc2
 +		} else {
 +			delete(c.pins, name)
 +		}
++		return err
++	}
++	return nil
++}
++
++// _dropPin removes the pin of name and saves the pin list, restoring the pin
++// in memory when the list cannot be saved.
++//
++// call with c.mu held
++func (c *Cache) _dropPin(name string) error {
++	delete(c.pins, name)
++	if err := c.savePins(); err != nil {
++		c.pins[name] = true
 +		return err
 +	}
 +	return nil
