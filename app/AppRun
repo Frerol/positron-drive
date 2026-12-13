@@ -203,7 +203,6 @@ choose() {
         "$auto_action" "$(t 'Open at login' 'Abrir ao iniciar a sessão') ($auto_state)" \
         login "$(t 'Sign in and configure' 'Entrar e configurar')" \
         open "$(t 'Open mounted folder' 'Abrir pasta montada')" \
-        release "$(t 'Free cached space' 'Liberar espaço do cache')" \
         cache-limit "$(t 'Cache limit' 'Limite do cache') ($limit_state)" \
         "${dolphin_items[@]}" \
         language "$(t 'Language' 'Idioma')" \
@@ -226,14 +225,6 @@ choose_cache_limit() {
         50 '50 GB'
 }
 
-pick_file() {
-    if [[ "$dialog" == kdialog ]]; then
-        kdialog --getopenfilename "$mount/"
-    else
-        zenity --file-selection --filename="$mount/"
-    fi
-}
-
 mount_scope_message() {
     message "$(t 'Open Positron Drive to mount the drive. It stays mounted while the app is open.' \
         'Abra o Positron Drive para montar o drive. Ele fica montado enquanto o app estiver aberto.')"
@@ -251,7 +242,6 @@ run_task() {
                 'O Positron Drive vai abrir e montar o drive na próxima vez que você iniciar a sessão.')" ;;
             auto-off) message "$(t 'Positron Drive will no longer open at login.' \
                 'O Positron Drive não vai mais abrir ao iniciar a sessão.')" ;;
-            release) message "$result" ;;
             set-cache-limit|set-dolphin) if [[ -n "$result" ]]; then message "$result"; fi ;;
         esac
     else
@@ -272,15 +262,9 @@ run_task() {
         elif [[ "$task" == login ]]; then
             message "$(t 'Sign-in or setup failed. Check your browser, desktop keyring and secret-tool. Unmount before signing in again.' \
                 'Falha no login ou na configuração. Verifique o navegador, o chaveiro e o secret-tool. Desmonte o drive antes de entrar novamente.')"
-        elif [[ "$task" == release && "$code" == 3 ]]; then
-            message "$(t 'The file is open or pending upload. Close it or wait, then try again.' \
-                'O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente.')"
         elif [[ "$task" == set-cache-limit && "$code" == 4 ]]; then
             message "$(t 'Kept files use more space than this limit. Turn off "Keep in cache" for some of them first.' \
                 'Os arquivos mantidos ocupam mais espaço que esse limite. Desative "Manter no cache" em alguns deles antes.')"
-        elif [[ "$task" == release && "$code" == 4 ]]; then
-            message "$(t 'Turn off "Keep in cache" in Dolphin before freeing this file.' \
-                'Desmarque "Manter no cache" no Dolphin antes de liberar este arquivo.')"
         else
             message "$(t 'The action failed. Confirm setup, FUSE and network access. For mount details, run:' \
                 'A ação falhou. Verifique a configuração, o FUSE e a conexão. Para detalhes da montagem, execute:') journalctl --user -u $unit"
@@ -365,16 +349,12 @@ while :; do
             if [[ "$mounted" == mounted ]]; then xdg-open "$mount" >/dev/null 2>&1 &
             else message "$(t 'Mount the drive first.' 'Monte o drive primeiro.')"; fi
             ;;
-        release)
-            file=$(pick_file) || continue
-            run_task release "$file"
-            ;;
         about)
             version=$("$appdir/usr/bin/positron-drive-control" version)
             message "Positron Drive $version
 
-$(t 'Mounts Proton Drive as a folder and lets you free or keep its cache one file at a time.' \
-    'Monta o Proton Drive como uma pasta e permite liberar ou manter o cache um arquivo por vez.')
+$(t 'Mounts Proton Drive as a folder and keeps chosen files in the cache through the Dolphin integration.' \
+    'Monta o Proton Drive como uma pasta e mantém no cache os arquivos escolhidos pela integração com o Dolphin.')
 
 $(t 'This is a third-party application not officially supported by Proton. Positron Drive is an independent project. It is not affiliated with, endorsed by or related to Posit PBC or its Positron code editor.' \
     'Este é um aplicativo de terceiros, sem suporte oficial do Proton. O Positron Drive é um projeto independente, sem vínculo, endosso ou relação com a Posit PBC ou com o editor de código Positron.')

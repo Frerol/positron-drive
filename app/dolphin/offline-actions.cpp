@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -45,11 +46,15 @@ bool portuguese()
 }
 }
 
-bool allPinned(const QStringList &paths, qsizetype mountLength)
+QString cachePath()
 {
     const QString override = qEnvironmentVariable("POSITRON_DRIVE_CACHE_DIR");
-    const QString cache = override.isEmpty()
-        ? QDir::homePath() + "/.local/share/positron-drive/cache" : override;
+    return override.isEmpty() ? QDir::homePath() + "/.local/share/positron-drive/cache" : override;
+}
+
+bool allPinned(const QStringList &paths, qsizetype mountLength)
+{
+    const QString cache = cachePath();
     QFile file(cache + "/vfsPins/positron-drive.json");
     if (!file.open(QIODevice::ReadOnly)) {
         return false;
@@ -57,6 +62,18 @@ bool allPinned(const QStringList &paths, qsizetype mountLength)
     const auto pins = QJsonDocument::fromJson(file.readAll()).object();
     return std::all_of(paths.cbegin(), paths.cend(), [&](const QString &path) {
         return pins.value(path.mid(mountLength)).toBool();
+    });
+}
+
+// Whether the cache folder holds content for at least one selected file. It
+// reads only the app's cache, never the mount and never rclone, as the badges
+// do; whether the copy is complete does not matter for freeing it.
+bool anyCached(const QStringList &paths, qsizetype mountLength)
+{
+    const QString root = cachePath() + "/vfs/positron-drive/";
+    return std::any_of(paths.cbegin(), paths.cend(), [&](const QString &path) {
+        const QFileInfo data(root + path.mid(mountLength));
+        return data.isFile() && !data.isSymLink();
     });
 }
 
@@ -101,13 +118,29 @@ public:
         watcher->setFuture(QtConcurrent::run(allPinned, paths, mount.size()));
         // The controller does the work and shows the result as a notification;
         // it runs detached so Dolphin never waits for the download.
-        connect(action, &QAction::triggered, action, [paths](bool keep) {
+        const QString control = QDir::homePath() + "/.local/share/positron-drive/bin/positron-drive-control";
+        connect(action, &QAction::triggered, action, [paths, control](bool keep) {
             QStringList args{keep ? "pin" : "unpin", "--notify"};
             args.append(paths);
-            QProcess::startDetached(QDir::homePath() + "/.local/share/positron-drive/bin/positron-drive-control",
-                                    args);
+            QProcess::startDetached(control, args);
         });
-        return {action};
+
+        // Freeing frees kept files too, so it does not depend on the pin list:
+        // it is offered as soon as the cache holds content for one of them.
+        auto *release = new QAction(portuguese() ? "Liberar espaço do cache" : "Free cached space", parent);
+        release->setEnabled(false);
+        auto *freeWatcher = new QFutureWatcher<bool>(release);
+        connect(freeWatcher, &QFutureWatcher<bool>::finished, release, [release, freeWatcher] {
+            release->setEnabled(freeWatcher->result());
+            freeWatcher->deleteLater();
+        });
+        freeWatcher->setFuture(QtConcurrent::run(anyCached, paths, mount.size()));
+        connect(release, &QAction::triggered, release, [paths, control] {
+            QStringList args{"release", "--notify"};
+            args.append(paths);
+            QProcess::startDetached(control, args);
+        });
+        return {action, release};
     }
 };
 

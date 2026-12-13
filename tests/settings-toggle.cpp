@@ -94,6 +94,12 @@ esac
         || thirdParty->text() != notice) {
         return 29;
     }
+    // "Free cached space" moved to Dolphin's context menu.
+    for (auto *button : window.findChildren<QPushButton *>()) {
+        if (button->text() == "Free cached space") {
+            return 109;
+        }
+    }
 
     const auto waitState = [&](bool mounted, bool enabled) {
         for (int elapsed = 0; elapsed < 5000; elapsed += 20) {

@@ -9,7 +9,7 @@ Run `chmod +x PositronDrive-linux-x86_64.AppImage` and launch it as your desktop
 1. Choose **Sign in and configure** and finish signing in on Proton's website.
 2. Turn on **Mount Proton Drive**. Files appear at `~/ProtonDrive`. The drive stays mounted only while the app is open; **Quit** unmounts it.
 3. Optionally turn on **Open at login**, so the app opens in the tray and mounts the drive when your session starts. Use the same switch to turn it off.
-4. Choose **Free cached space** and select a file to remove its local copy, or set a **Cache limit**.
+4. Optionally set a **Cache limit**. On KDE, the Dolphin integration's **Free cached space** action deletes selected files' local copies.
 5. Use **Language** to choose English, Português (Brasil) or the system default.
 
 If your Proton session expires, unmount the drive, choose **Sign in and configure**, then mount it again.
@@ -22,7 +22,7 @@ Close the settings window to keep the app running in the tray. The circle on the
 
 Folders are listed and files downloaded when applications read them. Copies and edits are saved to the local cache and uploaded in the background; check important uploads on the web before unmounting. Changes made elsewhere appear within about a minute. Saved folder listings and fully cached files stay usable without a connection. Without a connection the drive still mounts, read-only, if you have signed in before, and becomes writable by itself when it reaches Proton Drive.
 
-On KDE, the optional **Dolphin integration** (on by default when Dolphin is installed) adds badges for kept, temporarily cached and uncached files and folders, a **Keep in cache** switch for one or more selected files, a badge with the drive's state on `~/ProtonDrive`, a *Positron Drive* entry in Places while the drive is mounted, and automatic reloads of open folders after changes made elsewhere. Log out and back in once after turning it on, and close and reopen Dolphin after an update. Turn **Keep in cache** off before freeing a file's cached content.
+On KDE, the optional **Dolphin integration** (on by default when Dolphin is installed) adds badges for kept, temporarily cached and uncached files and folders, a **Keep in cache** switch and a **Free cached space** action for one or more selected files, a badge with the drive's state on `~/ProtonDrive`, a *Positron Drive* entry in Places while the drive is mounted, and automatic reloads of open folders after changes made elsewhere. Log out and back in once after turning it on, and close and reopen Dolphin after an update. Without it there is no way to free one file by hand: files that are not kept are removed one hour after their last use and by the cache limit.
 
 ## Files and logs
 

@@ -27,7 +27,7 @@ The release targets **Linux x86-64** desktop sessions with systemd, FUSE 3 and `
 1. Choose **Sign in and configure**. The official Proton CLI opens Proton's sign-in page. After signing in, the app configures its dedicated rclone remote.
 2. Turn on **Mount Proton Drive**. Open `~/ProtonDrive` from the app, tray menu, or file manager.
 3. Optionally turn on **Open at login** to have Positron Drive open in the tray and mount the drive when your desktop session starts. This is off by default. The drive is mounted only while the app is open: **Quit** unmounts it.
-4. Choose **Free cached space** and select a file to remove the cached content. The file remains visible in the mounted folder and available to download again.
+4. Optionally set a **Cache limit**, or use the Dolphin integration's **Free cached space** action to delete a file's local copy. The file remains visible in the mounted folder and available to download again.
 5. Choose the interface language under **Language**: English, Português (Brasil), or the system default. The same choice applies to the Dolphin integration.
 
 Close the setup window to keep the app available in a supported system tray. The circle on the tray icon shows the state: green with a plus while mounted, red with a minus while not, amber without a connection, and red with an exclamation mark for an expired session or an error. The tray menu can reopen the settings or the mounted folder. **Quit** waits for any settings action in progress and asks before unmounting a mounted drive. The tray starts when you launch the AppImage.
@@ -39,8 +39,8 @@ How the drive behaves:
 - **On demand.** The mount lists folders and downloads file content when applications read it. Copies and edits go to the local cache first and are uploaded in the background; the window and tray show how many files are waiting. Verify important uploads on the web or on another device before unmounting. Preview generators can download content by reading the file.
 - **Changes made elsewhere** appear within about a minute, as the app follows Proton Drive's change events.
 - **Offline.** Saved folder listings and fully cached files stay usable without a connection, also after a restart. Without a connection the drive still mounts, read-only, as long as you have signed in before: cached files open, and changes are blocked until it reaches Proton Drive (see [Offline use](docs/user-guide.md#offline-use)).
-- **Cache.** Files you open stay cached for an hour after their last use. **Free cached space** removes one file's local copy, and an optional **Cache limit** caps the cache size.
-- **Dolphin integration** (KDE, optional, on by default): badges show whether each file and folder is kept, temporarily cached or not cached, and the drive folder shows the tray's state circle. A **Keep in cache** switch in the context menu downloads one or more files and keeps them available offline across remounts; kept files changed elsewhere are downloaded again automatically. Places gets a *Positron Drive* entry while the drive is mounted, and open folders reload by themselves after changes made elsewhere. See [Dolphin integration](docs/dolphin-integration.md).
+- **Cache.** Files you open stay cached for an hour after their last use. The Dolphin integration can free selected files' local copies, and an optional **Cache limit** caps the cache size.
+- **Dolphin integration** (KDE, optional, on by default): badges show whether each file and folder is kept, temporarily cached or not cached, and the drive folder shows the tray's state circle. A **Keep in cache** switch in the context menu downloads one or more files and keeps them available offline across remounts; kept files changed elsewhere are downloaded again automatically. **Free cached space** deletes the selected files' local copies, kept or not. Places gets a *Positron Drive* entry while the drive is mounted, and open folders reload by themselves after changes made elsewhere. See [Dolphin integration](docs/dolphin-integration.md).
 
 ## Components and local state
 
@@ -51,7 +51,7 @@ How the drive behaves:
 | Patched rclone v1.76.0 | Provides FUSE, the VFS disk cache, uploads, targeted cache eviction, pinning, offline use of cached files, mounting without a connection and following Proton Drive's change events |
 | AppRun and systemd user service | Install user-level support files, provide setup actions, and run rclone under the user service while the app is open |
 | Qt 6 tray helper | The settings window and the tray icon, which shows the drive's state |
-| Dolphin plugins | Cache badges, the **Keep in cache** switch, the drive's Places entry and automatic reloads in KDE Dolphin |
+| Dolphin plugins | Cache badges, the **Keep in cache** switch, the **Free cached space** action, the drive's Places entry and automatic reloads in KDE Dolphin |
 
 - Mount point: `~/ProtonDrive`.
 - Supporting files, dedicated rclone configuration, and disk cache: `~/.local/share/positron-drive`.
@@ -75,7 +75,7 @@ To update, use Gear Lever or another AppImage updater, or by hand: finish pendin
 
 ## Build, test, and maintain
 
-See [Building and releasing](docs/build.md) for pinned dependencies, the build command and how to update a dependency, and [Testing](docs/testing.md) for the automated tests and the release checklist. Contributors and coding agents follow [AGENTS.md](AGENTS.md). The [rclone patches](docs/rclone-patches.md) add `vfs/evict-file` (frees one closed, uploaded file and refuses busy ones), `vfs/pin-file` (keeps a file in the cache), offline use of cached files (last known listings saved on disk, no cache loss on a missing hash, automatic download of kept files that changed elsewhere, a read-only mount until the backend connects), a Proton Drive backend that keeps its session after temporary errors, can start without a connection and follows Drive events, and a mount type KDE does not list as a network share; two more pairs of patches to the Go libraries the backend uses add Drive events and the upload verifier Proton requires.
+See [Building and releasing](docs/build.md) for pinned dependencies, the build command and how to update a dependency, and [Testing](docs/testing.md) for the automated tests and the release checklist. Contributors and coding agents follow [AGENTS.md](AGENTS.md). The [rclone patches](docs/rclone-patches.md) add `vfs/evict-file` (frees a file's cached copy and, with `unpin=true`, stops keeping it; refuses busy files), `vfs/pin-file` (keeps a file in the cache), offline use of cached files (last known listings saved on disk, no cache loss on a missing hash, automatic download of kept files that changed elsewhere, a read-only mount until the backend connects), a Proton Drive backend that keeps its session after temporary errors, can start without a connection and follows Drive events, and a mount type KDE does not list as a network share; two more pairs of patches to the Go libraries the backend uses add Drive events and the upload verifier Proton requires.
 
 ## Support
 

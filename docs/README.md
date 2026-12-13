@@ -1,13 +1,13 @@
 # Positron Drive documentation
 
-Positron Drive is a community Linux AppImage that signs in to Proton Drive, mounts it at `~/ProtonDrive` with a patched rclone, follows changes made elsewhere, works offline with what is cached, and lets you free or keep the local cache one file at a time. It is independent and is not affiliated with or supported by Proton AG.
+Positron Drive is a community Linux AppImage that signs in to Proton Drive, mounts it at `~/ProtonDrive` with a patched rclone, follows changes made elsewhere, works offline with what is cached, keeps chosen files in the cache and frees their copies when asked. It is independent and is not affiliated with or supported by Proton AG.
 
 | Document | Read it when you want to… |
 | --- | --- |
 | [User guide](user-guide.md) | Install, sign in, mount, use the tray, manage the cache, update, uninstall and troubleshoot |
 | [Architecture](architecture.md) | Understand the components, processes, files, control commands and security model |
 | [rclone patches](rclone-patches.md) | Use or change the rclone patches (cache eviction and pinning, offline use, the session and change events of the Proton Drive backend, the mount type, the upload verifier), or port them to a new rclone release |
-| [Dolphin integration](dolphin-integration.md) | Install, use or change the badges, the **Keep in cache** switch, the Places entry and the automatic reloads in KDE Dolphin |
+| [Dolphin integration](dolphin-integration.md) | Install, use or change the badges, the **Keep in cache** switch, the **Free cached space** action, the Places entry and the automatic reloads in KDE Dolphin |
 | [Building and releasing](build.md) | Build the AppImage, update pinned inputs and publish a release |
 | [Testing](testing.md) | Run the automated tests and the manual release checklist |
 | [Roadmap](roadmap.md) | See what was improved, what is planned next and the known limitations |

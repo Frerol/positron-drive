@@ -57,7 +57,6 @@ Run sign-in again whenever the session expires or you want to switch accounts. U
 | **Open at login** (switch) | On: Positron Drive opens in the tray (without the window) when your desktop session starts and mounts the drive. Off: it no longer opens at login. It does **not** mount or unmount right now; the two switches are independent. Off by default. It follows the AppImage when it moves: if you move or rename the file, or Gear Lever updates it, open the app once from the new file. |
 | **Sign in and configure** | Runs the sign-in flow. Only available while unmounted. |
 | **Open mounted folder** | Opens `~/ProtonDrive` in your file manager. Only available while mounted. |
-| **Free cached space** | Pick a file inside `~/ProtonDrive` to delete its local copy. Only available while mounted. |
 | **Dolphin integration** (switch) | Shown only when Dolphin is installed; on by default. Adds cache badges, a **Keep in cache** switch, a *Positron Drive* entry in Places and automatic reloads to Dolphin (see [Dolphin integration](dolphin-integration.md)). The first time, log out and back in once; the window says so until then. After an update, close and reopen Dolphin. Off removes it. |
 | **Cache limit** | **No limit** (default), **5 GB**, **10 GB**, **20 GB** or **50 GB**. Below it, while mounted: how much space the cache uses and how much of it is kept files. See [Cache size](#cache-size). |
 | **Language** | **System default**, **English** or **Português (Brasil)**. See [Language](#6-language). |
@@ -109,18 +108,21 @@ The cache can hold readable copies of your files. It lives in your home director
 
 ## 8. Managing the cache
 
-### Free cached space for one file
+### Free cached space (KDE Dolphin)
 
-Choose **Free cached space** (window or fallback menu) and pick a file under `~/ProtonDrive`. The local copy is deleted, the file stays visible, and it is downloaded again the next time something reads it. Possible results:
+With the [Dolphin integration](dolphin-integration.md) on, select one or more regular files under `~/ProtonDrive`, right-click the selection and choose **Free cached space** (*Liberar espaço do cache*). The action is enabled when the cache holds content for at least one selected file. It deletes each local copy, and a kept file stops being kept by the same action, without asking. The files stay visible and are downloaded again the next time something reads them.
+
+A file that is open, has unsaved changes or has an upload pending is not freed and keeps its pin: nothing is lost. The others in the selection are still freed, and one notification reports the result. Possible messages:
 
 | Message | Meaning |
 | --- | --- |
-| *Cached content removed.* | Done. |
-| *The file already has no cached content.* | Nothing was stored locally. |
-| *The file is open or pending upload…* | An app still has it open, it has unsaved or un-uploaded changes, or rclone is still holding it for a few seconds after it was closed. Close it, wait, retry. |
-| *Turn off "Keep in cache" in Dolphin before freeing this file.* | The file is pinned (see below). |
+| *Cached content removed.* | Done, for a single file. |
+| *The file already has no cached content.* | Nothing was stored locally for that single file. |
+| *N files freed from the cache.* | Done, for a selection. |
+| *N files freed from the cache; M are open or waiting to be uploaded. Try again later.* | The N were freed; close the M or wait for their uploads, then try again. |
+| *Could not free the cache. Check that the drive is mounted, then try again.* | rclone did not answer, usually because the drive is not mounted. With several files, *Files processed: N of M.* says how many were handled before it stopped. |
 
-Only single files can be freed, not folders.
+Only files can be freed, not folders. **Without the Dolphin integration (another desktop, or turned off) there is no way to free one file by hand.** Files that are not kept are still removed one hour after their last use, and by the cache limit described below; kept files already need Dolphin.
 
 ### Keep files in the cache (KDE Dolphin)
 

@@ -25,6 +25,21 @@ case "${0##*/}" in
     notify-send) printf 'notify %s\n' "${*: -1}" >> "$TEST_LOG" ;;
     rclone-protondrive)
         printf 'rc %s\n' "${*: -3}" >> "$TEST_LOG"
+        if [[ " $* " == *" vfs/evict-file "* ]]; then
+            file=${*: -2:1}
+            file=${file#file=}
+            if [[ "$file" == "${RELEASE_FAIL_FILE:-}" ]]; then
+                printf 'Failed to rc: connection refused\n' >&2
+                exit 1
+            elif [[ "$file" == "${RELEASE_BUSY_FILE:-}" ]]; then
+                printf '{"removed": false, "busy": true, "unpinned": false}\n'
+            elif [[ "$file" == "${RELEASE_EMPTY_FILE:-}" ]]; then
+                printf '{"removed": false, "busy": false, "unpinned": true}\n'
+            else
+                printf '{"removed": true, "busy": false, "unpinned": true}\n'
+            fi
+            exit 0
+        fi
         answer=$(cat "$PIN_ANSWER")
         if [[ "${*: -2:1}" == "file=${PIN_LIMIT_FILE:-}" ]]; then answer=limit; fi
         if [[ "$answer" == limit ]]; then
@@ -172,6 +187,79 @@ LOG
 [[ $(cat "$TEST_LOG") == "$expected"$'\n'"notify $message" ]] ||
     fail "Unexpected actions for partial pin: $(cat "$TEST_LOG")"
 
+# release: frees each file's cached copy and drops its pin too. A busy file is
+# counted and the others are still freed; the summary names both counts.
+: > "$TEST_LOG"
+status=0
+message=$(RELEASE_BUSY_FILE='Docs/a.txt' "$control" release --notify "$HOME/ProtonDrive/Docs/a.txt" 2>&1 >/dev/null) || status=$?
+[[ "$status" == 3 && "$message" == 'The file is open or pending upload. Close it or wait, then try again.' ]] ||
+    fail "Busy release: exit $status, $message"
+expected=$(cat <<'LOG'
+rc fs=positron-drive: file=Docs/a.txt unpin=true
+notify The file is open or pending upload. Close it or wait, then try again.
+LOG
+)
+[[ $(cat "$TEST_LOG") == "$expected" ]] || fail "Unexpected actions for a busy release: $(cat "$TEST_LOG")"
+
+: > "$TEST_LOG"
+message=$(RELEASE_EMPTY_FILE='Docs/a.txt' "$control" release "$HOME/ProtonDrive/Docs/a.txt")
+[[ "$message" == 'The file already has no cached content.' ]] || fail "Unexpected empty release: $message"
+grep -q '^notify' "$TEST_LOG" && fail 'Notified without --notify.'
+message=$("$control" release "$HOME/ProtonDrive/Docs/a.txt")
+[[ "$message" == 'Cached content removed.' ]] || fail "Unexpected release: $message"
+
+: > "$TEST_LOG"
+status=0
+message=$(RELEASE_BUSY_FILE='Docs/b space.txt' RELEASE_EMPTY_FILE='c.txt' \
+    "$control" release --notify "${files[@]}" 2>&1 >/dev/null) || status=$?
+[[ "$status" == 3 && "$message" == '2 files freed from the cache; 1 is open or waiting to be uploaded. Try again later.' ]] ||
+    fail "Mixed release: exit $status, $message"
+expected=$(cat <<'LOG'
+rc fs=positron-drive: file=Docs/a.txt unpin=true
+rc fs=positron-drive: file=Docs/b space.txt unpin=true
+rc fs=positron-drive: file=c.txt unpin=true
+notify 2 files freed from the cache; 1 is open or waiting to be uploaded. Try again later.
+LOG
+)
+[[ $(cat "$TEST_LOG") == "$expected" ]] || fail "Unexpected actions for a mixed release: $(cat "$TEST_LOG")"
+
+: > "$TEST_LOG"
+message=$(RELEASE_BUSY_FILE= RELEASE_EMPTY_FILE= "$control" release --notify "${files[@]}")
+[[ "$message" == '3 files freed from the cache.' ]] || fail "Unexpected full release: $message"
+expected=$(cat <<'LOG'
+rc fs=positron-drive: file=Docs/a.txt unpin=true
+rc fs=positron-drive: file=Docs/b space.txt unpin=true
+rc fs=positron-drive: file=c.txt unpin=true
+notify 3 files freed from the cache.
+LOG
+)
+[[ $(cat "$TEST_LOG") == "$expected" ]] || fail "Unexpected actions for a full release: $(cat "$TEST_LOG")"
+
+: > "$root/outside.txt"
+: > "$TEST_LOG"
+if "$control" release --notify "$root/outside.txt" 2>/dev/null; then fail 'Freed a file outside the drive.'; fi
+grep -Fxq 'notify Select a file inside your Proton Drive mount.' "$TEST_LOG" && ! grep -q '^rc' "$TEST_LOG" ||
+    fail "Unexpected actions for a file outside the drive: $(cat "$TEST_LOG")"
+
+status=0
+message=$("$control" release --notify 2>&1 >/dev/null) || status=$?
+[[ "$status" == 2 && "$message" == 'Usage: '* ]] || fail "Release without a file: exit $status, $message"
+
+# One file freed and one busy: singular counts.
+: > "$TEST_LOG"
+status=0
+message=$(RELEASE_BUSY_FILE='c.txt' "$control" release "$HOME/ProtonDrive/Docs/a.txt" "$HOME/ProtonDrive/c.txt" 2>&1 >/dev/null) || status=$?
+[[ "$status" == 3 && "$message" == '1 file freed from the cache; 1 is open or waiting to be uploaded. Try again later.' ]] ||
+    fail "Singular release: exit $status, $message"
+
+# An rclone error stops at that file: the files before it stay freed, later ones are not tried.
+: > "$TEST_LOG"
+status=0
+message=$(RELEASE_FAIL_FILE='Docs/b space.txt' "$control" release --notify "${files[@]}" 2>&1 >/dev/null) || status=$?
+[[ "$status" == 1 && "$message" == 'Files processed: 1 of 3.'* ]] || fail "Failed release: exit $status, $message"
+grep -Fq 'rc fs=positron-drive: file=c.txt' "$TEST_LOG" && fail 'Went on past an rclone error.'
+grep -q '^notify Files processed: 1 of 3.' "$TEST_LOG" || fail "No notification for a failed release: $(cat "$TEST_LOG")"
+
 # The Places panel gets "Positron Drive" once, with our icon, only in an
 # existing places file; a removed entry stays removed; turning the integration
 # off removes our entry and icon but not an entry the user made.
@@ -254,4 +342,4 @@ for dir in ${PATH//:/ }; do
     done
 done
 test "$(PATH="$nodolphin" "$control" dolphin)" = absent || fail 'Dolphin is reported without Dolphin.'
-printf '%s\n' 'The Dolphin integration installs, updates, turns off and cleans up, adds its Places entry, and pin/unpin work for the action.'
+printf '%s\n' 'The Dolphin integration installs, updates, turns off and cleans up, adds its Places entry, and pin/unpin/release work for the actions.'

@@ -591,28 +591,81 @@ case "${1:-}" in
         rm -f -- "$autostart_file"
         ;;
     release)
-        file=${2:-}
-        if [[ "$file" != "$mount/"* || ! -f "$file" ]]; then
-            say 'Select a file inside your Proton Drive mount.' \
-                'Selecione um arquivo dentro da montagem do Proton Drive.' >&2
-            exit 1
+        # Frees each file's cached copy, dropping its pin too. A file that is
+        # open or has an upload pending keeps both; the other files are still
+        # freed, and the summary says how many were busy.
+        shift
+        notify=
+        if [[ ${1:-} == --notify ]]; then notify=--notify; shift; fi
+        if [[ -z ${1:-} ]]; then
+            say "Usage: $0 release [--notify] FILE..." "Uso: $0 release [--notify] ARQUIVO..." >&2
+            exit 2
         fi
-        if ! result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" \
-            vfs/evict-file "fs=$remote:" "file=${file#"$mount/"}"); then
-            if [[ "$result" == *'unpin the file before freeing its cache'* ]]; then
-                exit 4
+        for file in "$@"; do
+            if [[ "$file" != "$mount/"* || -L "$file" || ! -f "$file" ]]; then
+                tell "$notify" "$(say 'Select a file inside your Proton Drive mount.' 'Selecione um arquivo dentro da montagem do Proton Drive.')" >&2
+                exit 1
             fi
-            exit 1
+        done
+
+        freed=0
+        busy=0
+        processed=0
+        status=0
+        for file in "$@"; do
+            if ! result=$("$bin/rclone-protondrive" rc --unix-socket "$socket" \
+                vfs/evict-file "fs=$remote:" "file=${file#"$mount/"}" unpin=true 2>&1); then
+                message=$(say 'Could not free the cache. Check that the drive is mounted, then try again.' \
+                    'Não foi possível liberar o cache. Verifique se o drive está montado e tente novamente.')
+                status=1
+                break
+            fi
+            processed=$((processed + 1))
+            if [[ "$result" =~ \"busy\"[[:space:]]*:[[:space:]]*true ]]; then
+                busy=$((busy + 1))
+                continue
+            fi
+            freed=$((freed + 1))
+        done
+
+        if (( status != 0 )); then
+            if (( $# > 1 )); then
+                summary=$(say "Files processed: $processed of $#." "Arquivos processados: $processed de $#.")
+                message="$summary"$'\n'"$message"
+            fi
+            tell "$notify" "$message" >&2
+            exit "$status"
         fi
-        if [[ "$result" =~ \"busy\"[[:space:]]*:[[:space:]]*true ]]; then
-            say 'The file is open or pending upload. Close it or wait, then try again.' \
-                'O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente.' >&2
-            exit 3
+        if (( $# == 1 )); then
+            if (( busy > 0 )); then
+                tell "$notify" "$(say 'The file is open or pending upload. Close it or wait, then try again.' \
+                    'O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente.')" >&2
+                exit 3
+            fi
+            if [[ "$result" =~ \"removed\"[[:space:]]*:[[:space:]]*true ]]; then
+                tell "$notify" "$(say 'Cached content removed.' 'Conteúdo do cache removido.')"
+            else
+                tell "$notify" "$(say 'The file already has no cached content.' 'O arquivo já não tem conteúdo no cache.')"
+            fi
+            exit 0
         fi
-        if [[ "$result" =~ \"removed\"[[:space:]]*:[[:space:]]*true ]]; then
-            say 'Cached content removed.' 'Conteúdo do cache removido.'
+        if (( freed == 1 )); then
+            summary=$(say '1 file freed from the cache' '1 arquivo liberado do cache')
         else
-            say 'The file already has no cached content.' 'O arquivo já não tem conteúdo no cache.'
+            summary=$(say "$freed files freed from the cache" "$freed arquivos liberados do cache")
+        fi
+        if (( busy == 0 )); then
+            tell "$notify" "$summary."
+        else
+            if (( busy == 1 )); then
+                summary+=$(say '; 1 is open or waiting to be uploaded. Try again later.' \
+                    '; 1 está aberto ou aguardando envio. Tente novamente mais tarde.')
+            else
+                summary+=$(say "; $busy are open or waiting to be uploaded. Try again later." \
+                    "; $busy estão abertos ou aguardando envio. Tente novamente mais tarde.")
+            fi
+            tell "$notify" "$summary" >&2
+            exit 3
         fi
         ;;
     cache)
@@ -837,7 +890,7 @@ case "${1:-}" in
         fi
         ;;
     *)
-        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release FILE|pin|unpin [--notify] FILE...|cache|set-cache-limit off|GIB|dolphin|set-dolphin on|off|dolphin-sync|autostart-sync|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
+        printf 'Usage: %s {version|status|login|mount|unmount [--force]|auto-on|auto-off|release [--notify] FILE...|pin|unpin [--notify] FILE...|cache|set-cache-limit off|GIB|dolphin|set-dolphin on|off|dolphin-sync|autostart-sync|language|set-language system|en|pt_BR|migrate}\n' "$0" >&2
         exit 2
         ;;
 esac

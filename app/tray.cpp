@@ -5,7 +5,6 @@
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDir>
-#include <QFileDialog>
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -243,7 +242,6 @@ QString ui(const char *english)
         {"This is a third-party application not officially supported by Proton.",
          "Este é um aplicativo de terceiros, sem suporte oficial do Proton."},
         {"Open mounted folder", "Abrir pasta montada"},
-        {"Free cached space", "Liberar espaço do cache"},
         {"Language", "Idioma"},
         {"Cache limit", "Limite do cache"},
         {"No limit", "Sem limite"},
@@ -252,14 +250,9 @@ QString ui(const char *english)
          "Os arquivos mantidos ocupam mais espaço que esse limite. Desative \"Manter no cache\" em alguns deles "
          "antes."},
         {"System default", "Padrão do sistema"},
-        {"Choose a file to free from the cache", "Escolha um arquivo para liberar do cache"},
         {"Sign-in and drive configuration completed.", "Login e configuração do drive concluídos."},
         {"Sign-in or setup failed. Check your browser, keyring and secret-tool.",
          "Falha no login ou na configuração. Verifique o navegador, o chaveiro e o secret-tool."},
-        {"The file is open or pending upload. Close it or wait, then try again.",
-         "O arquivo está aberto ou aguardando envio. Feche-o ou aguarde e tente novamente."},
-        {"Turn off \"Keep in cache\" in Dolphin before freeing this file.",
-         "Desmarque \"Manter no cache\" no Dolphin antes de liberar este arquivo."},
         {"Open Positron Drive to mount the drive. It stays mounted while the app is open.",
          "Abra o Positron Drive para montar o drive. Ele fica montado enquanto o app estiver aberto."},
         {"The action failed. Check setup, FUSE and network access. "
@@ -316,8 +309,8 @@ QString ui(const char *english)
         {"Positron Drive — unmounted", "Positron Drive — desmontado"},
         {"About", "Sobre"},
         {"About Positron Drive", "Sobre o Positron Drive"},
-        {"Mounts Proton Drive as a folder and lets you free or keep its cache one file at a time.",
-         "Monta o Proton Drive como uma pasta e permite liberar ou manter o cache um arquivo por vez."},
+        {"Mounts Proton Drive as a folder and keeps chosen files in the cache through the Dolphin integration.",
+         "Monta o Proton Drive como uma pasta e mantém no cache os arquivos escolhidos pela integração com o Dolphin."},
         {"This is a third-party application not officially supported by Proton. "
          "Positron Drive is an independent project. It is not affiliated with, endorsed by or related to "
          "Posit PBC or its Positron code editor.",
@@ -371,7 +364,7 @@ void showAbout(QWidget *parent, const QIcon &icon)
     about.setIconPixmap(icon.pixmap(64, 64));
     about.setTextFormat(Qt::RichText);
     about.setText(QString("<h3>Positron Drive " POSITRON_DRIVE_VERSION "</h3><p>%1</p><p>%2</p><p>%3</p><p>%4<br><a href=\"%5\">%5</a></p>")
-                      .arg(ui("Mounts Proton Drive as a folder and lets you free or keep its cache one file at a time."),
+                      .arg(ui("Mounts Proton Drive as a folder and keeps chosen files in the cache through the Dolphin integration."),
                            ui("This is a third-party application not officially supported by Proton. "
                               "Positron Drive is an independent project. It is not affiliated with, endorsed by "
                               "or related to Posit PBC or its Positron code editor."),
@@ -485,7 +478,6 @@ public:
         thirdParty.setFont(noticeFont);
         layout->addWidget(&thirdParty);
         layout->addWidget(&open);
-        layout->addWidget(&release);
         layout->addSpacing(4);
         cacheLimit.setObjectName("cacheLimit");
         cacheUsage.setObjectName("cacheUsage");
@@ -550,13 +542,6 @@ public:
         connect(&login, &QPushButton::clicked, this, [this] { run("login"); });
         connect(&open, &QPushButton::clicked, this, [this] { openFolder(); });
         connect(&about, &QPushButton::clicked, this, [this] { showAbout(this, this->icon); });
-        connect(&release, &QPushButton::clicked, this, [this] {
-            const QString file = QFileDialog::getOpenFileName(this, ui("Choose a file to free from the cache"),
-                                                             mountPath);
-            if (!file.isEmpty()) {
-                run("release", {file});
-            }
-        });
         connect(&task, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             const QString output = QString::fromUtf8(task.readAllStandardOutput()).trimmed();
             const QString finished = action;
@@ -577,7 +562,7 @@ public:
                 return;
             }
             if (code == 0 && status == QProcess::NormalExit) {
-                if (action == "release" || action == "set-cache-limit" || action == "set-dolphin") {
+                if (action == "set-cache-limit" || action == "set-dolphin") {
                     showFeedback(output); // already in the interface language
                 } else if (action == "login") {
                     showFeedback(ui("Sign-in and drive configuration completed."));
@@ -588,13 +573,9 @@ public:
                 showFeedback(ui("Sign-in or setup failed. Check your browser, keyring and secret-tool."));
             } else if (action == "mount" && code == 7 && status == QProcess::NormalExit) {
                 showFeedback(ui("Open Positron Drive to mount the drive. It stays mounted while the app is open."));
-            } else if (action == "release" && code == 3) {
-                showFeedback(ui("The file is open or pending upload. Close it or wait, then try again."));
             } else if (action == "set-cache-limit" && code == 4) {
                 showFeedback(ui("Kept files use more space than this limit. Turn off \"Keep in cache\" for some "
                                 "of them first."));
-            } else if (action == "release" && code == 4) {
-                showFeedback(ui("Turn off \"Keep in cache\" in Dolphin before freeing this file."));
             } else {
                 showFeedback(ui("The action failed. Check setup, FUSE and network access. "
                                 "For mount details, run journalctl --user -u positron-drive.service."));
@@ -872,7 +853,6 @@ private:
         login.setText(ui("Sign in and configure"));
         thirdParty.setText(ui("This is a third-party application not officially supported by Proton."));
         open.setText(ui("Open mounted folder"));
-        release.setText(ui("Free cached space"));
         languageLabel.setText(ui("Language"));
         cacheLimitLabel.setText(ui("Cache limit"));
         cacheLimit.setItemText(0, ui("No limit"));
@@ -917,7 +897,6 @@ private:
         automatic.setEnabled(idle);
         login.setEnabled(idle && !mounted.isChecked());
         open.setEnabled(idle && mounted.isChecked());
-        release.setEnabled(idle && mounted.isChecked());
         cacheLimit.setEnabled(idle);
         dolphin.setEnabled(idle);
     }
@@ -938,7 +917,6 @@ private:
     QPushButton login;
     QLabel thirdParty;
     QPushButton open;
-    QPushButton release;
     QPushButton about;
     const QIcon icon;
     QLabel languageLabel;
