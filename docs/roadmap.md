@@ -13,7 +13,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 5 | Disk space limits for the cache | Done |
 | 6 | Continuous integration | Done |
 | 7 | Dolphin integration installed by the app and loaded session-wide | Done |
-| 8 | Version information and updates | Done; Gear Lever updated v0.4.0-rc5 to v0.4.0-rc6 |
+| 8 | Version information and updates | Done; Gear Lever updated v0.4.0-rc5 to v0.4.0-rc6, and the installed app to v0.4.0-rc11 on 2026-12-23 |
 | 9 | One check for the interface language rule | Done |
 | 10 | A "kept" badge in Dolphin | Done |
 | 11 | The drive is mounted only while the app is open | Done |
