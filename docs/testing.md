@@ -98,7 +98,7 @@ Run in a test desktop profile or a throwaway user when possible: some steps chan
 
 **Without a connection**
 
-15. With the app closed, disconnect the network and launch it: the drive mounts read-only, the circle is amber, the window and tray say *no connection* and that changes are blocked; kept files open, and creating or editing a file fails with *Read-only file system*. Reconnect: within about two minutes the tray announces that the connection is back, and changes work again without remounting. Then disconnect with the drive mounted: within about 10 seconds the circle turns amber and a notification says so, and an edit to a kept file is accepted. Reconnect: the circle turns green, the tray announces it and the edit reaches the web.
+15. With the app closed, disconnect the network and launch it: the drive mounts read-only, the circle is amber, the window and tray say *no connection* and that changes are blocked; kept files open, and creating or editing a file fails with *Read-only file system*. Reconnect: within about two minutes the tray announces that the connection is back, and changes work again without remounting. Then disconnect with the drive mounted: within about 10 seconds the circle turns amber and a notification says so, folders opened before open in Dolphin without delay, and an edit to a kept file is accepted. Reconnect: the circle turns green, the tray announces it and the edit reaches the web.
 
 **Dolphin**
 
