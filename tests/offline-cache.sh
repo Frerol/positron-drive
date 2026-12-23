@@ -77,6 +77,12 @@ head -c 40M /dev/urandom > "$remote/folder/big"
 call vfs/pin-file file=folder/doc pinned=true >/dev/null
 call vfs/pin-file file=folder/big pinned=true >/dev/null
 
+# A rename the server refuses must not detach the file from its cached copy,
+# which is read below without a connection.
+chmod a-w "$remote/folder"
+if mv -- "$mount/folder/doc" "$mount/folder/renamed" 2>/dev/null; then fail 'A refused rename succeeded.'; fi
+chmod u+w "$remote/folder"
+
 # Offline: listings expire (1 s) and stay unused for longer than rclone's old
 # forget period (2 s). The pinned file must stay listed and readable, and
 # reading it without a hash from the server must not discard the cached copy.

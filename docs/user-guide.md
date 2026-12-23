@@ -174,6 +174,7 @@ While the drive is mounted, losing the connection does not hide what you already
 - Previously listed folders keep their last known contents on disk. The app also saves the folders of kept files and their parent folders so you can browse to kept files after a restart.
 - Files fully in the cache, including every kept file, open and read normally.
 - Edits to fully cached files are saved locally and uploaded when the connection returns.
+- Renaming, moving and deleting, and creating folders, need a connection: they fail with an error and change nothing.
 - The circle on the tray icon turns amber and a notification says there is no connection: within seconds when the computer loses its network, and within about two minutes when the network is up but has no internet. It turns green again shortly after the connection returns.
 
 If the drive is mounted without a connection, for example after a restart away from any network, it mounts **read-only**: saved folder listings and cached files work as above, but creating, editing, renaming or deleting files fails until the app reaches Proton Drive. The tray shows *no connection* meanwhile. The app keeps trying in the background with your saved session, and says so when the connection is back; the drive then works normally without remounting. This needs a saved session: after signing out, or if Proton no longer accepts the session, you need a connection to sign in again.

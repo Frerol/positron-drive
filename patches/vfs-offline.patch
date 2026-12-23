@@ -1360,7 +1360,7 @@ index 9c6a766..6d0a509 100644
  		require.NoError(t, err)
  	}
 diff --git a/vfs/file.go b/vfs/file.go
-index bfd5286..03f6384 100644
+index bfd5286..3fd0290 100644
 --- a/vfs/file.go
 +++ b/vfs/file.go
 @@ -17,6 +17,7 @@ import (
@@ -1407,7 +1407,34 @@ index bfd5286..03f6384 100644
  		// Update the node with the new details
  		fs.Debugf(f.Path(), "Updating file with %v %p", newObject, f)
  		// f.rename(destDir, newObject)
-@@ -435,6 +450,12 @@ func (f *File) Size() int64 {
+@@ -294,6 +309,7 @@ func (f *File) rename(ctx context.Context, destDir *Dir, newName string) error {
+ 	// rename the file object
+ 	dPath := destDir.Path()
+ 	f.mu.Lock()
++	oldDir, oldDPath, oldLeaf := f.d, f.dPath, f.leaf
+ 	f.d = destDir
+ 	f.dPath = dPath
+ 	f.leaf = newName
+@@ -313,7 +329,17 @@ func (f *File) rename(ctx context.Context, destDir *Dir, newName string) error {
+ 		return nil
+ 	}
+ 
+-	return renameCall(ctx)
++	err := renameCall(ctx)
++	if err != nil {
++		// Nothing was renamed, for example without a connection. Keep the
++		// old name, or the file would no longer find its cached copy.
++		f.mu.Lock()
++		if f.d == destDir && f.leaf == newName {
++			f.d, f.dPath, f.leaf = oldDir, oldDPath, oldLeaf
++		}
++		f.mu.Unlock()
++	}
++	return err
+ }
+ 
+ // addWriter adds a write handle to the file
+@@ -435,6 +461,12 @@ func (f *File) Size() int64 {
  		}
  	}
  
@@ -1420,7 +1447,7 @@ index bfd5286..03f6384 100644
  	// if o is nil it isn't valid yet or there are writers, so return the size so far
  	if f._writingInProgress() {
  		return f.size.Load()
-@@ -451,10 +472,13 @@ func (f *File) SetModTime(modTime time.Time) error {
+@@ -451,10 +483,13 @@ func (f *File) SetModTime(modTime time.Time) error {
  	if f.d.vfs.Opt.NoModTime {
  		return nil
  	}
@@ -1435,7 +1462,7 @@ index bfd5286..03f6384 100644
  	f.pendingModTime = modTime
  
  	// set the time of the file in the cache
-@@ -479,6 +503,9 @@ func (f *File) _applyPendingModTime() error {
+@@ -479,6 +514,9 @@ func (f *File) _applyPendingModTime() error {
  	}
  	defer func() { f.pendingModTime = time.Time{} }()
  
@@ -1445,7 +1472,7 @@ index bfd5286..03f6384 100644
  	if f.o == nil {
  		return errors.New("cannot apply ModTime, file object is not available")
  	}
-@@ -545,6 +572,10 @@ func (f *File) setObject(o fs.Object) {
+@@ -545,6 +583,10 @@ func (f *File) setObject(o fs.Object) {
  	f.mu.Unlock()
  
  	// Release File.mu before calling Dir method
@@ -1456,7 +1483,7 @@ index bfd5286..03f6384 100644
  	d.addObject(f)
  }
  
-@@ -617,7 +648,7 @@ func (f *File) openWrite(flags int) (fh *WriteFileHandle, err error) {
+@@ -617,7 +659,7 @@ func (f *File) openWrite(flags int) (fh *WriteFileHandle, err error) {
  	d := f.d
  	f.mu.RUnlock()
  
@@ -1465,7 +1492,7 @@ index bfd5286..03f6384 100644
  		return nil, EROFS
  	}
  	// fs.Debugf(f.Path(), "File.openWrite")
-@@ -639,7 +670,7 @@ func (f *File) openRW(flags int) (fh *RWFileHandle, err error) {
+@@ -639,7 +681,7 @@ func (f *File) openRW(flags int) (fh *RWFileHandle, err error) {
  	f.mu.RUnlock()
  
  	// FIXME chunked
@@ -1474,7 +1501,7 @@ index bfd5286..03f6384 100644
  		return nil, EROFS
  	}
  	// fs.Debugf(f.Path(), "File.openRW")
-@@ -664,11 +695,14 @@ func (f *File) Remove() (err error) {
+@@ -664,11 +706,14 @@ func (f *File) Remove() (err error) {
  	defer log.Trace(f.Path(), "")("err=%v", &err)
  	f.mu.RLock()
  	d := f.d
@@ -1491,7 +1518,7 @@ index bfd5286..03f6384 100644
  
  	// Remove the object from the cache
  	wasWriting := false
-@@ -678,11 +712,15 @@ func (f *File) Remove() (err error) {
+@@ -678,11 +723,15 @@ func (f *File) Remove() (err error) {
  
  	f.muRW.Lock() // muRW must be locked before mu to avoid
  	f.mu.Lock()   // deadlock in RWFileHandle.openPending and .close
@@ -1509,6 +1536,64 @@ index bfd5286..03f6384 100644
  	if err != nil {
  		if wasWriting {
  			// Ignore error deleting file if was writing it as it may not be uploaded yet
+diff --git a/vfs/file_rename_failed_test.go b/vfs/file_rename_failed_test.go
+new file mode 100644
+index 0000000..21fd762
+--- /dev/null
++++ b/vfs/file_rename_failed_test.go
+@@ -0,0 +1,52 @@
++package vfs
++
++import (
++	"context"
++	"errors"
++	"testing"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/vfs/vfscommon"
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++// A rename the remote refuses, for example without a connection, leaves the
++// file with its old name, folder and cached copy.
++func TestFileRenameFailedKeepsFile(t *testing.T) {
++	opt := vfscommon.Opt
++	opt.CacheMode = vfscommon.CacheModeFull
++	r, vfs := newTestVFSOpt(t, &opt)
++	r.WriteObject(context.Background(), "dir/file", "contents", t1)
++	r.WriteObject(context.Background(), "other/file2", "contents", t1)
++	if vfs.f.Features().Move == nil {
++		t.Skip("needs Move")
++	}
++	got, err := vfs.ReadFile("dir/file")
++	require.NoError(t, err)
++	assert.Equal(t, "contents", string(got))
++
++	features := vfs.f.Features()
++	oldMove := features.Move
++	features.Move = func(context.Context, fs.Object, string) (fs.Object, error) {
++		return nil, errors.New("no connection")
++	}
++	defer func() { features.Move = oldMove }()
++
++	for _, newPath := range []string{"dir/renamed", "other/file"} {
++		require.Error(t, vfs.Rename("dir/file", newPath))
++		node, err := vfs.Stat("dir/file")
++		require.NoError(t, err)
++		assert.Equal(t, "file", node.Name())
++		assert.Equal(t, "dir/file", node.Path())
++		assert.True(t, vfs.cache.Exists(node.(*File).CachePath()))
++		_, err = vfs.Stat(newPath)
++		assert.Equal(t, ENOENT, err)
++	}
++
++	features.Move = oldMove
++	require.NoError(t, vfs.Rename("dir/file", "dir/renamed"))
++	got, err = vfs.ReadFile("dir/renamed")
++	require.NoError(t, err)
++	assert.Equal(t, "contents", string(got))
++}
 diff --git a/vfs/pin_refresh.go b/vfs/pin_refresh.go
 new file mode 100644
 index 0000000..3881825
