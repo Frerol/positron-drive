@@ -1,5 +1,5 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index fc60742..6c23b7a 100644
+index fc60742..303014b 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
 @@ -240,6 +240,13 @@ type Fs struct {
@@ -16,6 +16,15 @@ index fc60742..6c23b7a 100644
  }
  
  // Object describes an object
+@@ -645,7 +652,7 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+ 	// Route HTTP through rclone's transport so global flags such as
+ 	// --dump headers, --no-check-certificate, --user-agent, --bind,
+ 	// --ca-cert and --header all take effect against Proton Drive.
+-	config.Transport = fshttp.NewTransport(ctx)
++	config.Transport = newTransport(ctx)
+ 
+ 	// Route bridge and go-proton-api log output through rclone's
+ 	// logging system so it honours -v / -vv and --log-file.
 @@ -773,6 +780,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
  		opt:   *opt,
  		ci:    ci,
@@ -45,20 +54,65 @@ index fc60742..6c23b7a 100644
  			entries = append(entries, obj)
  		}
  	}
-@@ -1510,6 +1525,184 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1510,6 +1525,287 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
  	return nil
  }
  
-+// connectionRecheck is how soon Proton Drive's events are read again after
-+// they could not be reached, instead of waiting for the next poll.
-+var connectionRecheck = 10 * time.Second
++// Timings of the connection checks.
++var (
++	// How soon events are read again after Proton Drive could not be
++	// reached, instead of waiting for the next poll.
++	connectionRecheck = 5 * time.Second
++	// How often to look for a route to the internet.
++	routeCheck = 2 * time.Second
++	// An HTTP/2 connection silent for pingAfter is pinged, and closed when
++	// no answer comes within pingTimeout. When the network drops, requests
++	// on an open connection otherwise wait for many minutes.
++	pingAfter   = 15 * time.Second
++	pingTimeout = 30 * time.Second
++)
 +
-+// connectionWatch follows whether the requests for events reach Proton Drive
-+// once f has connected, and reports the loss of the connection. It does not
-+// block writes: the VFS queues them until the connection returns.
++// newTransport returns rclone's transport with dead connections detected.
++func newTransport(ctx context.Context) http.RoundTripper {
++	return fshttp.NewTransportCustom(ctx, func(t *http.Transport) {
++		if t.HTTP2 == nil {
++			t.HTTP2 = &http.HTTP2Config{}
++		}
++		t.HTTP2.SendPingTimeout = pingAfter
++		t.HTTP2.PingTimeout = pingTimeout
++	})
++}
++
++// hasRoute reports whether the system has a route to the internet.
++// Connecting a UDP socket only looks up the route: nothing is sent. The
++// addresses are reserved for documentation, so only a default route has them.
++var hasRoute = func() bool {
++	for _, address := range []string{"192.0.2.1:443", "[2001:db8::1]:443"} {
++		if conn, err := net.Dial("udp", address); err == nil {
++			_ = conn.Close()
++			return true
++		}
++	}
++	return false
++}
++
++// connectionWatch follows whether Proton Drive can be reached once f has
++// connected, and reports the loss of the connection. It does not block
++// writes: the VFS queues them until the connection returns.
 +type connectionWatch struct {
-+	failures int  // consecutive requests that did not reach Proton Drive
-+	lost     bool // "disconnected" is the reported state
++	mu        sync.Mutex
++	failures  int  // consecutive requests that did not reach Proton Drive
++	lost      bool // "disconnected" is the reported state
++	routeSeen bool // there was a route since Proton Drive last answered
++	routeDown bool // the route has gone since
++}
++
++// setLost reports "disconnected" once. Call with c.mu held.
++func (c *connectionWatch) setLost() {
++	if !c.lost {
++		c.lost = true
++		reportBackendState("disconnected")
++	}
 +}
 +
 +// observe records the result of a request and returns whether to check again
@@ -66,16 +120,20 @@ index fc60742..6c23b7a 100644
 +// report "disconnected". Any answer from Proton Drive, even an error, means
 +// the connection is back.
 +func (c *connectionWatch) observe(err error) (recheck bool) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
 +	state := backendState(err)
 +	if state == "offline" {
 +		c.failures++
-+		if c.failures >= 2 && !c.lost {
-+			c.lost = true
-+			reportBackendState("disconnected")
++		if c.failures >= 2 {
++			c.setLost()
 +		}
 +		return true
 +	}
 +	c.failures = 0
++	// Proton Drive may be reachable without a default route (a proxy), so
++	// only a route that goes away from now on counts.
++	c.routeSeen = false
 +	if c.lost {
 +		c.lost = false
 +		if state != "signin" {
@@ -86,6 +144,50 @@ index fc60742..6c23b7a 100644
 +	return false
 +}
 +
++// observeRoute records whether there is a route to the internet. Losing it
++// is reported at once; it returns true when the route is back, so Proton
++// Drive should be checked now.
++func (c *connectionWatch) observeRoute(route bool) (back bool) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if route {
++		back = c.routeDown
++		c.routeSeen, c.routeDown = true, false
++		return back
++	}
++	if c.routeSeen {
++		c.routeDown = true
++		c.setLost()
++	}
++	return false
++}
++
++// watchRoute checks the route until done is closed, and signals back when it
++// returns. It runs beside the requests for events, which may be waiting on a
++// connection that has died.
++func (c *connectionWatch) watchRoute(connected, done <-chan struct{}, back chan<- struct{}) {
++	select {
++	case <-connected:
++	case <-done:
++		return
++	}
++	ticker := time.NewTicker(routeCheck)
++	defer ticker.Stop()
++	for {
++		if c.observeRoute(hasRoute()) {
++			select {
++			case back <- struct{}{}:
++			default:
++			}
++		}
++		select {
++		case <-ticker.C:
++		case <-done:
++			return
++		}
++	}
++}
++
 +// ChangeNotify calls notifyFunc with the folders whose contents changed on
 +// Proton Drive, read from the events of the volume every pollInterval.
 +func (f *Fs) ChangeNotify(ctx context.Context, notifyFunc func(string, fs.EntryType), pollIntervalChan <-chan time.Duration) {
@@ -94,6 +196,12 @@ index fc60742..6c23b7a 100644
 +		// are reported, even before the first tick.
 +		var connection connectionWatch
 +		var recheckC <-chan time.Time
++		routeBack := make(chan struct{}, 1)
++		if os.Getenv(backendStateEnv) != "" {
++			done := make(chan struct{})
++			defer close(done)
++			go connection.watchRoute(f.connected, done, routeBack)
++		}
 +		observe := func(err error) {
 +			recheckC = nil
 +			if connection.observe(err) {
@@ -166,6 +274,10 @@ index fc60742..6c23b7a 100644
 +				}
 +			case <-tickerC:
 +				poll()
++			case <-routeBack:
++				if tickerC != nil {
++					poll()
++				}
 +			case <-recheckC:
 +				recheckC = nil
 +				// Polling may have been turned off meanwhile.
@@ -230,7 +342,7 @@ index fc60742..6c23b7a 100644
  // Check the interfaces are satisfied
  var (
  	_ fs.Fs              = (*Fs)(nil)
-@@ -1517,6 +1710,7 @@ var (
+@@ -1517,6 +1813,7 @@ var (
  	_ fs.DirMover        = (*Fs)(nil)
  	_ fs.DirCacheFlusher = (*Fs)(nil)
  	_ fs.Abouter         = (*Fs)(nil)
@@ -239,18 +351,24 @@ index fc60742..6c23b7a 100644
  	_ fs.MimeTyper       = (*Object)(nil)
  	_ fs.IDer            = (*Object)(nil)
 diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
-index f64702b..296bec8 100644
+index f64702b..a1fcdae 100644
 --- a/backend/protondrive/protondrive_internal_test.go
 +++ b/backend/protondrive/protondrive_internal_test.go
-@@ -6,6 +6,7 @@ import (
+@@ -6,17 +6,21 @@ import (
  	"fmt"
  	"io"
  	"net"
 +	"net/http"
++	"net/http/httptest"
  	"net/url"
  	"os"
  	"path/filepath"
-@@ -17,6 +18,7 @@ import (
+ 	"regexp"
+ 	"strings"
++	"sync/atomic"
+ 	"testing"
+ 	"time"
+ 
  	"github.com/rclone/go-proton-api"
  	"github.com/rclone/rclone/fs"
  	"github.com/rclone/rclone/fs/config/configmap"
@@ -258,7 +376,7 @@ index f64702b..296bec8 100644
  	"github.com/stretchr/testify/assert"
  	"github.com/stretchr/testify/require"
  )
-@@ -293,3 +295,148 @@ func TestDeAuthReportsSignin(t *testing.T) {
+@@ -293,3 +297,243 @@ func TestDeAuthReportsSignin(t *testing.T) {
  	require.NoError(t, err)
  	assert.Equal(t, "signin\n", string(state))
  }
@@ -406,4 +524,99 @@ index f64702b..296bec8 100644
 +	c.observe(unreachable)
 +	c.observe(rejected)
 +	assert.Equal(t, "signin", state())
++}
++
++// Losing the route to the internet is reported at once, without a request.
++func TestConnectionWatchRoute(t *testing.T) {
++	name := filepath.Join(t.TempDir(), "backend-state")
++	t.Setenv(backendStateEnv, name)
++	reportBackendState("ok")
++	state := func() string {
++		data, err := os.ReadFile(name)
++		require.NoError(t, err)
++		return strings.TrimSpace(string(data))
++	}
++
++	var c connectionWatch
++	assert.False(t, c.observeRoute(false))
++	assert.Equal(t, "ok", state(), "there never was a route: Proton Drive is reached some other way")
++	assert.False(t, c.observeRoute(true))
++	assert.False(t, c.observeRoute(false))
++	assert.Equal(t, "disconnected", state())
++	assert.True(t, c.observeRoute(true), "checks Proton Drive now")
++	assert.Equal(t, "disconnected", state(), "a route is not yet a connection")
++	assert.False(t, c.observeRoute(true))
++	assert.False(t, c.observe(nil))
++	assert.Equal(t, "ok", state())
++
++	// An answer without a route must not make the state flap.
++	c.observeRoute(true)
++	c.observeRoute(false)
++	c.observe(nil)
++	c.observeRoute(false)
++	assert.Equal(t, "ok", state())
++}
++
++// swallowConn stops passing data on when dead is set, without closing, like
++// a connection whose network went away.
++type swallowConn struct {
++	net.Conn
++	dead *atomic.Bool
++}
++
++func (c swallowConn) Write(p []byte) (int, error) {
++	if c.dead.Load() {
++		return len(p), nil
++	}
++	return c.Conn.Write(p)
++}
++
++type swallowListener struct {
++	net.Listener
++	dead *atomic.Bool
++}
++
++func (l swallowListener) Accept() (net.Conn, error) {
++	conn, err := l.Listener.Accept()
++	return swallowConn{conn, l.dead}, err
++}
++
++// A request on an open connection that went silent fails instead of waiting.
++func TestTransportDropsDeadConnection(t *testing.T) {
++	oldAfter, oldTimeout := pingAfter, pingTimeout
++	pingAfter, pingTimeout = 200*time.Millisecond, 200*time.Millisecond
++	defer func() { pingAfter, pingTimeout = oldAfter, oldTimeout }()
++
++	var dead atomic.Bool
++	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		assert.Equal(t, 2, r.ProtoMajor)
++	}))
++	server.EnableHTTP2 = true
++	server.Listener = swallowListener{server.Listener, &dead}
++	server.StartTLS()
++	defer server.Close()
++
++	ctx, ci := fs.AddConfig(context.Background())
++	ci.InsecureSkipVerify = true
++	client := http.Client{Transport: newTransport(ctx)}
++	res, err := client.Get(server.URL)
++	require.NoError(t, err)
++	require.NoError(t, res.Body.Close())
++
++	dead.Store(true)
++	failed := make(chan error, 1)
++	go func() {
++		res, err := client.Get(server.URL)
++		if err == nil {
++			_ = res.Body.Close()
++		}
++		failed <- err
++	}()
++	select {
++	case err := <-failed:
++		require.Error(t, err)
++		assert.Equal(t, "offline", backendState(err))
++	case <-time.After(10 * time.Second):
++		t.Fatal("the request still waits on the dead connection")
++	}
 +}

@@ -141,7 +141,7 @@ The Proton Drive backend writes one word to `$XDG_RUNTIME_DIR/positron-drive/bac
 | --- | --- |
 | `ok` | The backend started successfully |
 | `offline` | A network error or timeout prevented startup. With a saved session the drive is then mounted read-only and the backend keeps trying in the background; it writes `ok` once connected, or `signin` if Proton rejects the session |
-| `disconnected` | The backend had connected, but two requests for Drive events in a row did not reach Proton Drive. The drive stays writable: changes are queued in the cache. The backend checks every 10 s and writes `ok` once Proton answers |
+| `disconnected` | The backend had connected, but the system lost its route to the internet (looked up every 2 s, without sending anything) or two requests for Drive events in a row did not reach Proton Drive. The drive stays writable: changes are queued in the cache. The backend checks Proton as soon as the route returns and every 5 s after a failure, and writes `ok` once Proton answers |
 | `signin` | Proton rejected the session |
 | `failed` | Another error prevented startup, for example a rate limit or a malformed request |
 
