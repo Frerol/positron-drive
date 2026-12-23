@@ -2,7 +2,7 @@
 
 ## Build dependencies and inputs
 
-Build on Linux x86-64 with Git, Bash, curl, Go 1.26 or later, a C++20 compiler, Qt 6 Widgets development files, pkg-config, desktop-file-utils, `rsvg-convert` (librsvg) and standard Linux utilities. Network access is required for the source archives, AppImage tooling and Go modules. Set `GO=/path/to/go` to use a Go toolchain outside PATH.
+Build on Linux x86-64 with Git, Bash, curl, Go 1.26 or later, a C++20 compiler, `qmake6`, Qt 6 Widgets, D-Bus and Concurrent development files, KF6 KIO and KCoreAddons development headers, pkg-config, desktop-file-utils, `rsvg-convert` (librsvg) and standard Linux utilities. Network access is required for the source archives, AppImage tooling and Go modules. Set `GO=/path/to/go` to use a Go toolchain outside PATH.
 
 | Input | Pin |
 | --- | --- |

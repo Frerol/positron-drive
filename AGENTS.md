@@ -57,7 +57,7 @@ open folders after Drive events. The project is independent and not affiliated w
 | `scripts/apply-rclone-patches.sh` | Applies every patch to an rclone checkout, including the module patches under `third_party/` (used by the build, `update-rclone.sh` and CI) | the CI rclone job and the weekly rclone check |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/build-dolphin-plugins.sh` | Builds the Dolphin plugins into an AppDir (used by the AppImage build; for development with `APPDIR=… control dolphin-sync`) | compile check in `tests/language-rule.sh` |
-| `scripts/update-rclone.sh` | Standalone patched rclone build/test/install/rollback | runs both FUSE tests |
+| `scripts/update-rclone.sh` | Standalone patched rclone build/test/install/rollback | runs all three FUSE tests |
 | `.github/workflows/` | Push and pull request checks, a weekly rclone patch check and a weekly check of Proton's SDK status and CLI version (`.github/proton/` holds the recorded status) | [CI jobs](docs/testing.md#continuous-integration) |
 | `tests/` | See [docs/testing.md](docs/testing.md) | — |
 | `docs/` | Documentation. `docs/appimage-guide.md` is shipped inside the AppImage | — |
@@ -97,7 +97,7 @@ c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/positron-drive-settings-test tests/se
 ./tests/offline-cache.sh PATH/TO/rclone-protondrive         # offline use: localhost SFTP server that the test stops
 for f in app/AppRun app/positron-drive-control scripts/*.sh tests/*.sh; do bash -n "$f"; done   # syntax
 desktop-file-validate app/positron-drive.desktop
-./scripts/update-rclone.sh v1.76.1 --test-only              # patched rclone build + both FUSE tests (needs Go)
+./scripts/update-rclone.sh v1.76.1 --test-only              # patched rclone build + all three FUSE tests (needs Go)
 ./scripts/build-appimage.sh                                 # full AppImage into dist/ (needs Go and network; refuses to overwrite)
 ```
 Run every test the change could affect before reporting. The FUSE tests MAY use the rclone in `~/.local/share/positron-drive/bin/rclone-protondrive` read-only; they never touch `~/ProtonDrive`.
@@ -177,7 +177,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 - It ships in the AppImage (`scripts/build-dolphin-plugins.sh`, against the build host's KF6) and `control dolphin-sync` installs it, with the `.new` + `mv -fT` pattern,
   and loads it session-wide through `~/.config/environment.d/positron-drive.conf`. Remove only files whose content shows they are ours. It must keep working when the mount is absent (no badges, no actions on errors) and must never block
   Dolphin's UI thread: file inspection runs in `QtConcurrent`, actions start a detached process.
-- Badges read cache files and the pin list directly and MUST NOT call rclone or the network. Three badges for files and folders: kept (pinned and complete), temporary (complete, not pinned), partial. `~/ProtonDrive` itself gets the drive state (mounted, unmounted, offline, expired session) from `findmnt` and the backend state file only. The Places entry is added once by `dolphin-sync` and removed only when it still has our icon; `dolphin-place` hides it while the drive is not mounted and shows only an entry the app hid, never one the user hid. Edits to `user-places.xbel` touch only our entry and use the `.new` + `mv -fT` pattern.
+- Badges read cache files and the pin list directly and MUST NOT call rclone or the network. Three badges for files and folders: kept (pinned and complete), temporary (complete, not pinned), partial. `~/ProtonDrive` itself gets the drive state (mounted, unmounted, offline or disconnected with the same amber badge, or expired session) from `findmnt` and the backend state file only. The Places entry is added once by `dolphin-sync` and removed only when it still has our icon; `dolphin-place` hides it while the drive is not mounted and shows only an entry the app hid, never one the user hid. Edits to `user-places.xbel` touch only our entry and use the `.new` + `mv -fT` pattern.
 - Reloads read `$XDG_RUNTIME_DIR/positron-drive/changed-dirs` off the UI thread and only emit `KDirNotify` signals; they never call rclone or the network. A running Dolphin keeps the plugins it loaded, so tell users to restart Dolphin after an update that changes them.
 
 ## 8. When to stop and ask the maintainer
