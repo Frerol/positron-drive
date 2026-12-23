@@ -48,7 +48,7 @@ How the drive behaves:
 | --- | --- |
 | Official `proton-drive` 0.9.0 | Browser login and the official CLI session in the host keyring |
 | Community `protondrive` wrapper | Imports the authenticated session into rclone |
-| Patched rclone v1.76.0 | Provides FUSE, the VFS disk cache, uploads, targeted cache eviction, pinning, offline use of cached files, mounting without a connection and following Proton Drive's change events |
+| Patched rclone v1.76.1 | Provides FUSE, the VFS disk cache, uploads, targeted cache eviction, pinning, offline use of cached files, mounting without a connection and following Proton Drive's change events |
 | AppRun and systemd user service | Install user-level support files, provide setup actions, and run rclone under the user service while the app is open |
 | Qt 6 tray helper | The settings window and the tray icon, which shows the drive's state |
 | Dolphin plugins | Cache badges, the **Keep in cache** switch, the **Free cached space** action, the drive's Places entry and automatic reloads in KDE Dolphin |

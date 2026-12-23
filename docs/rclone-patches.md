@@ -1,6 +1,6 @@
 # rclone patches
 
-The app builds rclone **v1.76.0** (commit `e982ff36668f5130d94b4f70409babb3d964df42`) with six rclone patches, applied in this order, and four patches for two Go modules its Proton Drive backend uses (two each, also applied in order). [`scripts/apply-rclone-patches.sh`](../scripts/apply-rclone-patches.sh) applies them all; the build, `update-rclone.sh` and CI use it.
+The app builds rclone **v1.76.1** (commit `90b51bb9bccc1df9ab0edb9524b30345315ab00b`) with six rclone patches, applied in this order, and four patches for two Go modules its Proton Drive backend uses (two each, also applied in order). [`scripts/apply-rclone-patches.sh`](../scripts/apply-rclone-patches.sh) applies them all; the build, `update-rclone.sh` and CI use it.
 
 | Patch | Adds |
 | --- | --- |
@@ -26,7 +26,7 @@ Proton refuses a block upload without a verifier with *400 POST /drive/blocks: Y
 
 The script takes each module at the version rclone's `go.mod` requires (the Go command checks it against `go.sum`), copies it to `third_party/` in the rclone checkout, patches it there and points a `go.mod` `replace` at it. It stops when rclone requires another version of a module, so a patch is never applied to code it was not written for.
 
-The resulting binary reports its version as `v1.76.0-positron-drive`.
+The resulting binary reports its version as `v1.76.1-positron-drive`.
 
 ## Remote-control API
 

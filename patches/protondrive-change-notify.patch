@@ -1,8 +1,8 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index 733df47..b0511f4 100644
+index fc60742..269b167 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
-@@ -239,6 +239,13 @@ type Fs struct {
+@@ -240,6 +240,13 @@ type Fs struct {
  	pacer       *fs.Pacer                   // pacer for API calls
  	dirCache    *dircache.DirCache          // Map of directory path to directory id
  	protonDrive *protonDriveAPI.ProtonDrive // the Proton API bridging library
@@ -16,7 +16,7 @@ index 733df47..b0511f4 100644
  }
  
  // Object describes an object
-@@ -772,6 +779,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
+@@ -773,6 +780,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
  		opt:   *opt,
  		ci:    ci,
  		pacer: fs.NewPacer(ctx, pacer.NewDefault(pacer.MinSleep(minSleep), pacer.MaxSleep(maxSleep), pacer.DecayConstant(decayConstant))),
@@ -25,7 +25,7 @@ index 733df47..b0511f4 100644
  	}
  
  	f.features = (&fs.Features{
-@@ -976,6 +985,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -977,6 +986,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  		foldersAndFiles, err = f.protonDrive.ListDirectory(ctx, folderLinkID)
  		return f.shouldRetry(ctx, err)
  	}); err != nil {
@@ -35,7 +35,7 @@ index 733df47..b0511f4 100644
  		return nil, err
  	}
  
-@@ -992,6 +1004,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -993,6 +1005,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  			if err != nil {
  				return nil, err
  			}
@@ -45,7 +45,7 @@ index 733df47..b0511f4 100644
  			entries = append(entries, obj)
  		}
  	}
-@@ -1510,12 +1525,135 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1511,12 +1526,135 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
  }
  
  // Check the interfaces are satisfied

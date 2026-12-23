@@ -42,7 +42,7 @@ Design principles:
 | Controller | `app/positron-drive-control` | `~/.local/share/positron-drive/bin/positron-drive-control` | All actions and the language setting; also the service's `ExecStart` |
 | Tray and settings | `app/tray.cpp` | `usr/bin/positron-drive-tray` inside the AppImage | Qt 6 settings window and `QSystemTrayIcon` |
 | User unit | `app/positron-drive.service` | `$XDG_CONFIG_HOME/systemd/user/positron-drive.service` | Runs and restarts the mount |
-| Patched rclone | rclone v1.76.0 + `patches/*.patch` | `bin/rclone-protondrive` | FUSE mount (type `fuse.positron-rclone`), VFS cache, uploads with Proton's block verifier, `vfs/evict-file`, `vfs/pin-file`, offline use and pin refresh, starting without a connection, Drive change events |
+| Patched rclone | rclone v1.76.1 + `patches/*.patch` | `bin/rclone-protondrive` | FUSE mount (type `fuse.positron-rclone`), VFS cache, uploads with Proton's block verifier, `vfs/evict-file`, `vfs/pin-file`, offline use and pin refresh, starting without a connection, Drive change events |
 | Official Proton Drive CLI | Proton, 0.9.0 binary | `bin/proton-drive` | Browser sign-in, session stored in the Secret Service keyring |
 | Community wrapper | `danslabs/protondrive-for-linux`, pinned commit | `bin/protondrive` | Turns the Proton CLI session into an rclone remote |
 | Icon | `app/positron-drive.svg`; tray: `app/positron-drive-tray-light.svg` and `-dark.svg` | `usr/share/icons/hicolor/*/apps/` and `positron-drive.png` in the AppImage | Colour icon for the app, window and notifications; the tray shows the monochrome icon that matches the colour scheme (`darkScheme()`: Qt's colour scheme, else the palette), switches when the scheme changes, and paints its circle with the drive's state (`stateIcon`) |

@@ -75,7 +75,7 @@ Run in a test desktop profile or a throwaway user when possible: some steps chan
 
 **Package and updates**
 
-1. `--appimage-extract-and-run --versions` prints the Positron Drive version first, then rclone `v1.76.0-positron-drive`, Proton CLI 0.9.0 and the wrapper help. `--appimage-updateinformation` prints `gh-releases-zsync|Frerol|positron-drive|latest|PositronDrive-*x86_64.AppImage.zsync`. `sha256sum -c` passes, and the `.zsync` is next to the AppImage.
+1. `--appimage-extract-and-run --versions` prints the Positron Drive version first, then rclone `v1.76.1-positron-drive`, Proton CLI 0.9.0 and the wrapper help. `--appimage-updateinformation` prints `gh-releases-zsync|Frerol|positron-drive|latest|PositronDrive-*x86_64.AppImage.zsync`. `sha256sum -c` passes, and the `.zsync` is next to the AppImage.
 2. With the previous release integrated in Gear Lever, publishing this one makes Gear Lever offer the update and apply it. Gear Lever shows the release version and an app name without an appended hash.
 3. Upgrade from v0.3.0 (a throwaway user): with the old version signed in, mounted, its "mount at login" switch on, a kept file and Português (Brasil) chosen, quit it and launch the new AppImage. The drive mounts again at `~/ProtonDrive` without signing in, **Open at login** is on, the language is kept, the kept file is still kept, and the old data directory and unit file (named at the top of the `migrate` branch in `app/positron-drive-control`) are gone.
 

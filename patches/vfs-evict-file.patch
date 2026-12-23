@@ -1,5 +1,6 @@
 diff --git a/vfs/rc_evict_file.go b/vfs/rc_evict_file.go
 new file mode 100644
+index 0000000..8fb8bd3
 --- /dev/null
 +++ b/vfs/rc_evict_file.go
 @@ -0,0 +1,40 @@
@@ -45,6 +46,7 @@ new file mode 100644
 +}
 diff --git a/vfs/vfscache/evict_file.go b/vfs/vfscache/evict_file.go
 new file mode 100644
+index 0000000..b0d70a2
 --- /dev/null
 +++ b/vfs/vfscache/evict_file.go
 @@ -0,0 +1,43 @@
