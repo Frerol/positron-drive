@@ -283,6 +283,9 @@ QString ui(const char *english)
          "Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar."},
         {"No connection to Proton Drive. Files in the cache can be opened, but changes are blocked until the connection returns.",
          "Sem conexão com o Proton Drive. Os arquivos no cache podem ser abertos, mas alterações ficam bloqueadas até a conexão voltar."},
+        {"No connection to Proton Drive. Files in the cache can be opened and edited; the changes are uploaded when the connection returns.",
+         "Sem conexão com o Proton Drive. Os arquivos no cache podem ser abertos e editados; as alterações serão enviadas quando a conexão voltar."},
+        {"The connection to Proton Drive is back.", "A conexão com o Proton Drive voltou."},
         {"The connection to Proton Drive is back. You can change files again.",
          "A conexão com o Proton Drive voltou. Você já pode alterar arquivos."},
         {"Your Proton session has expired. Choose Sign in and configure to sign in again.",
@@ -339,6 +342,9 @@ QString problemText(const QString &problem, bool mounted)
             return ui("No connection to Proton Drive. Files in the cache can be opened, but changes are blocked until the connection returns.");
         }
         return ui("No connection to Proton Drive. The drive will mount when the connection returns.");
+    }
+    if (problem == "disconnected") {
+        return ui("No connection to Proton Drive. Files in the cache can be opened and edited; the changes are uploaded when the connection returns.");
     }
     if (problem == "signin") {
         if (mounted) {
@@ -417,12 +423,12 @@ QIcon withState(const QIcon &icon, const QColor &color, StateMark mark)
 }
 
 // The tray icon for the state `control status` reports: a green plus while
-// mounted, a red minus while unmounted, an amber plus while offline and a red
-// exclamation mark when the session expired or the drive failed. Until the
+// mounted, a red minus while unmounted, an amber plus without a connection and
+// a red exclamation mark when the session expired or the drive failed. Until the
 // first probe (mountState -1) it is the plain monochrome icon.
 QIcon stateIcon(const QIcon &base, int mountState, const QString &problem)
 {
-    if (problem == "offline") {
+    if (problem == "offline" || problem == "disconnected") {
         return withState(base, stateAmber, StateMark::Plus);
     }
     if (problem == "signin" || problem == "failed") {
@@ -808,6 +814,8 @@ private:
             onAlert(problemText(problem, now == 1));
         } else if (before == 1 && now == 1 && previousProblem == "offline" && problem == "none") {
             onAlert(ui("The connection to Proton Drive is back. You can change files again."));
+        } else if (before == 1 && now == 1 && previousProblem == "disconnected" && problem == "none") {
+            onAlert(ui("The connection to Proton Drive is back."));
         } else if (before == 1 && now == 0) {
             onAlert(ui("The drive is no longer mounted."));
         } else if (before == 0 && now == 1 && previousProblem != "none") {
@@ -1044,11 +1052,12 @@ int main(int argc, char **argv)
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &app, reloadTrayIcon);
 #endif
     const auto retranslate = [&] {
-        if (problem == "offline" || problem == "signin" || problem == "failed") {
-            status->setText(problem == "offline" ? ui("Drive status: no connection")
+        const bool noConnection = problem == "offline" || problem == "disconnected";
+        if (noConnection || problem == "signin" || problem == "failed") {
+            status->setText(noConnection ? ui("Drive status: no connection")
                             : problem == "signin" ? ui("Drive status: sign-in needed")
                                                   : ui("Drive status: error"));
-            tray.setToolTip(problem == "offline" ? ui("Positron Drive — no connection")
+            tray.setToolTip(noConnection ? ui("Positron Drive — no connection")
                             : problem == "signin" ? ui("Positron Drive — sign-in needed")
                                                   : ui("Positron Drive — error"));
         } else if (mountState == 1 && uploads > 0) {

@@ -53,6 +53,7 @@ int main(int argc, char **argv)
     if (QString::fromLocal8Bit(argv[1]) == "--drive") {
         std::cout << name(inspectPaths({{mountPath(), {}}}).value(mountPath()).status) << '\n';
         for (const auto &[mounted, state] : {std::pair{true, "ok"}, std::pair{true, ""}, std::pair{true, "offline"},
+                                             std::pair{true, "disconnected"},
                                              std::pair{true, "signin"}, std::pair{true, "failed"},
                                              std::pair{false, "offline"}}) {
             std::cout << name(driveStatus(mounted, state)) << '\n';
@@ -132,9 +133,9 @@ if [[ "$got" != "$expected" ]]; then
 fi
 
 # ~/ProtonDrive itself shows the drive's state like the tray's circle: not
-# mounted here; mounted, offline, expired session; a failed backend while
+# mounted here; mounted, offline, disconnected, expired session; a failed backend while
 # mounted keeps the mounted badge, and offline without the mount is unmounted.
-expected=$'drive-unmounted-light.svg\ndrive-mounted-light.svg\ndrive-mounted-light.svg\ndrive-offline-light.svg\ndrive-error-light.svg\ndrive-mounted-light.svg\ndrive-unmounted-light.svg'
+expected=$'drive-unmounted-light.svg\ndrive-mounted-light.svg\ndrive-mounted-light.svg\ndrive-offline-light.svg\ndrive-offline-light.svg\ndrive-error-light.svg\ndrive-mounted-light.svg\ndrive-unmounted-light.svg'
 got=$(./probe --drive)
 if [[ "$got" != "$expected" ]]; then
     printf 'Unexpected drive badges.\nExpected:\n%s\nGot:\n%s\n' "$expected" "$got" >&2

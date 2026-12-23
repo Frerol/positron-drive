@@ -375,6 +375,10 @@ while :; do
                     'Sem conexão com o Proton Drive. O drive será montado quando a conexão voltar.')
             fi
             ;;
+        disconnected)
+            question+=$'\n\n'$(t 'No connection to Proton Drive. Files in the cache can be opened and edited; the changes are uploaded when the connection returns.' \
+                'Sem conexão com o Proton Drive. Os arquivos no cache podem ser abertos e editados; as alterações serão enviadas quando a conexão voltar.')
+            ;;
         signin)
             question+=$'\n\n'$(t 'Your Proton session has expired. Choose Sign in and configure to sign in again.' \
                 'Sua sessão do Proton expirou. Use Entrar e configurar para entrar novamente.')

@@ -34,6 +34,7 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 26 | Dolphin's context menu is slow the first time | Planned; only in `~/ProtonDrive`, to measure |
 | 27 | "Free cached space" in Dolphin, for temporary and kept files | Done (`c6bbbce`, `592be2e`); checked by the maintainer in Dolphin with v0.4.0-rc10 |
 | 28 | Cache actions and badges in other Linux file managers | Distant future (maintainer, 2026-12-03) |
+| 29 | Show a connection lost while the drive is mounted | Done; to check by the maintainer with a test build. The drive stays writable and queues changes (maintainer, 2026-12-23) |
 
 ## Done
 

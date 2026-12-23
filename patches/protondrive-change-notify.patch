@@ -1,5 +1,5 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index fc60742..269b167 100644
+index fc60742..6c23b7a 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
 @@ -240,6 +240,13 @@ type Fs struct {
@@ -45,18 +45,64 @@ index fc60742..269b167 100644
  			entries = append(entries, obj)
  		}
  	}
-@@ -1511,12 +1526,135 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1510,6 +1525,184 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+ 	return nil
  }
  
- // Check the interfaces are satisfied
++// connectionRecheck is how soon Proton Drive's events are read again after
++// they could not be reached, instead of waiting for the next poll.
++var connectionRecheck = 10 * time.Second
++
++// connectionWatch follows whether the requests for events reach Proton Drive
++// once f has connected, and reports the loss of the connection. It does not
++// block writes: the VFS queues them until the connection returns.
++type connectionWatch struct {
++	failures int  // consecutive requests that did not reach Proton Drive
++	lost     bool // "disconnected" is the reported state
++}
++
++// observe records the result of a request and returns whether to check again
++// soon. One failure may be a passing glitch, so it takes two in a row to
++// report "disconnected". Any answer from Proton Drive, even an error, means
++// the connection is back.
++func (c *connectionWatch) observe(err error) (recheck bool) {
++	state := backendState(err)
++	if state == "offline" {
++		c.failures++
++		if c.failures >= 2 && !c.lost {
++			c.lost = true
++			reportBackendState("disconnected")
++		}
++		return true
++	}
++	c.failures = 0
++	if c.lost {
++		c.lost = false
++		if state != "signin" {
++			state = "ok"
++		}
++		reportBackendState(state)
++	}
++	return false
++}
++
 +// ChangeNotify calls notifyFunc with the folders whose contents changed on
 +// Proton Drive, read from the events of the volume every pollInterval.
 +func (f *Fs) ChangeNotify(ctx context.Context, notifyFunc func(string, fs.EntryType), pollIntervalChan <-chan time.Duration) {
 +	go func() {
 +		// Reading the latest event ID first means changes made from now on
 +		// are reported, even before the first tick.
++		var connection connectionWatch
++		var recheckC <-chan time.Time
++		observe := func(err error) {
++			recheckC = nil
++			if connection.observe(err) {
++				recheckC = time.After(connectionRecheck)
++			}
++		}
 +		readLatest := func() string {
 +			eventID, err := f.protonDrive.GetLatestVolumeEventID(ctx)
++			observe(err)
 +			if err != nil {
 +				f.checkSession(err)
 +				fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
@@ -73,6 +119,28 @@ index fc60742..269b167 100644
 +
 +		var ticker *time.Ticker
 +		var tickerC <-chan time.Time
++		poll := func() {
++			if connectedC != nil {
++				return
++			}
++			if eventID == "" {
++				eventID = readLatest()
++				return
++			}
++			// Errors, for example while offline, keep eventID, so the
++			// changes are read once Proton Drive can be reached again.
++			event, err := f.protonDrive.GetVolumeEvents(ctx, eventID)
++			observe(err)
++			if err != nil {
++				f.checkSession(err)
++				fs.Infof(f, "Failed to read Proton Drive events: %v", err)
++				return
++			}
++			eventID = event.EventID
++			for _, dir := range f.changedDirs(event) {
++				notifyFunc(dir, fs.EntryDirectory)
++			}
++		}
 +		for {
 +			select {
 +			case <-connectedC:
@@ -97,24 +165,12 @@ index fc60742..269b167 100644
 +					tickerC = ticker.C
 +				}
 +			case <-tickerC:
-+				if connectedC != nil {
-+					continue
-+				}
-+				if eventID == "" {
-+					eventID = readLatest()
-+					continue
-+				}
-+				// Errors, for example while offline, keep eventID, so the
-+				// changes are read once Proton Drive can be reached again.
-+				event, err := f.protonDrive.GetVolumeEvents(ctx, eventID)
-+				if err != nil {
-+					f.checkSession(err)
-+					fs.Infof(f, "Failed to read Proton Drive events: %v", err)
-+					continue
-+				}
-+				eventID = event.EventID
-+				for _, dir := range f.changedDirs(event) {
-+					notifyFunc(dir, fs.EntryDirectory)
++				poll()
++			case <-recheckC:
++				recheckC = nil
++				// Polling may have been turned off meanwhile.
++				if tickerC != nil {
++					poll()
 +				}
 +			}
 +		}
@@ -171,9 +227,10 @@ index fc60742..269b167 100644
 +	return dirs
 +}
 +
+ // Check the interfaces are satisfied
  var (
  	_ fs.Fs              = (*Fs)(nil)
- 	_ fs.Mover           = (*Fs)(nil)
+@@ -1517,6 +1710,7 @@ var (
  	_ fs.DirMover        = (*Fs)(nil)
  	_ fs.DirCacheFlusher = (*Fs)(nil)
  	_ fs.Abouter         = (*Fs)(nil)
@@ -182,10 +239,18 @@ index fc60742..269b167 100644
  	_ fs.MimeTyper       = (*Object)(nil)
  	_ fs.IDer            = (*Object)(nil)
 diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
-index f64702b..2bfc1fd 100644
+index f64702b..296bec8 100644
 --- a/backend/protondrive/protondrive_internal_test.go
 +++ b/backend/protondrive/protondrive_internal_test.go
-@@ -17,6 +17,7 @@ import (
+@@ -6,6 +6,7 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"net"
++	"net/http"
+ 	"net/url"
+ 	"os"
+ 	"path/filepath"
+@@ -17,6 +18,7 @@ import (
  	"github.com/rclone/go-proton-api"
  	"github.com/rclone/rclone/fs"
  	"github.com/rclone/rclone/fs/config/configmap"
@@ -193,7 +258,7 @@ index f64702b..2bfc1fd 100644
  	"github.com/stretchr/testify/assert"
  	"github.com/stretchr/testify/require"
  )
-@@ -293,3 +294,103 @@ func TestDeAuthReportsSignin(t *testing.T) {
+@@ -293,3 +295,148 @@ func TestDeAuthReportsSignin(t *testing.T) {
  	require.NoError(t, err)
  	assert.Equal(t, "signin\n", string(state))
  }
@@ -296,4 +361,49 @@ index f64702b..2bfc1fd 100644
 +	// Ticks while unconnected would panic on the nil client if they used it.
 +	time.Sleep(50 * time.Millisecond)
 +	close(intervals)
++}
++
++// Losing the connection while mounted is reported after two failures in a
++// row, and any answer from Proton Drive ends it.
++func TestConnectionWatch(t *testing.T) {
++	name := filepath.Join(t.TempDir(), "backend-state")
++	t.Setenv(backendStateEnv, name)
++	reportBackendState("ok")
++	state := func() string {
++		data, err := os.ReadFile(name)
++		require.NoError(t, err)
++		return strings.TrimSpace(string(data))
++	}
++	unreachable := &proton.NetError{Cause: errors.New("no such host"), Message: "dial"}
++	rateLimited := &proton.APIError{Status: http.StatusTooManyRequests}
++	rejected := &proton.APIError{Status: http.StatusUnauthorized}
++
++	var c connectionWatch
++	assert.False(t, c.observe(nil))
++	assert.True(t, c.observe(unreachable), "checks again soon")
++	assert.Equal(t, "ok", state(), "one failure is not reported")
++	assert.False(t, c.observe(nil))
++	assert.True(t, c.observe(unreachable))
++	assert.Equal(t, "ok", state(), "failures must be consecutive")
++	assert.True(t, c.observe(unreachable))
++	assert.Equal(t, "disconnected", state())
++	assert.True(t, c.observe(unreachable))
++	assert.False(t, c.observe(nil))
++	assert.Equal(t, "ok", state())
++
++	// Proton Drive answering with an error is still a connection.
++	c.observe(unreachable)
++	c.observe(unreachable)
++	assert.Equal(t, "disconnected", state())
++	assert.False(t, c.observe(rateLimited))
++	assert.Equal(t, "ok", state())
++
++	// A rejected session is not hidden by losing the connection.
++	reportBackendState("signin")
++	c.observe(rejected)
++	assert.Equal(t, "signin", state())
++	c.observe(unreachable)
++	c.observe(unreachable)
++	c.observe(rejected)
++	assert.Equal(t, "signin", state())
 +}

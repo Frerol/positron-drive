@@ -95,14 +95,14 @@ Status driveStatus(bool mounted, const QString &backendState)
     if (!mounted) {
         return Status::DriveUnmounted;
     }
-    if (backendState == "offline") {
+    if (backendState == "offline" || backendState == "disconnected") {
         return Status::DriveOffline;
     }
     return backendState == "signin" ? Status::DriveError : Status::DriveMounted;
 }
 
 // The word the Proton Drive backend writes to the app's private runtime
-// directory (ok, offline, signin or failed). Read directly: no rclone.
+// directory (ok, offline, disconnected, signin or failed). Read directly: no rclone.
 QString backendState()
 {
     QFile file(qEnvironmentVariable("XDG_RUNTIME_DIR") + "/positron-drive/backend-state");
