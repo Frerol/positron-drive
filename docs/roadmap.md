@@ -31,10 +31,10 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 23 | Refresh open Dolphin folders after Drive events | Done (v0.4.0-rc8); checked by the maintainer in Dolphin with v0.4.0-rc10 |
 | 24 | Keep the drive out of Dolphin's Remote section | Done (v0.4.0-rc8); checked by the maintainer in Dolphin with v0.4.0-rc10 |
 | 25 | "Keep in cache" shows its state for several kept files | Not reproduced on 2026-12-03; watching |
-| 26 | Dolphin's context menu is slow the first time | Planned; only in `~/ProtonDrive`, to measure |
+| 26 | Dolphin's context menu is slow the first time | Not reproduced on 2026-12-23 with rclone v1.76.1; watching |
 | 27 | "Free cached space" in Dolphin, for temporary and kept files | Done (`c6bbbce`, `592be2e`); checked by the maintainer in Dolphin with v0.4.0-rc10 |
 | 28 | Cache actions and badges in other Linux file managers | Distant future (maintainer, 2026-12-03) |
-| 29 | Show a connection lost while the drive is mounted | Done; to check by the maintainer with a test build. The drive stays writable and queues changes (maintainer, 2026-12-23) |
+| 29 | Show a connection lost while the drive is mounted | Done (`047d98d`, `f300134`, `87abd8f`, `6a9dd9f`); checked by the maintainer with a test build on 2026-12-23. The drive stays writable and queues edits |
 
 ## Done
 
