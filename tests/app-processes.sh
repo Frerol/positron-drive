@@ -120,3 +120,40 @@ printf '%s\n' 'The tray ends when AppRun or the AppImage runtime is killed.'
     fi
 )
 printf '%s\n' 'The fallback checks the runtime start time as well as its PID.'
+
+# The AppImage runtime detaches, so it is not AppRun's parent: AppRun finds it
+# by the file it runs and the pipe they share, also with a second copy running.
+(
+    source "$project/app/AppRun"
+    appimage="$root/fake.AppImage"
+    cp -- "$(readlink -f -- "$(command -v bash)")" "$appimage"
+    mkfifo "$root/hold"
+    exec 9<> "$root/hold"
+    # Each stand-in runtime holds the write end of its own anonymous pipe and
+    # its stand-in AppRun the read end; "read" on the FIFO keeps both alive.
+    start_copy() {
+        "$appimage" -c 'read -r <&9; :' 8> >(exec bash -c 'printf "%s\n" "$$" > "$1"; read -r <&9; :' _ "$1" 7<&0) &
+        copy=$!
+        for attempt in {1..50}; do [[ -s "$1" ]] && break; sleep .1; done
+        copy_apprun=$(cat -- "$1")
+    }
+    start_copy "$root/first"; first=$copy first_apprun=$copy_apprun
+    start_copy "$root/second"; second=$copy second_apprun=$copy_apprun
+    trap 'kill "$first" "$second" "$first_apprun" "$second_apprun" 2>/dev/null || :' EXIT
+    [[ $(find_runtime "$appimage" "$first_apprun" "$$") == "$first" ]] || fail 'AppRun did not find its runtime.'
+    [[ $(find_runtime "$appimage" "$second_apprun" "$$") == "$second" ]] || fail 'AppRun found the runtime of another copy.'
+    [[ $(find_runtime "$appimage" "$$" "$first") == "$first" ]] || fail 'A runtime that is the parent was not used.'
+    if find_runtime "$appimage" "$$" "$$"; then fail 'AppRun took an unrelated process for its runtime.'; fi
+
+    # The fallback menu's watcher reports the runtime's end, and gives up when
+    # AppRun ends first instead of running forever.
+    sleep 600 & apprun=$!
+    sleep 0 & gone=$!
+    wait "$gone"
+    watch_runtime "$apprun" "$gone" '' || fail 'The watcher missed the end of the runtime.'
+    kill "$apprun"; wait "$apprun" 2>/dev/null || :
+    status=0
+    timeout 10 bash -c 'source "$1"; watch_runtime "$2" "$3" ""' _ "$project/app/AppRun" "$apprun" "$first" || status=$?
+    [[ "$status" == 1 ]] || fail 'The watcher outlived AppRun.'
+)
+printf '%s\n' 'AppRun finds its own AppImage runtime, and the fallback watcher ends with AppRun.'

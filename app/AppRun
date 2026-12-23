@@ -18,7 +18,47 @@ runtime_matches() {
     current=$(runtime_start_time "$1") && [[ "$current" == "$2" ]]
 }
 
-# Allow the process identity check to be tested without starting the app.
+# find_runtime APPIMAGE PID PARENT: prints the PID of the AppImage runtime that
+# serves process PID (AppRun). With --appimage-extract-and-run it is the parent.
+# Otherwise the runtime detaches into the background, so the parent is only
+# whatever launched the app (a shell, systemd); the runtime is then the process
+# running the AppImage file that shares with AppRun the pipe it uses to notice
+# the app's end. The pipe tells several running copies of the AppImage apart.
+find_runtime() {
+    local exe fd link
+    local -A pipes=()
+    if [[ "/proc/$3/exe" -ef "$1" ]]; then printf '%s\n' "$3"; return; fi
+    for fd in "/proc/$2/fd/"*; do
+        # The standard streams may be pipes shared with unrelated processes.
+        [[ ${fd##*/} -gt 2 ]] || continue
+        link=$(readlink -- "$fd") || continue
+        if [[ "$link" == pipe:* ]]; then pipes[$link]=1; fi
+    done
+    [[ ${#pipes[@]} -gt 0 ]] || return 1
+    for exe in /proc/[0-9]*/exe; do
+        [[ "$exe" -ef "$1" ]] || continue
+        for fd in "${exe%/exe}/fd/"*; do
+            link=$(readlink -- "$fd") || continue
+            if [[ -n ${pipes[$link]:-} ]]; then
+                exe=${exe%/exe}
+                printf '%s\n' "${exe##*/}"
+                return
+            fi
+        done
+    done
+    return 1
+}
+
+# watch_runtime APPRUN RUNTIME START: waits until the runtime ends and succeeds;
+# fails when AppRun ends first, so the watcher never outlives the app.
+watch_runtime() {
+    while runtime_matches "$2" "$3"; do
+        kill -0 "$1" 2>/dev/null || return 1
+        sleep 2
+    done
+}
+
+# Allow the process checks to be tested without starting the app.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 set -euo pipefail
@@ -82,9 +122,13 @@ app_scope=positron-drive-app.scope
 show_request="${XDG_RUNTIME_DIR:-/run/user/$UID}/positron-drive-app/show"
 if [[ -n ${APPIMAGE:-} && ( ${POSITRON_DRIVE_SCOPE:-} != "$app_scope" ||
                             -z ${POSITRON_DRIVE_RUNTIME_PID:-} ) ]]; then
-    export POSITRON_DRIVE_RUNTIME_PID=$PPID
+    # Without a runtime to watch, leave the PID empty: watching whatever
+    # launched the app would end the app with it.
+    runtime_pid=$(find_runtime "$APPIMAGE" "$$" "$PPID") || runtime_pid=
+    export POSITRON_DRIVE_RUNTIME_PID=$runtime_pid
     # Carry the original runtime identity across the systemd-run re-exec.
-    runtime_start=$(runtime_start_time "$POSITRON_DRIVE_RUNTIME_PID") || runtime_start=
+    runtime_start=
+    if [[ -n "$runtime_pid" ]]; then runtime_start=$(runtime_start_time "$runtime_pid") || runtime_start=; fi
     export POSITRON_DRIVE_RUNTIME_START=$runtime_start
 fi
 if [[ ${POSITRON_DRIVE_SCOPE:-} != "$app_scope" ]]; then
@@ -301,8 +345,9 @@ quit_app() {
 # whole scope (this shell and any open dialog), which unmounts the drive.
 if [[ -n ${POSITRON_DRIVE_RUNTIME_PID:-} ]]; then
     (
-        while runtime_matches "$POSITRON_DRIVE_RUNTIME_PID" "${POSITRON_DRIVE_RUNTIME_START:-}"; do sleep 2; done
-        systemctl --user stop "$app_scope"
+        if watch_runtime "$$" "$POSITRON_DRIVE_RUNTIME_PID" "${POSITRON_DRIVE_RUNTIME_START:-}"; then
+            systemctl --user stop "$app_scope"
+        fi
     ) &
 fi
 if [[ -n "$autostart" ]]; then
