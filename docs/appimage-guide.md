@@ -28,4 +28,4 @@ On KDE, the optional **Dolphin integration** (on by default when Dolphin is inst
 
 Supporting files, the app's own rclone configuration and the disk cache are in `~/.local/share/positron-drive`; settings are in `~/.config/positron-drive`; the mount runs as the systemd user unit `positron-drive.service`, installed under `$XDG_CONFIG_HOME/systemd/user` (by default `~/.config/systemd/user`). The app refuses to take over a path already mounted by another service. To see the mount log, run `journalctl --user -u positron-drive.service`.
 
-Component licenses, the notices of the bundled Go modules, the wrapper's corresponding source, and the patches for rclone v1.76.0 and its Proton Drive libraries are in `usr/share` inside the image.
+Component licenses, the notices of the bundled Go modules, the wrapper's corresponding source, and the patches for rclone v1.76.1 and its Proton Drive libraries are in `usr/share` inside the image.

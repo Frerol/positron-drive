@@ -102,6 +102,8 @@ session_saved() {
 #   none     it is healthy, stopped on purpose, or starting normally
 #   offline  it keeps failing to start because Proton Drive cannot be reached,
 #            or it is mounted read-only and has not reached Proton Drive yet
+#   disconnected  it is mounted and working, but Proton Drive cannot be reached
+#            now; changes are queued and uploaded later
 #   signin   the saved session is missing or Proton no longer accepts it
 #   failed   it stopped or keeps restarting because of another error,
 #            including Proton refusing requests for other reasons (for
@@ -114,7 +116,7 @@ service_problem() {
     fi
     if [[ "$1" == mounted ]]; then
         case "$backend_state" in
-            offline|signin) printf '%s\n' "$backend_state" ;;
+            offline|disconnected|signin) printf '%s\n' "$backend_state" ;;
             *) printf '%s\n' none ;;
         esac
         return

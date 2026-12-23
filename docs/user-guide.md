@@ -71,7 +71,7 @@ When Qt 6 Widgets is available and your desktop has a system tray, launching the
 - **Left-click** the icon to open the settings window.
 - **Right-click** for the menu: the current status (*Drive status: mounted / unmounted*, plus *uploading N files* while uploads are pending), **Settings**, **Open mounted folder**, **About** and **Quit**.
 - Hover to see the status in the tooltip.
-- The **circle on the icon** shows the state: **green with a plus** while the drive is mounted, **red with a minus** while it is not, **amber with a plus** when there is no connection (the drive mounts, or becomes writable, by itself when the connection returns), and **red with an exclamation mark** when the session expired or another error stopped it. The menu, the tooltip and the settings window say which.
+- The **circle on the icon** shows the state: **green with a plus** while the drive is mounted, **red with a minus** while it is not, **amber with a plus** when there is no connection (everything resumes by itself when the connection returns), and **red with an exclamation mark** when the session expired or another error stopped it. The menu, the tooltip and the settings window say which.
 - The tray shows a **notification** when such a problem appears, when the drive mounts again after one, and when the drive stops being mounted without you turning it off in the window. Click it to open the settings.
 - Closing the settings window keeps the tray running.
 - **The drive is mounted only while Positron Drive is open.** **Quit** waits for any settings action in progress, then ends the app and unmounts the drive. When the drive is mounted, it asks first (**Quit and unmount** / **Cancel**); with files still waiting to be uploaded it also asks, and **Keep mounted** keeps the app open. If the drive cannot be unmounted, the app stays open and says so.
@@ -174,6 +174,8 @@ While the drive is mounted, losing the connection does not hide what you already
 - Previously listed folders keep their last known contents on disk. The app also saves the folders of kept files and their parent folders so you can browse to kept files after a restart.
 - Files fully in the cache, including every kept file, open and read normally.
 - Edits to fully cached files are saved locally and uploaded when the connection returns.
+- Renaming, moving and deleting, and creating folders, need a connection: they fail with an error and change nothing.
+- The circle on the tray icon turns amber and a notification says there is no connection: within seconds when the computer loses its network, and within about two minutes when the network is up but has no internet. It turns green again shortly after the connection returns.
 
 If the drive is mounted without a connection, for example after a restart away from any network, it mounts **read-only**: saved folder listings and cached files work as above, but creating, editing, renaming or deleting files fails until the app reaches Proton Drive. The tray shows *no connection* meanwhile. The app keeps trying in the background with your saved session, and says so when the connection is back; the drive then works normally without remounting. This needs a saved session: after signing out, or if Proton no longer accepts the session, you need a connection to sign in again.
 
@@ -203,7 +205,7 @@ Keep the previous AppImage if you may want to go back, and only switch versions 
 | Sign-in fails | The browser opens links from apps; `secret-tool` is installed; the keyring is unlocked; the drive is unmounted. |
 | *Sign in and configure Proton Drive first.* | No `positron-drive:` remote exists yet. Sign in. |
 | *Your Proton session has expired* (red circle with an exclamation mark) | If the drive is still mounted, unmount it, choose **Sign in and configure**, and mount it again. If the unit is retrying a failed mount, the app pauses retries while you sign in and then mounts again. |
-| *No connection to Proton Drive* (amber circle) | Nothing to do. If the drive was mounted without a connection, it is read-only: cached files open and changes are blocked until the connection returns, then it becomes writable by itself. Check your network if it takes long. |
+| *No connection to Proton Drive* (amber circle) | Nothing to do. If the connection dropped while the drive was mounted, cached files can still be edited and the changes are uploaded later. If the drive was mounted without a connection, it is read-only: cached files open and changes are blocked until the connection returns, then it becomes writable by itself. Check your network if it takes long. |
 | Uploads fail with *You are using an outdated version of the app* | Versions before v0.4.0-rc6 lack the upload verifier Proton now requires. Update the app; files waiting in the cache are uploaded once it runs. |
 | Mount switch turns itself off | Read the service log: `journalctl --user -u positron-drive.service -e`. Common causes: no network, expired session (sign in again), missing `fusermount3`. |
 | *The mount folder is already in use.* | Something else is mounted at `~/ProtonDrive` (another rclone, the official client…). Unmount it with its own tool. The app never takes over a foreign mount. |

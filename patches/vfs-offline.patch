@@ -157,7 +157,7 @@ index 0000000..3e1ee53
 +	none.record("ignored")
 +}
 diff --git a/vfs/dir.go b/vfs/dir.go
-index 111c099..088bf62 100644
+index d322c6a..eccf20d 100644
 --- a/vfs/dir.go
 +++ b/vfs/dir.go
 @@ -31,13 +31,15 @@ type Dir struct {
@@ -181,7 +181,7 @@ index 111c099..088bf62 100644
 +	items         map[string]Node   // directory entries - can be empty but not nil
 +	virtual       map[string]vState // virtual directory entries - may be nil
  
- 	modTimeMu sync.Mutex // protects the following
+ 	modTimeMu sync.Mutex // protects the following - leaf lock: take no other locks while holding it
  	modTime   time.Time
 @@ -81,15 +83,9 @@ func (d *Dir) cacheCleanup() {
  		_ = recover()
@@ -210,7 +210,7 @@ index 111c099..088bf62 100644
  		d.items = make(map[string]Node)
  		d.cleanupTimer.Stop()
  	} else {
-@@ -405,6 +402,7 @@ func (d *Dir) rename(newParent *Dir, fsDir fs.Directory) {
+@@ -406,6 +403,7 @@ func (d *Dir) rename(newParent *Dir, fsDir fs.Directory) {
  	d.entry = fsDir
  	d.path = fsDir.Remote()
  	newPath := d.path
@@ -218,7 +218,7 @@ index 111c099..088bf62 100644
  	d.read = time.Time{}
  	d.mu.Unlock()
  
-@@ -533,12 +531,35 @@ func (d *Dir) _readDir() error {
+@@ -534,12 +532,35 @@ func (d *Dir) _readDir() error {
  	} else {
  		return nil
  	}
@@ -259,7 +259,7 @@ index 111c099..088bf62 100644
  	}
  
  	if d.vfs.Opt.BlockNormDupes { // do this only if requested, as it will have a performance hit
-@@ -558,7 +579,7 @@ func (d *Dir) _readDir() error {
+@@ -559,7 +580,7 @@ func (d *Dir) _readDir() error {
  		normalizedNames := make(map[string]struct{}, entries.Len())
  		filteredEntries := make(fs.DirEntries, 0)
  		for _, e := range entries {
@@ -268,7 +268,7 @@ index 111c099..088bf62 100644
  			_, found := normalizedNames[normName]
  			if found {
  				fs.Errorf(e.Remote(), "duplicate normalized names detected - skipping")
-@@ -570,21 +591,32 @@ func (d *Dir) _readDir() error {
+@@ -571,21 +592,32 @@ func (d *Dir) _readDir() error {
  		entries = filteredEntries
  	}
  
@@ -303,7 +303,7 @@ index 111c099..088bf62 100644
  }
  
  // Remove the virtual directory entry leaf
-@@ -724,9 +756,12 @@ func (mv manageVirtuals) end(d *Dir) {
+@@ -725,9 +757,12 @@ func (mv manageVirtuals) end(d *Dir) {
  
  // update d.items and if dirTree is not nil update each dir in the DirTree below this one and
  // set the last read time - must be called with the lock held
@@ -318,7 +318,7 @@ index 111c099..088bf62 100644
  	for _, entry := range entries {
  		name := path.Base(entry.Remote())
  		if d.vfs.Opt.Links {
-@@ -738,7 +773,11 @@ func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree
+@@ -739,7 +774,11 @@ func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree
  			continue
  		}
  		node := d.items[name]
@@ -331,7 +331,7 @@ index 111c099..088bf62 100644
  			continue
  		}
  		switch item := entry.(type) {
-@@ -779,7 +818,9 @@ func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree
+@@ -783,7 +822,9 @@ func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree
  		}
  		d.items[name] = node
  	}
@@ -342,7 +342,7 @@ index 111c099..088bf62 100644
  	return nil
  }
  
-@@ -788,9 +829,20 @@ func (d *Dir) readDirTree() error {
+@@ -792,9 +833,20 @@ func (d *Dir) readDirTree() error {
  	d.mu.RLock()
  	f, path := d.f, d.path
  	d.mu.RUnlock()
@@ -363,7 +363,7 @@ index 111c099..088bf62 100644
  	if err != nil {
  		return err
  	}
-@@ -941,7 +993,7 @@ func (d *Dir) Size() int64 {
+@@ -945,7 +997,7 @@ func (d *Dir) Size() int64 {
  
  // SetModTime sets the modTime for this dir
  func (d *Dir) SetModTime(modTime time.Time) error {
@@ -372,7 +372,7 @@ index 111c099..088bf62 100644
  		return EROFS
  	}
  	d.modTimeMu.Lock()
-@@ -1067,7 +1119,7 @@ func (d *Dir) Create(name string, flags int) (*File, error) {
+@@ -1071,7 +1123,7 @@ func (d *Dir) Create(name string, flags int) (*File, error) {
  		return nil, err
  	}
  	// node doesn't exist so create it
@@ -381,7 +381,7 @@ index 111c099..088bf62 100644
  		return nil, EROFS
  	}
  	if err = d.SetModTime(time.Now()); err != nil {
-@@ -1082,7 +1134,7 @@ func (d *Dir) Create(name string, flags int) (*File, error) {
+@@ -1086,7 +1138,7 @@ func (d *Dir) Create(name string, flags int) (*File, error) {
  //
  // It returns EINVAL if name isn't a single safe path element.
  func (d *Dir) Mkdir(name string) (*Dir, error) {
@@ -390,7 +390,7 @@ index 111c099..088bf62 100644
  		return nil, EROFS
  	}
  	if err := d.checkName(name); err != nil {
-@@ -1113,6 +1165,8 @@ func (d *Dir) Mkdir(name string) (*Dir, error) {
+@@ -1117,6 +1169,8 @@ func (d *Dir) Mkdir(name string) (*Dir, error) {
  	fsDir := fs.NewDir(path, time.Now())
  	dir := newDir(d.vfs, d.f, d, fsDir)
  	d.addObject(dir)
@@ -399,7 +399,7 @@ index 111c099..088bf62 100644
  	if err = d.SetModTime(time.Now()); err != nil {
  		fs.Errorf(d, "Dir.Mkdir failed to set modtime on parent dir: %v", err)
  		return nil, err
-@@ -1123,7 +1177,7 @@ func (d *Dir) Mkdir(name string) (*Dir, error) {
+@@ -1127,7 +1181,7 @@ func (d *Dir) Mkdir(name string) (*Dir, error) {
  
  // Remove the directory
  func (d *Dir) Remove() error {
@@ -408,7 +408,7 @@ index 111c099..088bf62 100644
  		return EROFS
  	}
  	// Check directory is empty first
-@@ -1142,6 +1196,7 @@ func (d *Dir) Remove() error {
+@@ -1146,6 +1200,7 @@ func (d *Dir) Remove() error {
  		fs.Errorf(d, "Dir.Remove failed to remove directory: %v", err)
  		return err
  	}
@@ -416,7 +416,7 @@ index 111c099..088bf62 100644
  	// The directory is gone, so no listing will resolve its virtual
  	// entries, which can only be deletes as it was empty. They must be
  	// removed now, or they will be counted in every parent and
-@@ -1160,7 +1215,7 @@ func (d *Dir) Remove() error {
+@@ -1164,7 +1219,7 @@ func (d *Dir) Remove() error {
  
  // RemoveAll removes the directory and any contents recursively
  func (d *Dir) RemoveAll() error {
@@ -425,7 +425,7 @@ index 111c099..088bf62 100644
  		return EROFS
  	}
  	// Remove contents of the directory
-@@ -1188,7 +1243,7 @@ func (d *Dir) DirEntry() (entry fs.DirEntry) {
+@@ -1192,7 +1247,7 @@ func (d *Dir) DirEntry() (entry fs.DirEntry) {
  // which must be a directory.  The entry to be removed may correspond
  // to a file (unlink) or to a directory (rmdir).
  func (d *Dir) RemoveName(name string) error {
@@ -434,7 +434,7 @@ index 111c099..088bf62 100644
  		return EROFS
  	}
  	// fs.Debugf(path, "Dir.Remove")
-@@ -1209,7 +1264,7 @@ func (d *Dir) RemoveName(name string) error {
+@@ -1213,7 +1268,7 @@ func (d *Dir) RemoveName(name string) error {
  // It returns EINVAL if newName isn't a single safe path element.
  func (d *Dir) Rename(oldName, newName string, destDir *Dir) error {
  	// fs.Debugf(d, "BEFORE\n%s", d.dump())
@@ -443,7 +443,7 @@ index 111c099..088bf62 100644
  		return EROFS
  	}
  	if err := destDir.checkName(newName); err != nil {
-@@ -1269,6 +1324,13 @@ func (d *Dir) Rename(oldName, newName string, destDir *Dir) error {
+@@ -1273,6 +1328,13 @@ func (d *Dir) Rename(oldName, newName string, destDir *Dir) error {
  				oldDir.rename(destDir, newDir)
  			}
  		}
@@ -1346,8 +1346,21 @@ index 0000000..536afb7
 +		return err == nil && string(data) == "after connecting"
 +	}, 5*time.Second, 10*time.Millisecond)
 +}
+diff --git a/vfs/dir_test.go b/vfs/dir_test.go
+index 9c6a766..6d0a509 100644
+--- a/vfs/dir_test.go
++++ b/vfs/dir_test.go
+@@ -924,7 +924,7 @@ func TestDirModTimeRace(t *testing.T) {
+ 	for range 2000 {
+ 		entries := fs.DirEntries{fs.NewDir("dir", time.Now())}
+ 		root.mu.Lock()
+-		err := root._readDirFromEntries(entries, nil, time.Now())
++		err := root._readDirFromEntries(entries, nil, time.Now(), false)
+ 		root.mu.Unlock()
+ 		require.NoError(t, err)
+ 	}
 diff --git a/vfs/file.go b/vfs/file.go
-index 11d63d8..d134f96 100644
+index bfd5286..3fd0290 100644
 --- a/vfs/file.go
 +++ b/vfs/file.go
 @@ -17,6 +17,7 @@ import (
@@ -1394,7 +1407,34 @@ index 11d63d8..d134f96 100644
  		// Update the node with the new details
  		fs.Debugf(f.Path(), "Updating file with %v %p", newObject, f)
  		// f.rename(destDir, newObject)
-@@ -435,6 +450,12 @@ func (f *File) Size() int64 {
+@@ -294,6 +309,7 @@ func (f *File) rename(ctx context.Context, destDir *Dir, newName string) error {
+ 	// rename the file object
+ 	dPath := destDir.Path()
+ 	f.mu.Lock()
++	oldDir, oldDPath, oldLeaf := f.d, f.dPath, f.leaf
+ 	f.d = destDir
+ 	f.dPath = dPath
+ 	f.leaf = newName
+@@ -313,7 +329,17 @@ func (f *File) rename(ctx context.Context, destDir *Dir, newName string) error {
+ 		return nil
+ 	}
+ 
+-	return renameCall(ctx)
++	err := renameCall(ctx)
++	if err != nil {
++		// Nothing was renamed, for example without a connection. Keep the
++		// old name, or the file would no longer find its cached copy.
++		f.mu.Lock()
++		if f.d == destDir && f.leaf == newName {
++			f.d, f.dPath, f.leaf = oldDir, oldDPath, oldLeaf
++		}
++		f.mu.Unlock()
++	}
++	return err
+ }
+ 
+ // addWriter adds a write handle to the file
+@@ -435,6 +461,12 @@ func (f *File) Size() int64 {
  		}
  	}
  
@@ -1407,7 +1447,7 @@ index 11d63d8..d134f96 100644
  	// if o is nil it isn't valid yet or there are writers, so return the size so far
  	if f._writingInProgress() {
  		return f.size.Load()
-@@ -451,10 +472,13 @@ func (f *File) SetModTime(modTime time.Time) error {
+@@ -451,10 +483,13 @@ func (f *File) SetModTime(modTime time.Time) error {
  	if f.d.vfs.Opt.NoModTime {
  		return nil
  	}
@@ -1422,7 +1462,7 @@ index 11d63d8..d134f96 100644
  	f.pendingModTime = modTime
  
  	// set the time of the file in the cache
-@@ -479,6 +503,9 @@ func (f *File) _applyPendingModTime() error {
+@@ -479,6 +514,9 @@ func (f *File) _applyPendingModTime() error {
  	}
  	defer func() { f.pendingModTime = time.Time{} }()
  
@@ -1432,7 +1472,7 @@ index 11d63d8..d134f96 100644
  	if f.o == nil {
  		return errors.New("cannot apply ModTime, file object is not available")
  	}
-@@ -545,6 +572,10 @@ func (f *File) setObject(o fs.Object) {
+@@ -545,6 +583,10 @@ func (f *File) setObject(o fs.Object) {
  	f.mu.Unlock()
  
  	// Release File.mu before calling Dir method
@@ -1443,7 +1483,7 @@ index 11d63d8..d134f96 100644
  	d.addObject(f)
  }
  
-@@ -617,7 +648,7 @@ func (f *File) openWrite(flags int) (fh *WriteFileHandle, err error) {
+@@ -617,7 +659,7 @@ func (f *File) openWrite(flags int) (fh *WriteFileHandle, err error) {
  	d := f.d
  	f.mu.RUnlock()
  
@@ -1452,7 +1492,7 @@ index 11d63d8..d134f96 100644
  		return nil, EROFS
  	}
  	// fs.Debugf(f.Path(), "File.openWrite")
-@@ -639,7 +670,7 @@ func (f *File) openRW(flags int) (fh *RWFileHandle, err error) {
+@@ -639,7 +681,7 @@ func (f *File) openRW(flags int) (fh *RWFileHandle, err error) {
  	f.mu.RUnlock()
  
  	// FIXME chunked
@@ -1461,7 +1501,7 @@ index 11d63d8..d134f96 100644
  		return nil, EROFS
  	}
  	// fs.Debugf(f.Path(), "File.openRW")
-@@ -664,11 +695,14 @@ func (f *File) Remove() (err error) {
+@@ -664,11 +706,14 @@ func (f *File) Remove() (err error) {
  	defer log.Trace(f.Path(), "")("err=%v", &err)
  	f.mu.RLock()
  	d := f.d
@@ -1478,7 +1518,7 @@ index 11d63d8..d134f96 100644
  
  	// Remove the object from the cache
  	wasWriting := false
-@@ -678,11 +712,15 @@ func (f *File) Remove() (err error) {
+@@ -678,11 +723,15 @@ func (f *File) Remove() (err error) {
  
  	f.muRW.Lock() // muRW must be locked before mu to avoid
  	f.mu.Lock()   // deadlock in RWFileHandle.openPending and .close
@@ -1496,6 +1536,64 @@ index 11d63d8..d134f96 100644
  	if err != nil {
  		if wasWriting {
  			// Ignore error deleting file if was writing it as it may not be uploaded yet
+diff --git a/vfs/file_rename_failed_test.go b/vfs/file_rename_failed_test.go
+new file mode 100644
+index 0000000..21fd762
+--- /dev/null
++++ b/vfs/file_rename_failed_test.go
+@@ -0,0 +1,52 @@
++package vfs
++
++import (
++	"context"
++	"errors"
++	"testing"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/vfs/vfscommon"
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++// A rename the remote refuses, for example without a connection, leaves the
++// file with its old name, folder and cached copy.
++func TestFileRenameFailedKeepsFile(t *testing.T) {
++	opt := vfscommon.Opt
++	opt.CacheMode = vfscommon.CacheModeFull
++	r, vfs := newTestVFSOpt(t, &opt)
++	r.WriteObject(context.Background(), "dir/file", "contents", t1)
++	r.WriteObject(context.Background(), "other/file2", "contents", t1)
++	if vfs.f.Features().Move == nil {
++		t.Skip("needs Move")
++	}
++	got, err := vfs.ReadFile("dir/file")
++	require.NoError(t, err)
++	assert.Equal(t, "contents", string(got))
++
++	features := vfs.f.Features()
++	oldMove := features.Move
++	features.Move = func(context.Context, fs.Object, string) (fs.Object, error) {
++		return nil, errors.New("no connection")
++	}
++	defer func() { features.Move = oldMove }()
++
++	for _, newPath := range []string{"dir/renamed", "other/file"} {
++		require.Error(t, vfs.Rename("dir/file", newPath))
++		node, err := vfs.Stat("dir/file")
++		require.NoError(t, err)
++		assert.Equal(t, "file", node.Name())
++		assert.Equal(t, "dir/file", node.Path())
++		assert.True(t, vfs.cache.Exists(node.(*File).CachePath()))
++		_, err = vfs.Stat(newPath)
++		assert.Equal(t, ENOENT, err)
++	}
++
++	features.Move = oldMove
++	require.NoError(t, vfs.Rename("dir/file", "dir/renamed"))
++	got, err = vfs.ReadFile("dir/renamed")
++	require.NoError(t, err)
++	assert.Equal(t, "contents", string(got))
++}
 diff --git a/vfs/pin_refresh.go b/vfs/pin_refresh.go
 new file mode 100644
 index 0000000..3881825
@@ -1970,7 +2068,7 @@ index 56b9c46..f78032e 100644
  	if fh.flags&os.O_APPEND != 0 {
  		fh.offset = size
 diff --git a/vfs/vfs.go b/vfs/vfs.go
-index 6c0cb7d..1abe102 100644
+index 2020bd1..0ae9d8d 100644
 --- a/vfs/vfs.go
 +++ b/vfs/vfs.go
 @@ -183,8 +183,11 @@ type VFS struct {
@@ -2042,7 +2140,7 @@ index 6c0cb7d..1abe102 100644
  	if vfs.cancelCache != nil {
  		vfs.cancelCache()
  		vfs.cancelCache = nil
-@@ -823,7 +855,7 @@ func (vfs *VFS) mkdir(name string, perm os.FileMode) (*Dir, error) {
+@@ -826,7 +858,7 @@ func (vfs *VFS) mkdir(name string, perm os.FileMode) (*Dir, error) {
  	// The root directory node always exists, but the directory it
  	// represents may not, so make that on the backend.
  	if strings.Trim(name, "/") == "" {
@@ -2362,7 +2460,7 @@ index 0000000..51512ec
 +	}
 +}
 diff --git a/vfs/vfscache/pin_file.go b/vfs/vfscache/pin_file.go
-index fea6cc2..1bcaa2c 100644
+index 2051dee..b858787 100644
 --- a/vfs/vfscache/pin_file.go
 +++ b/vfs/vfscache/pin_file.go
 @@ -127,6 +127,11 @@ func (c *Cache) SetPinned(name string, pinned bool) error {
@@ -2385,7 +2483,7 @@ index fea6cc2..1bcaa2c 100644
  	return nil
  }
  
-@@ -165,6 +171,8 @@ func (c *Cache) _movePins(oldName, newName string, dir bool) {
+@@ -178,6 +184,8 @@ func (c *Cache) _movePins(oldName, newName string, dir bool) {
  			continue
  		}
  		delete(c.pins, name)
@@ -2394,7 +2492,7 @@ index fea6cc2..1bcaa2c 100644
  		c.pins[target] = true
  		changed = true
  	}
-@@ -184,6 +192,7 @@ func (c *Cache) _forgetPin(name string) {
+@@ -197,6 +205,7 @@ func (c *Cache) _forgetPin(name string) {
  		return
  	}
  	delete(c.pins, name)

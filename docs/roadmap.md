@@ -31,9 +31,10 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 23 | Refresh open Dolphin folders after Drive events | Done (v0.4.0-rc8); checked by the maintainer in Dolphin with v0.4.0-rc10 |
 | 24 | Keep the drive out of Dolphin's Remote section | Done (v0.4.0-rc8); checked by the maintainer in Dolphin with v0.4.0-rc10 |
 | 25 | "Keep in cache" shows its state for several kept files | Not reproduced on 2026-12-03; watching |
-| 26 | Dolphin's context menu is slow the first time | Planned; only in `~/ProtonDrive`, to measure |
+| 26 | Dolphin's context menu is slow the first time | Not reproduced on 2026-12-23 with rclone v1.76.1; watching |
 | 27 | "Free cached space" in Dolphin, for temporary and kept files | Done (`c6bbbce`, `592be2e`); checked by the maintainer in Dolphin with v0.4.0-rc10 |
 | 28 | Cache actions and badges in other Linux file managers | Distant future (maintainer, 2026-12-03) |
+| 29 | Show a connection lost while the drive is mounted | Done (`047d98d`, `f300134`, `87abd8f`, `6a9dd9f`); checked by the maintainer with a test build on 2026-12-23. The drive stays writable and queues edits |
 
 ## Done
 
@@ -154,6 +155,7 @@ Pushes and pull requests run the syntax, desktop entry, controller, Qt, interfac
 
 - **Watch.** **Done**: [`proton-upstream.yml`](../.github/workflows/proton-upstream.yml) runs every Monday and fails (and so notifies the maintainer) when the *Current Status* section of the SDK README differs from `.github/proton/sdk-current-status.md` or a CLI newer than the pinned one is tagged (`cli/vX.Y.Z`). See [Testing](testing.md#continuous-integration). Record the date and migration notes here when Proton publishes them.
   - **2026-12-01:** the section (SDK commit `792634361d`, 2026-11-30) still says *end of 2026/early 2027*, an estimate that may shift, with no migration steps yet. The latest CLI is 0.9.0, the pinned one. rclone v1.76.0 (2026-11-06) is the latest rclone release, and its Proton Drive backend has had only maintenance commits since August 2026.
+  - **2026-12-23:** the pin moved to rclone v1.76.1 (2026-12-09), a maintenance and security release. It keeps the same `go-proton-api` and `Proton-API-Bridge` versions and does not add the new model.
 - **Upgrade as soon as upstream does.** When rclone releases a backend for the new model, update `rclone_version`/`rclone_commit`, port the patches (`docs/rclone-patches.md` § porting; the two backend patches and the module patches will need the most care), and update the CLI and its checksum. Check that the wrapper's `configure --from-proton-cli-session` still reads the CLI's session; if not, update `wrapper_commit` or the controller's sign-in.
 - **Prepare users.** **Started**: the README and the user guide (§9) ask users to keep the app up to date because versions that predate the change stop working. When the upgrade exists, name the first version that works with the new model and Proton's date there, and release it early, so Gear Lever offers it in time.
 - **If rclone lags:** consider contributing the backend change upstream; there is no safe way to keep the old model working after Proton's switch.

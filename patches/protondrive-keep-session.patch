@@ -1,5 +1,5 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index 54f40d8..733df47 100644
+index dd509ad..fc60742 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
 @@ -6,9 +6,15 @@ import (
@@ -18,7 +18,7 @@ index 54f40d8..733df47 100644
  	"time"
  
  	"github.com/coreos/go-semver/semver"
-@@ -222,12 +228,14 @@ type Options struct {
+@@ -223,12 +229,14 @@ type Options struct {
  
  // Fs represents a remote proton drive
  type Fs struct {
@@ -34,7 +34,7 @@ index 54f40d8..733df47 100644
  	pacer       *fs.Pacer                   // pacer for API calls
  	dirCache    *dircache.DirCache          // Map of directory path to directory id
  	protonDrive *protonDriveAPI.ProtonDrive // the Proton API bridging library
-@@ -255,6 +263,17 @@ type Object struct {
+@@ -256,6 +264,17 @@ type Object struct {
  // 429 rate-limit and 503 responses are retried inside go-proton-api's resty
  // layer (see catchTooManyRequests / catchRetryAfter) using the Retry-After
  // header, so we do not retry them again here.
@@ -52,7 +52,7 @@ index 54f40d8..733df47 100644
  func shouldRetry(ctx context.Context, err error) (bool, error) {
  	if fserrors.ContextError(ctx, &err) {
  		return false, err
-@@ -330,7 +349,6 @@ func getConfigMap(m configmap.Mapper) (uid, accessToken, refreshToken, saltedKey
+@@ -331,7 +350,6 @@ func getConfigMap(m configmap.Mapper) (uid, accessToken, refreshToken, saltedKey
  	if saltedKeyPass, ok = m.Get(clientSaltedKeyPassKey); !ok {
  		return
  	}
@@ -60,7 +60,7 @@ index 54f40d8..733df47 100644
  
  	// empty strings are considered "ok" by m.Get, which is not true business-wise
  	ok = accessToken != "" && uid != "" && refreshToken != "" && saltedKeyPass != ""
-@@ -351,14 +369,170 @@ func clearConfigMap(m configmap.Mapper) {
+@@ -352,14 +370,170 @@ func clearConfigMap(m configmap.Mapper) {
  	_saltedKeyPass = ""
  }
  
@@ -234,7 +234,7 @@ index 54f40d8..733df47 100644
  }
  
  func protonDriveAppVersionFromRcloneVersion(version string) string {
-@@ -492,15 +666,16 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+@@ -493,15 +667,16 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
  		config.ReusableCredential.RefreshToken = refreshToken
  		config.ReusableCredential.SaltedKeyPass = saltedKeyPass
  
@@ -258,7 +258,7 @@ index 54f40d8..733df47 100644
  		} else {
  			fs.Debugf(f, "Used cached credential to initialize the ProtonDrive API")
  			return protonDrive, nil
-@@ -522,7 +697,8 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+@@ -523,7 +698,8 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
  		}
  		config.FirstLoginCredential.TwoFA = code
  	}
@@ -268,7 +268,7 @@ index 54f40d8..733df47 100644
  	if err != nil {
  		return nil, fmt.Errorf("couldn't initialize a new proton drive instance: %w", err)
  	}
-@@ -534,7 +710,25 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+@@ -535,7 +711,25 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
  }
  
  // NewFs constructs an Fs from the path, container:path
@@ -295,7 +295,7 @@ index 54f40d8..733df47 100644
  	// pacer is not used in NewFs()
  	_mapper = m
  
-@@ -593,16 +787,23 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
+@@ -594,16 +788,23 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
  
  	protonDrive, err := newProtonDrive(ctx, f, opt, m)
  	if err != nil {
@@ -327,7 +327,7 @@ index 54f40d8..733df47 100644
  	err = f.dirCache.FindRoot(ctx, false)
  	if err != nil {
  		// if the root directory is not found, the initialization will still work
-@@ -647,9 +848,12 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
+@@ -648,9 +849,12 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
  
  // CleanUp deletes all files currently in trash
  func (f *Fs) CleanUp(ctx context.Context) error {
@@ -341,7 +341,7 @@ index 54f40d8..733df47 100644
  	})
  }
  
-@@ -660,6 +864,9 @@ func (f *Fs) CleanUp(ctx context.Context) error {
+@@ -661,6 +865,9 @@ func (f *Fs) CleanUp(ctx context.Context) error {
  // ErrorIsDir if possible without doing any extra work,
  // otherwise ErrorObjectNotFound.
  func (f *Fs) NewObject(ctx context.Context, remote string) (fs.Object, error) {
@@ -351,7 +351,7 @@ index 54f40d8..733df47 100644
  	return f.newObject(ctx, remote)
  }
  
-@@ -678,7 +885,7 @@ func (f *Fs) getObjectLink(ctx context.Context, remote string) (*proton.Link, er
+@@ -679,7 +886,7 @@ func (f *Fs) getObjectLink(ctx context.Context, remote string) (*proton.Link, er
  	var link *proton.Link
  	if err = f.pacer.Call(func() (bool, error) {
  		link, err = f.protonDrive.SearchByNameInActiveFolderByID(ctx, folderLinkID, leaf, true, false, proton.LinkStateActive)
@@ -360,7 +360,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -695,7 +902,7 @@ func (f *Fs) readMetaDataForLink(ctx context.Context, link *proton.Link) (*proto
+@@ -696,7 +903,7 @@ func (f *Fs) readMetaDataForLink(ctx context.Context, link *proton.Link) (*proto
  	var err error
  	if err = f.pacer.Call(func() (bool, error) {
  		fileSystemAttrs, err = f.protonDrive.GetActiveRevisionAttrs(ctx, link)
@@ -369,7 +369,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -756,6 +963,9 @@ func (f *Fs) newObject(ctx context.Context, remote string) (fs.Object, error) {
+@@ -757,6 +964,9 @@ func (f *Fs) newObject(ctx context.Context, remote string) (fs.Object, error) {
  // Notice that this function is expensive since everything on proton is encrypted
  // So having a remote with 10k files, during operations like sync, might take a while and lots of bandwidth!
  func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
@@ -379,7 +379,7 @@ index 54f40d8..733df47 100644
  	folderLinkID, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), false) // will handle ErrDirNotFound here
  	if err != nil {
  		return nil, err
-@@ -764,7 +974,7 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -765,7 +975,7 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  	var foldersAndFiles []*protonDriveAPI.ProtonDirectoryData
  	if err = f.pacer.Call(func() (bool, error) {
  		foldersAndFiles, err = f.protonDrive.ListDirectory(ctx, folderLinkID)
@@ -388,7 +388,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -800,7 +1010,7 @@ func (f *Fs) FindLeaf(ctx context.Context, pathID, leaf string) (string, bool, e
+@@ -801,7 +1011,7 @@ func (f *Fs) FindLeaf(ctx context.Context, pathID, leaf string) (string, bool, e
  	var err error
  	if err = f.pacer.Call(func() (bool, error) {
  		link, err = f.protonDrive.SearchByNameInActiveFolderByID(ctx, pathID, leaf, false, true, proton.LinkStateActive)
@@ -397,7 +397,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return "", false, err
  	}
-@@ -822,7 +1032,7 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
+@@ -823,7 +1033,7 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
  	var err error
  	if err = f.pacer.Call(func() (bool, error) {
  		newID, err = f.protonDrive.CreateNewFolderByID(ctx, pathID, leaf)
@@ -406,7 +406,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return "", err
  	}
-@@ -840,6 +1050,9 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
+@@ -841,6 +1051,9 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
  // will return the object and the error, otherwise will return
  // nil and the error
  func (f *Fs) Put(ctx context.Context, in io.Reader, src fs.ObjectInfo, options ...fs.OpenOption) (fs.Object, error) {
@@ -416,7 +416,7 @@ index 54f40d8..733df47 100644
  	size := src.Size()
  	if size < 0 {
  		return nil, errCanNotUploadFileWithUnknownSize
-@@ -902,6 +1115,9 @@ func (f *Fs) createObject(ctx context.Context, remote string, modTime time.Time,
+@@ -903,6 +1116,9 @@ func (f *Fs) createObject(ctx context.Context, remote string, modTime time.Time,
  //
  // Shouldn't return an error if it already exists
  func (f *Fs) Mkdir(ctx context.Context, dir string) error {
@@ -426,7 +426,7 @@ index 54f40d8..733df47 100644
  	_, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), true)
  	return err
  }
-@@ -910,6 +1126,9 @@ func (f *Fs) Mkdir(ctx context.Context, dir string) error {
+@@ -911,6 +1127,9 @@ func (f *Fs) Mkdir(ctx context.Context, dir string) error {
  //
  // Return an error if it doesn't exist or isn't empty
  func (f *Fs) Rmdir(ctx context.Context, dir string) error {
@@ -436,7 +436,7 @@ index 54f40d8..733df47 100644
  	folderLinkID, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), false)
  	if err == fs.ErrorDirNotFound {
  		return fmt.Errorf("[Rmdir] cannot find LinkID for dir %s (%s)", dir, f.sanitizePath(dir))
-@@ -919,7 +1138,7 @@ func (f *Fs) Rmdir(ctx context.Context, dir string) error {
+@@ -920,7 +1139,7 @@ func (f *Fs) Rmdir(ctx context.Context, dir string) error {
  
  	if err = f.pacer.Call(func() (bool, error) {
  		err = f.protonDrive.MoveFolderToTrashByID(ctx, folderLinkID, true)
@@ -445,7 +445,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return err
  	}
-@@ -937,6 +1156,9 @@ func (f *Fs) Precision() time.Duration {
+@@ -938,6 +1157,9 @@ func (f *Fs) Precision() time.Duration {
  // DirCacheFlush resets the directory cache - used in testing
  // as an optional interface
  func (f *Fs) DirCacheFlush() {
@@ -455,7 +455,7 @@ index 54f40d8..733df47 100644
  	f.dirCache.ResetRoot()
  	f.protonDrive.ClearCache()
  }
-@@ -948,11 +1170,14 @@ func (f *Fs) Hashes() hash.Set {
+@@ -949,11 +1171,14 @@ func (f *Fs) Hashes() hash.Set {
  
  // About gets quota information
  func (f *Fs) About(ctx context.Context) (*fs.Usage, error) {
@@ -471,7 +471,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -1002,6 +1227,7 @@ func (o *Object) Hash(ctx context.Context, t hash.Type) (string, error) {
+@@ -1003,6 +1228,7 @@ func (o *Object) Hash(ctx context.Context, t hash.Type) (string, error) {
  
  	// sha1 not cached: we fetch and try to obtain the sha1 of the link
  	fileSystemAttrs, err := o.fs.protonDrive.GetActiveRevisionAttrsByID(ctx, o.ID())
@@ -479,7 +479,7 @@ index 54f40d8..733df47 100644
  	if err != nil {
  		return "", err
  	}
-@@ -1069,7 +1295,7 @@ func (o *Object) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadClo
+@@ -1070,7 +1296,7 @@ func (o *Object) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadClo
  	var err error
  	if err = o.fs.pacer.Call(func() (bool, error) {
  		reader, sizeOnServer, fileSystemAttrs, err = o.fs.protonDrive.DownloadFileByID(ctx, o.id, offset)
@@ -488,7 +488,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -1115,7 +1341,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
+@@ -1116,7 +1342,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
  	var fileSystemAttrs *proton.RevisionXAttrCommon
  	if err = o.fs.pacer.CallNoRetry(func() (bool, error) {
  		linkID, fileSystemAttrs, err = o.fs.protonDrive.UploadFileByReader(ctx, folderLinkID, leaf, modTime, in, 0)
@@ -497,7 +497,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return err
  	}
-@@ -1143,7 +1369,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
+@@ -1144,7 +1370,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
  func (o *Object) Remove(ctx context.Context) error {
  	return o.fs.pacer.Call(func() (bool, error) {
  		err := o.fs.protonDrive.MoveFileToTrashByID(ctx, o.id)
@@ -506,7 +506,7 @@ index 54f40d8..733df47 100644
  	})
  }
  
-@@ -1159,6 +1385,9 @@ func (o *Object) ID() string {
+@@ -1160,6 +1386,9 @@ func (o *Object) ID() string {
  //
  // Return an error if it doesn't exist
  func (f *Fs) Purge(ctx context.Context, dir string) error {
@@ -516,7 +516,7 @@ index 54f40d8..733df47 100644
  	root := path.Join(f.root, dir)
  	if root == "" {
  		// we can't remove the root directory, but we can list the directory and delete every folder and file in here
-@@ -1172,7 +1401,7 @@ func (f *Fs) Purge(ctx context.Context, dir string) error {
+@@ -1173,7 +1402,7 @@ func (f *Fs) Purge(ctx context.Context, dir string) error {
  
  	if err = f.pacer.Call(func() (bool, error) {
  		err = f.protonDrive.MoveFolderToTrashByID(ctx, folderLinkID, false)
@@ -525,7 +525,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return err
  	}
-@@ -1188,9 +1417,12 @@ func (o *Object) MimeType(ctx context.Context) string {
+@@ -1189,9 +1418,12 @@ func (o *Object) MimeType(ctx context.Context) string {
  
  // Disconnect the current user
  func (f *Fs) Disconnect(ctx context.Context) error {
@@ -539,7 +539,7 @@ index 54f40d8..733df47 100644
  	})
  }
  
-@@ -1204,6 +1436,9 @@ func (f *Fs) Disconnect(ctx context.Context) error {
+@@ -1205,6 +1437,9 @@ func (f *Fs) Disconnect(ctx context.Context) error {
  //
  // If it isn't possible then return fs.ErrorCantMove
  func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object, error) {
@@ -549,7 +549,7 @@ index 54f40d8..733df47 100644
  	srcObj, ok := src.(*Object)
  	if !ok {
  		fs.Debugf(src, "Can't move - not same remote type")
-@@ -1229,7 +1464,7 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
+@@ -1230,7 +1465,7 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
  	}
  	if err = f.pacer.Call(func() (bool, error) {
  		err = f.protonDrive.MoveFileByID(ctx, srcObj.id, dstDirectoryID, dstLeaf)
@@ -558,7 +558,7 @@ index 54f40d8..733df47 100644
  	}); err != nil {
  		return nil, err
  	}
-@@ -1248,6 +1483,9 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
+@@ -1249,6 +1484,9 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
  //
  // If destination exists then return fs.ErrorDirExists
  func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string) error {
@@ -568,7 +568,7 @@ index 54f40d8..733df47 100644
  	srcFs, ok := src.(*Fs)
  	if !ok {
  		fs.Debugf(srcFs, "Can't move directory - not same remote type")
-@@ -1261,7 +1499,7 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1262,7 +1500,7 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
  
  	if err = f.pacer.Call(func() (bool, error) {
  		err = f.protonDrive.MoveFolderByID(ctx, srcID, dstDirectoryID, dstLeaf)

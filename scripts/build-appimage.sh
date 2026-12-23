@@ -21,8 +21,8 @@ trap 'rm -rf -- "$work"' EXIT
 app="$work/PositronDrive.AppDir"
 go_cmd=${GO:-go}
 wrapper_commit=9f74ae53f47bd7a99304c2353f9d756e9cb91e78
-rclone_version=v1.76.0
-rclone_commit=e982ff36668f5130d94b4f70409babb3d964df42
+rclone_version=v1.76.1
+rclone_commit=90b51bb9bccc1df9ab0edb9524b30345315ab00b
 command -v rsvg-convert >/dev/null ||
     { printf '%s\n' 'Install rsvg-convert (librsvg) to render the app icon.' >&2; exit 1; }
 mkdir -p "$app/usr/bin" "$app/usr/share/licenses" "$app/usr/share/source"

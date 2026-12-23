@@ -251,7 +251,17 @@ esac
         || problem->isVisible()) {
         return 62;
     }
-    if (!QFile::remove(home.path() + "/mounted") || !waitFor([&] { return alerts.size() == 6; })
+    // Losing the connection while mounted keeps the drive writable, and says so.
+    const QString disconnected = "No connection to Proton Drive. Files in the cache can be opened and edited; the changes are uploaded when the connection returns.";
+    if (!writeFile("problem", "disconnected\n") || !waitFor([&] { return alerts.size() == 6; })
+        || alerts.last() != disconnected || !problem->isVisible() || problem->text() != disconnected) {
+        return 121;
+    }
+    if (!QFile::remove(home.path() + "/problem") || !waitFor([&] { return alerts.size() == 7; })
+        || alerts.last() != "The connection to Proton Drive is back." || problem->isVisible()) {
+        return 122;
+    }
+    if (!QFile::remove(home.path() + "/mounted") || !waitFor([&] { return alerts.size() == 8; })
         || alerts.last() != "The drive is no longer mounted.") {
         return 63;
     }
@@ -558,6 +568,7 @@ esac
         if (!filled(stateIcon(base, -1, "none"), 18, 7, Qt::black) || !filled(mounted, 3, 15, Qt::black)
             || !filled(mounted, 18, 7, stateGreen) || !cut(mounted, 16, 5) || !cut(mounted, 16, 6)
             || !filled(unmounted, 18, 7, stateRed) || !cut(unmounted, 15, 5) || !filled(unmounted, 16, 7, stateRed)
+            || !filled(stateIcon(base, 1, "disconnected"), 18, 7, stateAmber)
             || !filled(offline, 18, 7, stateAmber) || !cut(offline, 16, 6)
             || !filled(expired, 18, 7, stateRed) || !cut(expired, 16, 4) || !filled(expired, 14, 5, stateRed)
             || !filled(failed, 18, 7, stateRed) || !cut(failed, 16, 4)) {

@@ -1,12 +1,13 @@
 diff --git a/backend/protondrive/protondrive.go b/backend/protondrive/protondrive.go
-index 733df47..b0511f4 100644
+index fc60742..5f3ddd4 100644
 --- a/backend/protondrive/protondrive.go
 +++ b/backend/protondrive/protondrive.go
-@@ -239,6 +239,13 @@ type Fs struct {
+@@ -240,6 +240,14 @@ type Fs struct {
  	pacer       *fs.Pacer                   // pacer for API calls
  	dirCache    *dircache.DirCache          // Map of directory path to directory id
  	protonDrive *protonDriveAPI.ProtonDrive // the Proton API bridging library
 +	fileParents *linkParents                // folder of each listed file, for ChangeNotify
++	connection  *connectionWatch            // whether Proton Drive can be reached now
 +}
 +
 +// linkParents maps the link ID of a file to the link ID of its folder.
@@ -16,16 +17,83 @@ index 733df47..b0511f4 100644
  }
  
  // Object describes an object
-@@ -772,6 +779,8 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
+@@ -266,6 +274,9 @@ type Object struct {
+ // header, so we do not retry them again here.
+ func (f *Fs) shouldRetry(ctx context.Context, err error) (bool, error) {
+ 	f.checkSession(err)
++	if err != nil && f.connection.lostForLong() {
++		return false, err
++	}
+ 	return shouldRetry(ctx, err)
+ }
+ 
+@@ -452,6 +463,19 @@ func (f *Fs) checkConnected() error {
+ 	}
+ }
+ 
++// checkReachable returns an error while Proton Drive cannot be reached, so
++// that operations fail at once, and the VFS falls back on saved listings and
++// cached files, instead of keeping the user waiting.
++func (f *Fs) checkReachable() error {
++	if err := f.checkConnected(); err != nil {
++		return err
++	}
++	if f.connection.isLost() {
++		return errConnectionLost
++	}
++	return nil
++}
++
+ // WritesBlocked reports whether f has not reached Proton Drive yet, so the
+ // VFS refuses changes instead of queueing them.
+ func (f *Fs) WritesBlocked() bool {
+@@ -645,7 +669,7 @@ func newProtonDrive(ctx context.Context, f *Fs, opt *Options, m configmap.Mapper
+ 	// Route HTTP through rclone's transport so global flags such as
+ 	// --dump headers, --no-check-certificate, --user-agent, --bind,
+ 	// --ca-cert and --header all take effect against Proton Drive.
+-	config.Transport = fshttp.NewTransport(ctx)
++	config.Transport = newTransport(ctx, f.connection)
+ 
+ 	// Route bridge and go-proton-api log output through rclone's
+ 	// logging system so it honours -v / -vv and --log-file.
+@@ -773,6 +797,9 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
  		opt:   *opt,
  		ci:    ci,
  		pacer: fs.NewPacer(ctx, pacer.NewDefault(pacer.MinSleep(minSleep), pacer.MaxSleep(maxSleep), pacer.DecayConstant(decayConstant))),
 +
 +		fileParents: &linkParents{parents: make(map[string]string)},
++		connection:  &connectionWatch{},
  	}
  
  	f.features = (&fs.Features{
-@@ -976,6 +985,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -849,7 +876,7 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (_ fs.Fs,
+ 
+ // CleanUp deletes all files currently in trash
+ func (f *Fs) CleanUp(ctx context.Context) error {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return err
+ 	}
+ 	return f.pacer.Call(func() (bool, error) {
+@@ -865,7 +892,7 @@ func (f *Fs) CleanUp(ctx context.Context) error {
+ // ErrorIsDir if possible without doing any extra work,
+ // otherwise ErrorObjectNotFound.
+ func (f *Fs) NewObject(ctx context.Context, remote string) (fs.Object, error) {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return nil, err
+ 	}
+ 	return f.newObject(ctx, remote)
+@@ -964,7 +991,7 @@ func (f *Fs) newObject(ctx context.Context, remote string) (fs.Object, error) {
+ // Notice that this function is expensive since everything on proton is encrypted
+ // So having a remote with 10k files, during operations like sync, might take a while and lots of bandwidth!
+ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return nil, err
+ 	}
+ 	folderLinkID, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), false) // will handle ErrDirNotFound here
+@@ -977,6 +1004,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  		foldersAndFiles, err = f.protonDrive.ListDirectory(ctx, folderLinkID)
  		return f.shouldRetry(ctx, err)
  	}); err != nil {
@@ -35,7 +103,7 @@ index 733df47..b0511f4 100644
  		return nil, err
  	}
  
-@@ -992,6 +1004,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
+@@ -993,6 +1023,9 @@ func (f *Fs) List(ctx context.Context, dir string) (fs.DirEntries, error) {
  			if err != nil {
  				return nil, err
  			}
@@ -45,18 +113,404 @@ index 733df47..b0511f4 100644
  			entries = append(entries, obj)
  		}
  	}
-@@ -1510,12 +1525,135 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+@@ -1051,7 +1084,7 @@ func (f *Fs) CreateDir(ctx context.Context, pathID, leaf string) (string, error)
+ // will return the object and the error, otherwise will return
+ // nil and the error
+ func (f *Fs) Put(ctx context.Context, in io.Reader, src fs.ObjectInfo, options ...fs.OpenOption) (fs.Object, error) {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return nil, err
+ 	}
+ 	size := src.Size()
+@@ -1116,7 +1149,7 @@ func (f *Fs) createObject(ctx context.Context, remote string, modTime time.Time,
+ //
+ // Shouldn't return an error if it already exists
+ func (f *Fs) Mkdir(ctx context.Context, dir string) error {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return err
+ 	}
+ 	_, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), true)
+@@ -1127,7 +1160,7 @@ func (f *Fs) Mkdir(ctx context.Context, dir string) error {
+ //
+ // Return an error if it doesn't exist or isn't empty
+ func (f *Fs) Rmdir(ctx context.Context, dir string) error {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return err
+ 	}
+ 	folderLinkID, err := f.dirCache.FindDir(ctx, f.sanitizePath(dir), false)
+@@ -1171,7 +1204,7 @@ func (f *Fs) Hashes() hash.Set {
+ 
+ // About gets quota information
+ func (f *Fs) About(ctx context.Context) (*fs.Usage, error) {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return nil, err
+ 	}
+ 	var user *proton.User
+@@ -1226,6 +1259,9 @@ func (o *Object) Hash(ctx context.Context, t hash.Type) (string, error) {
+ 		return strings.ToLower(*o.digests), nil
+ 	}
+ 
++	if err := o.fs.checkReachable(); err != nil {
++		return "", err
++	}
+ 	// sha1 not cached: we fetch and try to obtain the sha1 of the link
+ 	fileSystemAttrs, err := o.fs.protonDrive.GetActiveRevisionAttrsByID(ctx, o.ID())
+ 	o.fs.checkSession(err)
+@@ -1289,6 +1325,12 @@ func (o *Object) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadClo
+ 		}
+ 	}
+ 
++	// A short interruption is waited out, as reading applications would
++	// otherwise see an error.
++	if o.fs.connection.lostForLong() {
++		return nil, errConnectionLost
++	}
++
+ 	// download and decrypt the file
+ 	var reader io.ReadCloser
+ 	var fileSystemAttrs *protonDriveAPI.FileSystemAttrs
+@@ -1331,6 +1373,10 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
+ 		return errCanNotUploadFileWithUnknownSize
+ 	}
+ 
++	if err := o.fs.checkReachable(); err != nil {
++		return err
++	}
++
+ 	remote := o.Remote()
+ 	leaf, folderLinkID, err := o.fs.dirCache.FindPath(ctx, o.fs.sanitizePath(remote), true)
+ 	if err != nil {
+@@ -1368,6 +1414,9 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
+ 
+ // Remove an object
+ func (o *Object) Remove(ctx context.Context) error {
++	if err := o.fs.checkReachable(); err != nil {
++		return err
++	}
+ 	return o.fs.pacer.Call(func() (bool, error) {
+ 		err := o.fs.protonDrive.MoveFileToTrashByID(ctx, o.id)
+ 		return o.fs.shouldRetry(ctx, err)
+@@ -1386,7 +1435,7 @@ func (o *Object) ID() string {
+ //
+ // Return an error if it doesn't exist
+ func (f *Fs) Purge(ctx context.Context, dir string) error {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return err
+ 	}
+ 	root := path.Join(f.root, dir)
+@@ -1437,7 +1486,7 @@ func (f *Fs) Disconnect(ctx context.Context) error {
+ //
+ // If it isn't possible then return fs.ErrorCantMove
+ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object, error) {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return nil, err
+ 	}
+ 	srcObj, ok := src.(*Object)
+@@ -1484,7 +1533,7 @@ func (f *Fs) Move(ctx context.Context, src fs.Object, remote string) (fs.Object,
+ //
+ // If destination exists then return fs.ErrorDirExists
+ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string) error {
+-	if err := f.checkConnected(); err != nil {
++	if err := f.checkReachable(); err != nil {
+ 		return err
+ 	}
+ 	srcFs, ok := src.(*Fs)
+@@ -1510,6 +1559,424 @@ func (f *Fs) DirMove(ctx context.Context, src fs.Fs, srcRemote, dstRemote string
+ 	return nil
  }
  
- // Check the interfaces are satisfied
++// Timings of the connection checks.
++var (
++	// How soon events are read again after Proton Drive could not be
++	// reached, instead of waiting for the next poll.
++	connectionRecheck = 5 * time.Second
++	// How long a lost connection is waited for before the requests under
++	// way are ended and file contents are no longer asked for.
++	lostGrace = 10 * time.Second
++	// How often to look for a route to the internet.
++	routeCheck = 2 * time.Second
++	// An HTTP/2 connection silent for pingAfter is pinged, and closed when
++	// no answer comes within pingTimeout. When the network drops, requests
++	// on an open connection otherwise wait for many minutes.
++	pingAfter   = 15 * time.Second
++	pingTimeout = 30 * time.Second
++)
++
++// errConnectionLost is returned while Proton Drive cannot be reached.
++var errConnectionLost = errors.New("no connection to Proton Drive")
++
++// watchedTransport is rclone's transport with dead connections detected. It
++// lets connectionWatch end the requests that wait on a lost connection.
++type watchedTransport struct {
++	*fshttp.Transport
++	connection *connectionWatch
++}
++
++func newTransport(ctx context.Context, connection *connectionWatch) http.RoundTripper {
++	t := fshttp.NewTransportCustom(ctx, func(t *http.Transport) {
++		if t.HTTP2 == nil {
++			t.HTTP2 = &http.HTTP2Config{}
++		}
++		t.HTTP2.SendPingTimeout = pingAfter
++		t.HTTP2.PingTimeout = pingTimeout
++	})
++	connection.setCloseIdle(t.CloseIdleConnections)
++	return &watchedTransport{Transport: t, connection: connection}
++}
++
++// RoundTrip only lets GET requests be ended early: the others change
++// something, and ending the one that renews the session could lose it.
++func (t *watchedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
++	if req.Method != http.MethodGet {
++		return t.Transport.RoundTrip(req)
++	}
++	ctx, cancel := context.WithCancelCause(req.Context())
++	forget := t.connection.track(cancel)
++	res, err := t.Transport.RoundTrip(req.WithContext(ctx))
++	if err != nil {
++		forget()
++		if errors.Is(context.Cause(ctx), errConnectionLost) {
++			err = errConnectionLost
++		}
++		cancel(nil)
++		return nil, err
++	}
++	res.Body = &watchedBody{ReadCloser: res.Body, ctx: ctx, done: func() {
++		forget()
++		cancel(nil)
++	}}
++	return res, nil
++}
++
++// watchedBody is the body of a response whose request can be ended early.
++type watchedBody struct {
++	io.ReadCloser
++	ctx  context.Context
++	done func()
++}
++
++func (b *watchedBody) Read(p []byte) (int, error) {
++	n, err := b.ReadCloser.Read(p)
++	if err != nil && err != io.EOF && errors.Is(context.Cause(b.ctx), errConnectionLost) {
++		err = errConnectionLost
++	}
++	return n, err
++}
++
++func (b *watchedBody) Close() error {
++	defer b.done()
++	return b.ReadCloser.Close()
++}
++
++// hasRoute reports whether the system has a route to the internet.
++// Connecting a UDP socket only looks up the route: nothing is sent. The
++// addresses are reserved for documentation, so only a default route has them.
++var hasRoute = func() bool {
++	for _, address := range []string{"192.0.2.1:443", "[2001:db8::1]:443"} {
++		if conn, err := net.Dial("udp", address); err == nil {
++			_ = conn.Close()
++			return true
++		}
++	}
++	return false
++}
++
++// connectionWatch follows whether Proton Drive can be reached once f has
++// connected, and reports the loss of the connection. It does not block
++// writes: the VFS queues them until the connection returns.
++type connectionWatch struct {
++	mu        sync.Mutex
++	failures  int  // consecutive requests that did not reach Proton Drive
++	lost      bool // "disconnected" is the reported state
++	routeSeen bool // there was a route since Proton Drive last answered
++	routeDown bool // the route has gone since
++
++	lostLong   bool        // lost for longer than lostGrace
++	graceTimer *time.Timer // sets lostLong
++	nextID     int
++	requests   map[int]context.CancelCauseFunc // GET requests under way
++	closeIdle  func()                          // closes unused connections
++}
++
++// setLost reports "disconnected" once. Call with c.mu held.
++func (c *connectionWatch) setLost() {
++	if c.lost {
++		return
++	}
++	c.lost = true
++	reportBackendState("disconnected")
++	var timer *time.Timer
++	timer = time.AfterFunc(lostGrace, func() {
++		c.mu.Lock()
++		defer c.mu.Unlock()
++		// The connection may have returned, and been lost again, while
++		// this waited for the lock.
++		if !c.lost || c.graceTimer != timer {
++			return
++		}
++		c.lostLong = true
++		for id, cancel := range c.requests {
++			cancel(errConnectionLost)
++			delete(c.requests, id)
++		}
++	})
++	c.graceTimer = timer
++}
++
++// isLost reports whether Proton Drive cannot be reached now.
++func (c *connectionWatch) isLost() bool {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	return c.lost
++}
++
++// lostForLong reports whether that has lasted for longer than lostGrace.
++func (c *connectionWatch) lostForLong() bool {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	return c.lostLong
++}
++
++func (c *connectionWatch) setCloseIdle(closeIdle func()) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	c.closeIdle = closeIdle
++}
++
++// closeIdleConnections makes the next request open a new connection rather
++// than wait on one that may have died with the network.
++func (c *connectionWatch) closeIdleConnections() {
++	c.mu.Lock()
++	closeIdle := c.closeIdle
++	c.mu.Unlock()
++	if closeIdle != nil {
++		closeIdle()
++	}
++}
++
++// track registers a request to end once the connection has been lost for
++// longer than lostGrace, and returns the function that forgets it. Requests
++// made after that, to find out whether the connection is back, are not ended.
++func (c *connectionWatch) track(cancel context.CancelCauseFunc) (forget func()) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.lostLong {
++		return func() {}
++	}
++	if c.requests == nil {
++		c.requests = make(map[int]context.CancelCauseFunc)
++	}
++	c.nextID++
++	id := c.nextID
++	c.requests[id] = cancel
++	return func() {
++		c.mu.Lock()
++		defer c.mu.Unlock()
++		delete(c.requests, id)
++	}
++}
++
++// observe records the result of a request and returns whether to check again
++// soon. One failure may be a passing glitch, so it takes two in a row to
++// report "disconnected". Any answer from Proton Drive, even an error, means
++// the connection is back.
++func (c *connectionWatch) observe(err error) (recheck bool) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	state := backendState(err)
++	if state == "offline" {
++		c.failures++
++		if c.failures >= 2 {
++			c.setLost()
++		}
++		return true
++	}
++	c.failures = 0
++	// Proton Drive may be reachable without a default route (a proxy), so
++	// only a route that goes away from now on counts.
++	c.routeSeen = false
++	if c.lost {
++		c.lost, c.lostLong = false, false
++		c.graceTimer.Stop()
++		if state != "signin" {
++			state = "ok"
++		}
++		reportBackendState(state)
++	}
++	return false
++}
++
++// observeRoute records whether there is a route to the internet. Losing it
++// is reported at once; it returns true when the route is back, so Proton
++// Drive should be checked now.
++func (c *connectionWatch) observeRoute(route bool) (back bool) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if route {
++		back = c.routeDown
++		c.routeSeen, c.routeDown = true, false
++		return back
++	}
++	if c.routeSeen {
++		c.routeDown = true
++		c.setLost()
++	}
++	return false
++}
++
++// watchRoute checks the route until done is closed, and signals back when it
++// returns. It runs beside the requests for events, which may be waiting on a
++// connection that has died.
++func (c *connectionWatch) watchRoute(connected, done <-chan struct{}, back chan<- struct{}) {
++	select {
++	case <-connected:
++	case <-done:
++		return
++	}
++	ticker := time.NewTicker(routeCheck)
++	defer ticker.Stop()
++	for {
++		if c.observeRoute(hasRoute()) {
++			select {
++			case back <- struct{}{}:
++			default:
++			}
++		}
++		select {
++		case <-ticker.C:
++		case <-done:
++			return
++		}
++	}
++}
++
 +// ChangeNotify calls notifyFunc with the folders whose contents changed on
 +// Proton Drive, read from the events of the volume every pollInterval.
 +func (f *Fs) ChangeNotify(ctx context.Context, notifyFunc func(string, fs.EntryType), pollIntervalChan <-chan time.Duration) {
 +	go func() {
 +		// Reading the latest event ID first means changes made from now on
 +		// are reported, even before the first tick.
++		var recheckC <-chan time.Time
++		routeBack := make(chan struct{}, 1)
++		if os.Getenv(backendStateEnv) != "" {
++			done := make(chan struct{})
++			defer close(done)
++			go f.connection.watchRoute(f.connected, done, routeBack)
++		}
++		observe := func(err error) {
++			recheckC = nil
++			if f.connection.observe(err) {
++				recheckC = time.After(connectionRecheck)
++			}
++		}
 +		readLatest := func() string {
 +			eventID, err := f.protonDrive.GetLatestVolumeEventID(ctx)
++			observe(err)
 +			if err != nil {
 +				f.checkSession(err)
 +				fs.Infof(f, "Failed to read the latest Proton Drive event: %v", err)
@@ -73,6 +527,31 @@ index 733df47..b0511f4 100644
 +
 +		var ticker *time.Ticker
 +		var tickerC <-chan time.Time
++		poll := func() {
++			if connectedC != nil {
++				return
++			}
++			if f.connection.isLost() {
++				f.connection.closeIdleConnections()
++			}
++			if eventID == "" {
++				eventID = readLatest()
++				return
++			}
++			// Errors, for example while offline, keep eventID, so the
++			// changes are read once Proton Drive can be reached again.
++			event, err := f.protonDrive.GetVolumeEvents(ctx, eventID)
++			observe(err)
++			if err != nil {
++				f.checkSession(err)
++				fs.Infof(f, "Failed to read Proton Drive events: %v", err)
++				return
++			}
++			eventID = event.EventID
++			for _, dir := range f.changedDirs(event) {
++				notifyFunc(dir, fs.EntryDirectory)
++			}
++		}
 +		for {
 +			select {
 +			case <-connectedC:
@@ -97,24 +576,16 @@ index 733df47..b0511f4 100644
 +					tickerC = ticker.C
 +				}
 +			case <-tickerC:
-+				if connectedC != nil {
-+					continue
++				poll()
++			case <-routeBack:
++				if tickerC != nil {
++					poll()
 +				}
-+				if eventID == "" {
-+					eventID = readLatest()
-+					continue
-+				}
-+				// Errors, for example while offline, keep eventID, so the
-+				// changes are read once Proton Drive can be reached again.
-+				event, err := f.protonDrive.GetVolumeEvents(ctx, eventID)
-+				if err != nil {
-+					f.checkSession(err)
-+					fs.Infof(f, "Failed to read Proton Drive events: %v", err)
-+					continue
-+				}
-+				eventID = event.EventID
-+				for _, dir := range f.changedDirs(event) {
-+					notifyFunc(dir, fs.EntryDirectory)
++			case <-recheckC:
++				recheckC = nil
++				// Polling may have been turned off meanwhile.
++				if tickerC != nil {
++					poll()
 +				}
 +			}
 +		}
@@ -171,9 +642,10 @@ index 733df47..b0511f4 100644
 +	return dirs
 +}
 +
+ // Check the interfaces are satisfied
  var (
  	_ fs.Fs              = (*Fs)(nil)
- 	_ fs.Mover           = (*Fs)(nil)
+@@ -1517,6 +1984,7 @@ var (
  	_ fs.DirMover        = (*Fs)(nil)
  	_ fs.DirCacheFlusher = (*Fs)(nil)
  	_ fs.Abouter         = (*Fs)(nil)
@@ -182,18 +654,33 @@ index 733df47..b0511f4 100644
  	_ fs.MimeTyper       = (*Object)(nil)
  	_ fs.IDer            = (*Object)(nil)
 diff --git a/backend/protondrive/protondrive_internal_test.go b/backend/protondrive/protondrive_internal_test.go
-index f64702b..2bfc1fd 100644
+index f64702b..8e40eac 100644
 --- a/backend/protondrive/protondrive_internal_test.go
 +++ b/backend/protondrive/protondrive_internal_test.go
-@@ -17,6 +17,7 @@ import (
+@@ -6,17 +6,22 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"net"
++	"net/http"
++	"net/http/httptest"
+ 	"net/url"
+ 	"os"
+ 	"path/filepath"
+ 	"regexp"
+ 	"strings"
++	"sync/atomic"
+ 	"testing"
+ 	"time"
+ 
  	"github.com/rclone/go-proton-api"
  	"github.com/rclone/rclone/fs"
  	"github.com/rclone/rclone/fs/config/configmap"
++	"github.com/rclone/rclone/fs/hash"
 +	"github.com/rclone/rclone/lib/dircache"
  	"github.com/stretchr/testify/assert"
  	"github.com/stretchr/testify/require"
  )
-@@ -293,3 +294,103 @@ func TestDeAuthReportsSignin(t *testing.T) {
+@@ -293,3 +298,340 @@ func TestDeAuthReportsSignin(t *testing.T) {
  	require.NoError(t, err)
  	assert.Equal(t, "signin\n", string(state))
  }
@@ -281,7 +768,7 @@ index f64702b..2bfc1fd 100644
 +// Before an offline start connects, ChangeNotify must accept the poll
 +// interval at once, as the VFS waits for that, and must not use the client.
 +func TestChangeNotifyWaitsForConnection(t *testing.T) {
-+	f := &Fs{connected: make(chan struct{}), fileParents: &linkParents{parents: make(map[string]string)}}
++	f := &Fs{connected: make(chan struct{}), connection: &connectionWatch{}, fileParents: &linkParents{parents: make(map[string]string)}}
 +	ctx, cancel := context.WithCancel(context.Background())
 +	defer cancel()
 +	intervals := make(chan time.Duration)
@@ -296,4 +783,241 @@ index f64702b..2bfc1fd 100644
 +	// Ticks while unconnected would panic on the nil client if they used it.
 +	time.Sleep(50 * time.Millisecond)
 +	close(intervals)
++}
++
++// Losing the connection while mounted is reported after two failures in a
++// row, and any answer from Proton Drive ends it.
++func TestConnectionWatch(t *testing.T) {
++	name := filepath.Join(t.TempDir(), "backend-state")
++	t.Setenv(backendStateEnv, name)
++	reportBackendState("ok")
++	state := func() string {
++		data, err := os.ReadFile(name)
++		require.NoError(t, err)
++		return strings.TrimSpace(string(data))
++	}
++	unreachable := &proton.NetError{Cause: errors.New("no such host"), Message: "dial"}
++	rateLimited := &proton.APIError{Status: http.StatusTooManyRequests}
++	rejected := &proton.APIError{Status: http.StatusUnauthorized}
++
++	var c connectionWatch
++	assert.False(t, c.observe(nil))
++	assert.True(t, c.observe(unreachable), "checks again soon")
++	assert.Equal(t, "ok", state(), "one failure is not reported")
++	assert.False(t, c.observe(nil))
++	assert.True(t, c.observe(unreachable))
++	assert.Equal(t, "ok", state(), "failures must be consecutive")
++	assert.True(t, c.observe(unreachable))
++	assert.Equal(t, "disconnected", state())
++	assert.True(t, c.observe(unreachable))
++	assert.False(t, c.observe(nil))
++	assert.Equal(t, "ok", state())
++
++	// Proton Drive answering with an error is still a connection.
++	c.observe(unreachable)
++	c.observe(unreachable)
++	assert.Equal(t, "disconnected", state())
++	assert.False(t, c.observe(rateLimited))
++	assert.Equal(t, "ok", state())
++
++	// A rejected session is not hidden by losing the connection.
++	reportBackendState("signin")
++	c.observe(rejected)
++	assert.Equal(t, "signin", state())
++	c.observe(unreachable)
++	c.observe(unreachable)
++	c.observe(rejected)
++	assert.Equal(t, "signin", state())
++}
++
++// Losing the route to the internet is reported at once, without a request.
++func TestConnectionWatchRoute(t *testing.T) {
++	name := filepath.Join(t.TempDir(), "backend-state")
++	t.Setenv(backendStateEnv, name)
++	reportBackendState("ok")
++	state := func() string {
++		data, err := os.ReadFile(name)
++		require.NoError(t, err)
++		return strings.TrimSpace(string(data))
++	}
++
++	var c connectionWatch
++	assert.False(t, c.observeRoute(false))
++	assert.Equal(t, "ok", state(), "there never was a route: Proton Drive is reached some other way")
++	assert.False(t, c.observeRoute(true))
++	assert.False(t, c.observeRoute(false))
++	assert.Equal(t, "disconnected", state())
++	assert.True(t, c.observeRoute(true), "checks Proton Drive now")
++	assert.Equal(t, "disconnected", state(), "a route is not yet a connection")
++	assert.False(t, c.observeRoute(true))
++	assert.False(t, c.observe(nil))
++	assert.Equal(t, "ok", state())
++
++	// An answer without a route must not make the state flap.
++	c.observeRoute(true)
++	c.observeRoute(false)
++	c.observe(nil)
++	c.observeRoute(false)
++	assert.Equal(t, "ok", state())
++}
++
++// swallowConn stops passing data on when dead is set, without closing, like
++// a connection whose network went away.
++type swallowConn struct {
++	net.Conn
++	dead *atomic.Bool
++}
++
++func (c swallowConn) Write(p []byte) (int, error) {
++	if c.dead.Load() {
++		return len(p), nil
++	}
++	return c.Conn.Write(p)
++}
++
++type swallowListener struct {
++	net.Listener
++	dead *atomic.Bool
++}
++
++func (l swallowListener) Accept() (net.Conn, error) {
++	conn, err := l.Listener.Accept()
++	return swallowConn{conn, l.dead}, err
++}
++
++// A request on an open connection that went silent fails instead of waiting.
++func TestTransportDropsDeadConnection(t *testing.T) {
++	oldAfter, oldTimeout := pingAfter, pingTimeout
++	pingAfter, pingTimeout = 200*time.Millisecond, 200*time.Millisecond
++	defer func() { pingAfter, pingTimeout = oldAfter, oldTimeout }()
++
++	var dead atomic.Bool
++	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		assert.Equal(t, 2, r.ProtoMajor)
++	}))
++	server.EnableHTTP2 = true
++	server.Listener = swallowListener{server.Listener, &dead}
++	server.StartTLS()
++	defer server.Close()
++
++	ctx, ci := fs.AddConfig(context.Background())
++	ci.InsecureSkipVerify = true
++	client := http.Client{Transport: newTransport(ctx, &connectionWatch{})}
++	res, err := client.Get(server.URL)
++	require.NoError(t, err)
++	require.NoError(t, res.Body.Close())
++
++	dead.Store(true)
++	failed := make(chan error, 1)
++	go func() {
++		res, err := client.Get(server.URL)
++		if err == nil {
++			_ = res.Body.Close()
++		}
++		failed <- err
++	}()
++	select {
++	case err := <-failed:
++		require.Error(t, err)
++		assert.Equal(t, "offline", backendState(err))
++	case <-time.After(10 * time.Second):
++		t.Fatal("the request still waits on the dead connection")
++	}
++}
++
++// While the connection is lost, operations fail at once without a request,
++// and writes are still queued by the VFS.
++func TestOperationsFailWhileConnectionLost(t *testing.T) {
++	ctx := context.Background()
++	f := &Fs{connected: closedChan, connection: &connectionWatch{}} // a request would panic: there is no client
++	f.connection.observeRoute(true)
++	f.connection.observeRoute(false)
++	o := &Object{fs: f, remote: "file"}
++
++	_, err := f.List(ctx, "")
++	assert.ErrorIs(t, err, errConnectionLost)
++	_, err = f.NewObject(ctx, "file")
++	assert.ErrorIs(t, err, errConnectionLost)
++	assert.NotErrorIs(t, err, fs.ErrorObjectNotFound)
++	_, err = f.About(ctx)
++	assert.ErrorIs(t, err, errConnectionLost)
++	_, err = o.Hash(ctx, hash.SHA1)
++	assert.ErrorIs(t, err, errConnectionLost)
++	assert.ErrorIs(t, f.Mkdir(ctx, "dir"), errConnectionLost)
++	assert.ErrorIs(t, o.Remove(ctx), errConnectionLost)
++	assert.False(t, f.WritesBlocked())
++
++	f.connection.observe(nil)
++	assert.NoError(t, f.checkReachable())
++}
++
++// Requests waiting when the connection is lost end after the grace period,
++// except those that change something.
++func TestLostConnectionEndsRequests(t *testing.T) {
++	oldGrace := lostGrace
++	lostGrace = 100 * time.Millisecond
++	defer func() { lostGrace = oldGrace }()
++
++	release := make(chan struct{})
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path == "/body" {
++			w.WriteHeader(http.StatusOK)
++			w.(http.Flusher).Flush()
++		}
++		if r.URL.Path != "/now" {
++			<-release
++		}
++	}))
++	defer server.Close()
++	var c connectionWatch
++	client := http.Client{Transport: newTransport(context.Background(), &c)}
++	get := func(path string) error {
++		res, err := client.Get(server.URL + path)
++		if err != nil {
++			return err
++		}
++		defer func() { _ = res.Body.Close() }()
++		_, err = io.ReadAll(res.Body)
++		return err
++	}
++	header, body, post := make(chan error, 1), make(chan error, 1), make(chan error, 1)
++	go func() { header <- get("/header") }()
++	go func() { body <- get("/body") }()
++	go func() {
++		res, err := client.Post(server.URL+"/post", "", nil)
++		if err == nil {
++			err = res.Body.Close()
++		}
++		post <- err
++	}()
++	require.Eventually(t, func() bool {
++		c.mu.Lock()
++		defer c.mu.Unlock()
++		return len(c.requests) == 2
++	}, 5*time.Second, 10*time.Millisecond)
++	time.Sleep(100 * time.Millisecond)
++
++	c.observeRoute(true)
++	c.observeRoute(false)
++	assert.False(t, c.lostForLong(), "a short interruption is waited out")
++	for _, failed := range []chan error{header, body} {
++		select {
++		case err := <-failed:
++			assert.ErrorIs(t, err, errConnectionLost)
++		case <-time.After(5 * time.Second):
++			t.Fatal("a request still waits on the lost connection")
++		}
++	}
++	assert.True(t, c.lostForLong())
++	select {
++	case err := <-post:
++		t.Fatalf("a request that changes something was ended: %v", err)
++	default:
++	}
++	assert.NoError(t, get("/now"), "checking the connection is possible while it is lost")
++	c.observe(nil)
++	assert.False(t, c.lostForLong())
++	close(release)
++	assert.NoError(t, <-post)
++	assert.Empty(t, c.requests)
 +}

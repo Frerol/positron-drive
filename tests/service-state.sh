@@ -89,6 +89,9 @@ expect_problem none active running '' mounted
 # Mounted read-only from the cache before the backend reached Proton Drive.
 printf '%s\n' offline > "$state_file"
 expect_problem offline active running '' mounted
+# Mounted and connected before, but Proton Drive cannot be reached now.
+printf '%s\n' disconnected > "$state_file"
+expect_problem disconnected active running '' mounted
 printf '%s\n' failed > "$state_file"
 expect_problem none active running '' mounted
 rm -f "$state_file"

@@ -6,8 +6,8 @@ Build on Linux x86-64 with Git, Bash, curl, Go 1.26 or later, a C++20 compiler, 
 
 | Input | Pin |
 | --- | --- |
-| [rclone](https://github.com/rclone/rclone/tree/v1.76.0) | v1.76.0, commit `e982ff36668f5130d94b4f70409babb3d964df42`, plus the [patches](rclone-patches.md) |
-| [go-proton-api](https://github.com/rclone/go-proton-api/tree/v1.0.4) and [Proton-API-Bridge](https://github.com/rclone/Proton-API-Bridge/tree/v1.0.5) | v1.0.4 and v1.0.5, the versions rclone v1.76.0 requires, checked against its `go.sum`, plus the [module patches](rclone-patches.md) |
+| [rclone](https://github.com/rclone/rclone/tree/v1.76.1) | v1.76.1, commit `90b51bb9bccc1df9ab0edb9524b30345315ab00b`, plus the [patches](rclone-patches.md) |
+| [go-proton-api](https://github.com/rclone/go-proton-api/tree/v1.0.4) and [Proton-API-Bridge](https://github.com/rclone/Proton-API-Bridge/tree/v1.0.5) | v1.0.4 and v1.0.5, the versions rclone v1.76.1 requires, checked against its `go.sum`, plus the [module patches](rclone-patches.md) |
 | [Community wrapper](https://github.com/danslabs/protondrive-for-linux/tree/9f74ae53f47bd7a99304c2353f9d756e9cb91e78) | Commit `9f74ae53f47bd7a99304c2353f9d756e9cb91e78` |
 | [Official Proton Drive CLI](https://proton.me/download/drive/cli/index.html) | 0.9.0 Linux x86-64, checked against the upstream SHA-512 |
 | [appimagetool](https://github.com/AppImage/appimagetool/releases/tag/continuous) and [type2 runtime](https://github.com/AppImage/type2-runtime/releases/tag/continuous) | The SHA-256 values in the build script |
@@ -36,7 +36,7 @@ The builder stages the AppDir in a temporary directory and writes the AppImage, 
 
 What the script does, in order:
 
-1. Clones rclone at the pinned tag, checks the commit, applies the patches with `scripts/apply-rclone-patches.sh` (the six rclone patches in order, `git apply --check` first, then the `go-proton-api` and `Proton-API-Bridge` versions rclone's `go.sum` pins, patched under `third_party/` and used through a `go.mod` `replace`) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.0-positron-drive`).
+1. Clones rclone at the pinned tag, checks the commit, applies the patches with `scripts/apply-rclone-patches.sh` (the six rclone patches in order, `git apply --check` first, then the `go-proton-api` and `Proton-API-Bridge` versions rclone's `go.sum` pins, patched under `third_party/` and used through a `go.mod` `replace`) and builds a static `rclone-protondrive` (`CGO_ENABLED=0`, `GOAMD64=v1`, version string `v1.76.1-positron-drive`).
 2. Fetches the wrapper at the pinned commit and builds `protondrive`.
 3. Downloads the official Proton CLI and its license and verifies their digests.
 4. Copies `AppRun`, the controller, the unit, the desktop file and the short guide. Adds `X-AppImage-Version` to the AppDir copy of the desktop file.
@@ -74,8 +74,8 @@ The `version=` assignment at the top of `app/positron-drive-control` is the sour
 `scripts/update-rclone.sh` is kept for people who use the patched rclone outside the AppImage:
 
 ```bash
-./scripts/update-rclone.sh v1.76.0 --test-only   # build and test only
-./scripts/update-rclone.sh v1.76.0               # also install to ~/.local/bin/rclone-protondrive
+./scripts/update-rclone.sh v1.76.1 --test-only   # build and test only
+./scripts/update-rclone.sh v1.76.1               # also install to ~/.local/bin/rclone-protondrive
 ./scripts/update-rclone.sh --rollback            # restore the previous binary
 ```
 

@@ -53,7 +53,7 @@ open folders after Drive events. The project is independent and not affiliated w
 | `app/positron-drive.svg`, `app/positron-drive-tray-{light,dark}.svg` | **Only sources of the icons** (colour app icon; monochrome tray icons for light and dark colour schemes). PNGs are rendered at build time, never committed | `tests/settings-toggle.cpp` (tray icon choice), visual check |
 | `app/positron-drive.desktop` | Desktop entry for the AppImage | `desktop-file-validate` in the build |
 | `app/dolphin/` | Dolphin overlay plugin (badges, drive badge, reloads after Drive events), context-menu plugin, badge SVGs, the Places icon; built into the AppImage, installed by `control dolphin-sync` | `tests/pin-cache.sh` (rclone side), `tests/language-rule.sh`, `tests/dolphin.sh`, `tests/badges.sh`, manual |
-| `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` and `protondrive-change-notify.patch` (backend only), then `mount-type.patch` (the FUSE type `fuse.positron-rclone`), against rclone v1.76.0; `go-proton-api-drive-events.patch`, `proton-api-bridge-drive-events.patch`, then `go-proton-api-block-verifier.patch` and `proton-api-bridge-block-verifier.patch` for the Go modules the backend uses | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/`, `TestDriveEventPaging` and `TestVerificationToken` in the patched `go-proton-api`, `TestBlockVerifier` in the patched `Proton-API-Bridge` |
+| `patches/` | `vfs-evict-file.patch`, then `vfs-pin-file.patch`, then `vfs-offline.patch` (each depends on the ones before), then `protondrive-keep-session.patch` and `protondrive-change-notify.patch` (backend only), then `mount-type.patch` (the FUSE type `fuse.positron-rclone`), against rclone v1.76.1; `go-proton-api-drive-events.patch`, `proton-api-bridge-drive-events.patch`, then `go-proton-api-block-verifier.patch` and `proton-api-bridge-block-verifier.patch` for the Go modules the backend uses | `tests/mount-cache.sh`, `tests/pin-cache.sh`, `tests/offline-cache.sh`, `go test ./vfs/... ./backend/protondrive/`, `TestDriveEventPaging` and `TestVerificationToken` in the patched `go-proton-api`, `TestBlockVerifier` in the patched `Proton-API-Bridge` |
 | `scripts/apply-rclone-patches.sh` | Applies every patch to an rclone checkout, including the module patches under `third_party/` (used by the build, `update-rclone.sh` and CI) | the CI rclone job and the weekly rclone check |
 | `scripts/build-appimage.sh` | Pinned, checksummed AppImage build | — |
 | `scripts/build-dolphin-plugins.sh` | Builds the Dolphin plugins into an AppDir (used by the AppImage build; for development with `APPDIR=… control dolphin-sync`) | compile check in `tests/language-rule.sh` |
@@ -97,7 +97,7 @@ c++ -std=c++20 -Wall -Wextra -fPIC -o /tmp/positron-drive-settings-test tests/se
 ./tests/offline-cache.sh PATH/TO/rclone-protondrive         # offline use: localhost SFTP server that the test stops
 for f in app/AppRun app/positron-drive-control scripts/*.sh tests/*.sh; do bash -n "$f"; done   # syntax
 desktop-file-validate app/positron-drive.desktop
-./scripts/update-rclone.sh v1.76.0 --test-only              # patched rclone build + both FUSE tests (needs Go)
+./scripts/update-rclone.sh v1.76.1 --test-only              # patched rclone build + both FUSE tests (needs Go)
 ./scripts/build-appimage.sh                                 # full AppImage into dist/ (needs Go and network; refuses to overwrite)
 ```
 Run every test the change could affect before reporting. The FUSE tests MAY use the rclone in `~/.local/share/positron-drive/bin/rclone-protondrive` read-only; they never touch `~/ProtonDrive`.
@@ -135,7 +135,7 @@ Run every test the change could affect before reporting. The FUSE tests MAY use 
 
 **Controller and service**
 - The controller is the **only** place that does work. UIs call it; they never call rclone, systemd or the Proton CLI themselves. The Dolphin actions run `control pin`/`unpin`/`release` too.
-- Its interface is a contract shared by `app/tray.cpp`, the fallback menu in `app/AppRun`, `tests/` and the docs: the `status` output (`mounted|unmounted enabled|disabled UPLOADS none|offline|signin|failed`),
+- Its interface is a contract shared by `app/tray.cpp`, the fallback menu in `app/AppRun`, `tests/` and the docs: the `status` output (`mounted|unmounted enabled|disabled UPLOADS none|offline|disconnected|signin|failed`),
   the `release` exit codes (**3** busy, 2 usage, 1 other), `set-cache-limit`'s **4** (kept files exceed the limit), the `cache` output (`LIMIT USED PINNED`), `unmount`'s **5** (uploads pending; `--force` overrides), and `mount`'s **7** (app scope inactive). Change them everywhere at once, and update `docs/architecture.md` §4.
 - Never act on a mount whose source is not exactly `positron-drive:`. Only detach our own mount when `stat` reports *Transport endpoint is not connected*.
 - The rc API runs with `--rc-no-auth`, which is only safe because it listens on `unix://$XDG_RUNTIME_DIR/positron-drive/rc.sock` in a 0700 runtime directory. **Never** expose it on TCP.
