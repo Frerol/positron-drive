@@ -36,6 +36,17 @@ Reliability, maintenance and release work, in priority order. Each item lists wh
 | 28 | Cache actions and badges in other Linux file managers | Distant future (maintainer, 2026-12-03) |
 | 29 | Show a connection lost while the drive is mounted | Done (`047d98d`, `f300134`, `87abd8f`, `6a9dd9f`); checked by the maintainer with a test build on 2026-12-23. The drive stays writable and queues edits |
 
+## Before the final v0.4.0
+
+What is left after v0.4.0-rc11 (2026-12-23), in order:
+
+1. **Use v0.4.0-rc11 for some days**, watching how it handles a lost connection (item 29), which is new in this release.
+2. **Test the upgrade from v0.3.0** in a throwaway user (step 3 of the [manual checklist](testing.md#manual-release-checklist)). It needs a Proton sign-in and has not been done yet.
+3. **Read Proton's third-party rules again** (step 7 of [item 4](#4-prepare-for-a-public-release)).
+4. **Go through the manual checklist** with the final build, then follow the [release procedure](build.md#release-procedure).
+
+These do not hold v0.4.0 back: Proton's cryptographic model change (item 12, time-critical, waits for upstream), the upstream submission of the Drive events patches (item 17), and the two Dolphin problems being watched (items 25 and 26).
+
 ## Done
 
 ### 1. Offline use of cached and pinned files
